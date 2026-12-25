@@ -855,8 +855,7 @@ mod tests {
                     mark: mark("a b.txt"),
                     desktop: 2,
                     frame: Some(frame.clone()),
-                    tabbed: false,
-                    snapped: true,
+                    place: crate::session::Place::Zone(0, 2),
                     task: 1,
                     active: true,
                 },
@@ -865,29 +864,17 @@ mod tests {
                     mark: mark("~/notes"),
                     desktop: 1,
                     frame: None,
-                    tabbed: true,
-                    snapped: false,
+                    place: crate::session::Place::Tab(0, 1),
                     ..Default::default()
                 },
             ],
         }];
-        let tabs = vec![crate::session::SavedTabs {
-            apps: vec!["foot".into(), "foot".into()],
-            marks: vec![mark("~"), mark("~/src")],
-            shown: 1,
-            desktop: 1,
-            frame: Some(frame),
-        }];
+        let tabs = vec![crate::session::SavedTabs { shown: 1, desktop: 1, frame: Some(frame) }];
         let snaps = vec![crate::sessionsnap::SavedSnap {
             monitor: "Dell|U2720Q|1".into(),
             desktop: 1,
             columns: true,
             bands: vec![(2.0, 1), (1.0, 2)],
-            members: vec![crate::sessionsnap::SavedZone {
-                zone: 2,
-                app: "foot".into(),
-                mark: mark("~/src"),
-            }],
         }];
         let (p, a, t, n) = (path.clone(), apps.clone(), tabs.clone(), snaps.clone());
         run_in_order(move || patch(&p, session_keys(salt, &a, &t, &n)));
@@ -937,8 +924,7 @@ title = "secret page"
         assert!(!path.with_extension("toml.bad").exists(), "every key reads");
         assert_eq!(old.session[0].windows[0].desktop, 2);
         assert!(old.session[0].windows[0].mark.is_empty());
-        assert_eq!(old.session_tabs[0].apps.len(), 2);
-        assert_eq!(old.session_snaps[0].members[0].zone, 1);
+        assert_eq!((old.session_tabs.len(), old.session_snaps.len()), (1, 1));
         assert_eq!(old.session_salt, None);
         let salt = crate::session::TitleSalt::default();
         let keys = session_keys(salt, &old.session, &old.session_tabs, &old.session_snaps);

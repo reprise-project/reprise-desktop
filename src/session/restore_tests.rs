@@ -265,6 +265,26 @@ fn a_free_window_takes_the_zone_its_title_names_from_one_guessed_into_it() {
 }
 
 #[test]
+fn a_window_that_maps_with_a_zones_title_puts_a_guess_out_unless_the_user_moved_it() {
+    for moved in [false, true] {
+        let (s, zones) = snapped_pair_and(Some("notes"));
+        let (mut h, mut c) = restoring(s);
+        let guess = foot(&mut h, &mut c, "~");
+        h.roundtrip(&mut c);
+        assert_eq!(frame(&h, guess), zones[0], "guessed into it");
+        if moved {
+            h.state.unsnap(guess);
+            h.roundtrip(&mut c);
+        }
+        let stood = frame(&h, guess);
+        let left = foot(&mut h, &mut c, "left");
+        h.roundtrip(&mut c);
+        let want = if moved { [zones[1], stood] } else { zones };
+        assert_eq!([frame(&h, left), frame(&h, guess)], want);
+    }
+}
+
+#[test]
 fn a_window_moves_to_the_desktop_and_frame_its_title_names_unless_the_user_moved_it() {
     let (mut h, mut c) = desk();
     h.state.desktops.count = 2;
@@ -459,9 +479,9 @@ fn a_window_left_out_keeps_no_zone_in_its_snap_group() {
     h.roundtrip(&mut c);
     h.roundtrip(&mut other);
     assert!(h.state.wm.snap.shares_group(left, right.id));
-    let (.., snaps, salt) = saved(&mut h);
-    let marks: Vec<_> = (snaps.iter()).flat_map(|g| g.members.iter().map(|m| m.mark)).collect();
-    assert_eq!(marks, [super::TitleMark::of("left", salt)]);
+    let (apps, _, snaps, _) = saved(&mut h);
+    let places: Vec<_> = (apps.iter().flat_map(|a| &a.windows)).map(|w| w.place).collect();
+    assert_eq!((places, snaps.len()), (vec![super::Place::Zone(0, 0)], 1));
 }
 
 #[test]
@@ -585,10 +605,10 @@ fn a_snapped_window_maximized_at_the_end_comes_back_maximized() {
     h.state.set_maximized(left, true);
     h.roundtrip(&mut c);
     let s = saved(&mut h);
-    let members: Vec<_> = (s.2.iter().flat_map(|g| &g.members)).map(|m| m.mark).collect();
+    let places: Vec<_> = s.0[0].windows.iter().map(|w| w.place).collect();
     assert_eq!(
-        members,
-        [super::TitleMark::of("right", s.3)],
+        places,
+        [super::Place::Loose, super::Place::Zone(0, 1)],
         "the maximized window left the snap group"
     );
     let (mut h, mut c) = restoring(s);
@@ -653,7 +673,7 @@ fn a_program_in_no_group_whose_own_windows_come_back_late_is_not_started_again()
     }
     let (mut h, mut c) = restoring(saved(&mut h));
     foot(&mut h, &mut c, "a");
-    assert!(h.state.session.regrouping.restarts.is_empty(), "no restart waits for b and c");
+    assert_eq!(h.state.session.restoring.restart("foot", Instant::now()), 0, "none for b and c");
 }
 
 #[test]

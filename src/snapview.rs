@@ -1241,42 +1241,25 @@ impl State {
         (!grouped && !win.maximized && !win.fullscreen).then_some(win)
     }
 
-    pub(crate) fn snap_kept_windows(&self) -> std::collections::HashSet<WindowId> {
-        (self.wm.snap.arrangements())
-            .flat_map(|(.., members)| members.iter().map(|&(_, m)| m))
-            .filter(|&m| self.snap_kept(m).is_some())
-            .collect()
-    }
-
-    /// The groups to keep for the next login, with only the members `saving` keeps. Windows in a
-    /// tab group are left to that group's own restore.
+    /// The groups to keep for the next login, each with its members by zone. Windows in a tab group
+    /// are left to that group's own restore.
     pub(crate) fn snap_arrangements(
         &self,
-        saving: impl Fn(WindowId) -> bool,
-    ) -> Vec<crate::sessionsnap::SavedSnap> {
+    ) -> Vec<(crate::sessionsnap::SavedSnap, Vec<(usize, WindowId)>)> {
         let monitors = self.monitors();
         let monitor = |name: &str| {
             (monitors.iter()).find_map(|(o, id)| (o.name() == name).then(|| id.clone()))
         };
         (self.wm.snap.arrangements())
             .filter_map(|(output, desktop, layout, members)| {
-                let members = (members.iter())
-                    .filter_map(|&(zone, m)| {
-                        let win = self.snap_kept(m).filter(|_| saving(m))?;
-                        Some(crate::sessionsnap::SavedZone {
-                            zone,
-                            app: win.app(),
-                            mark: self.session.mark(&win.title()),
-                        })
-                    })
-                    .collect();
-                Some(crate::sessionsnap::SavedSnap {
+                let snap = crate::sessionsnap::SavedSnap {
                     monitor: monitor(output)?,
                     desktop,
                     columns: layout.columns,
                     bands: layout.bands.clone(),
-                    members,
-                })
+                };
+                let kept = members.iter().copied().filter(|&(_, m)| self.snap_kept(m).is_some());
+                Some((snap, kept.collect()))
             })
             .collect()
     }
@@ -1284,27 +1267,17 @@ impl State {
     /// Puts a window that just mapped back into the zone a restored snap group kept for it
     /// (`sessionsnap`), unless a tab group has it or its monitor is gone.
     pub(crate) fn snap_on_map(&mut self, w: WindowId) {
-        if self.tabs.groups.group_of(w).is_some() || self.session.regrouping.holds(w) {
+        if self.tabs.groups.group_of(w).is_some() {
             return;
         }
-        let Some((app, mark)) =
-            (self.win(w)).map(|x| (x.session_app(), self.session.mark(&x.title())))
-        else {
-            return;
-        };
-        let now = std::time::Instant::now();
-        if let Some(r) = self.session.resnapping.claim(&app, mark, w, now) {
+        let app = self.win(w).map(|x| x.session_app()).unwrap_or_default();
+        if let Some(r) = self.session.restoring.resnap(w) {
             self.snap_back(w, &app, &r);
         }
     }
 
     /// Window `w` of `app` into the zone `r` of its desktop, joining the members back.
-    pub(crate) fn snap_back(
-        &mut self,
-        w: WindowId,
-        app: &str,
-        r: &crate::sessionsnap::Resnap<WindowId>,
-    ) {
+    pub(crate) fn snap_back(&mut self, w: WindowId, app: &str, r: &crate::sessionsnap::Resnap) {
         let Some(out) = self.output_of_monitor(&r.monitor) else {
             log::info!("session: {app} {w:?} not snapped back, monitor {} is gone", r.monitor.0);
             return;
@@ -1319,10 +1292,10 @@ impl State {
             return;
         };
         log::info!(
-            "session: {app} {w:?} back in zone {} on {} (matched by {:?})",
+            "session: {app} {w:?} back in zone {} on {}{}",
             r.zone,
             out.name(),
-            r.matched
+            if r.guessed { ", by order alone" } else { "" }
         );
         self.snap_commit(w, zone);
     }

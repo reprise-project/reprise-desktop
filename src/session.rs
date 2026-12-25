@@ -1,38 +1,17 @@
-//! Session restore: the apps open when the session ends start again at the
-//! next login or the restart after a crash (`crash`), each from its desktop entry: once per
-//! window that named an argument through `reprise_reopen_v1`, with that argument, and once
-//! plainly for all those naming none, so an app that brings back its own windows does the rest
-//! and one that doesn't comes back with one. `MAX_STARTS` per app and `MAX_RESTORE_STARTS` in all
-//! bound every start. Each window that comes back takes one of its app's saved windows
-//! ([`Pending`]) and opens on that window's virtual desktop, in its frame, maximized when it was.
+//! Session restore. The apps open when the session ends start again at the next login or the
+//! restart after a crash (`crash`), each from its desktop entry: once per window that named an
+//! argument through `reprise_reopen_v1`, and once plainly for all those naming none. Each window
+//! that comes back takes the place of one of its app's saved windows ([`Pending`]).
 //!
-//! The list is taken when Log Off, Turn Off or Restart starts, before the
-//! windows are asked to close (`sessionend`), as a signal or a lost GPU ends the session
-//! (`sessionend::quit`), or as a window leaves while that signal still waits for the loop, before
-//! the programs the same signal reaches close their windows, and `SAVE_EVERY` after a change
-//! (`TITLES_EVERY` when only titles changed) while the session runs, so a crash leaves a fresh one. It lives in the state file.
+//! The list is taken before an end asks the windows to close (`sessionend`), and a while after a
+//! change while the session runs, so a crash leaves a fresh one. It lives in the state file.
 //!
-//! Tab groups come back too: each saved group's windows, matched by app id
-//! (and title, when a window maps with the one it had) as they map, join in their old tab order on the group's desktop and in
-//! the group's own frame, and the tab that showed shows again once its
-//! window is back. A window that took a slot by map order alone moves to the
-//! slot saved with the title it takes in `GUESS_SETTLE`, or out of the
-//! group when that title was one of its app's windows outside any group.
-//! `RESTART_SETTLE` after a window of a restored app in a tab or snap group maps, it starts
-//! again plainly for each empty slot or missing outside window no start in flight will fill.
-//! Snap groups come back as well (`sessionsnap`).
-//! Each window back takes its task button's saved rank among those already back, those its app's
-//! own autostart brings back included, and the window active at the end comes back active
-//! ([`took_back`]).
-//! A start whose last restore never finished (`session_restoring` still set) restores nothing, so
-//! an app that brings Reprise down is not started into it again; a notice offers to open them
-//! ([`offer_skipped`]).
-//! A restore waiting for the app index's first scan or the state file (`startread`) runs when
-//! both landed, less the windows already open; past `RESTORE_HOLD` it starts nothing, and the
-//! running session's list is taken instead.
+//! A start whose restore never finished (`session_restoring` still set) restores nothing, so an
+//! app that brings Reprise down is not started into it again; a notice offers it
+//! ([`offer_skipped`]). A restore waits `RESTORE_HOLD` for the app index and the state file.
 
 use crate::compositor::State;
-use crate::sessionsnap::{PendingSnaps, SavedSnap};
+use crate::sessionsnap::{Resnap, SavedSnap};
 use crate::window::WindowId;
 use crate::windowrules::Remembered;
 use reprisefs::apps::AppEntry;
@@ -41,6 +20,7 @@ use reprisekit::tr;
 use serde::{Deserialize, Serialize};
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::TimeoutAction;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// How long after login a restored app's first window still goes to its old
@@ -51,8 +31,7 @@ pub(crate) const DESKTOP_WINDOW: Duration = Duration::from_secs(120);
 /// windows have to come back before it is started again for them.
 pub const RESTART_SETTLE: Duration = Duration::from_secs(4);
 
-/// How long after a window takes a tab slot by map order alone a title it
-/// takes can still move it.
+/// How long after a window takes a place by order alone a title it takes can still move it.
 const GUESS_SETTLE: Duration = Duration::from_secs(10);
 
 /// How long a restore waits for the app index's first scan: about a login's length, after which
@@ -158,12 +137,8 @@ pub struct SavedWindow {
     /// Its frame on the output it was on, and whether it was maximized.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<Remembered>,
-    /// It was in a tab group, which is saved with its own place.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub tabbed: bool,
-    /// It was in a snap group, which is saved with its zones.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub snapped: bool,
+    #[serde(default, skip_serializing_if = "Place::is_loose")]
+    pub place: Place,
     /// Its task button's rank in the row among the saved windows, from 0.
     #[serde(default)]
     pub task: usize,
@@ -188,10 +163,46 @@ impl SavedApp {
     fn plain(&self) -> bool {
         self.windows.iter().any(|w| w.reopen.is_none())
     }
+}
 
-    /// The title marks of its windows outside the tab groups.
-    pub fn loose(&self) -> impl Iterator<Item = TitleMark> {
-        (self.windows.iter()).filter(|w| !w.tabbed).map(|w| w.mark)
+impl SavedWindow {
+    fn back(&self) -> Back {
+        Back { task: self.task, active: self.active }
+    }
+}
+
+/// Which group a saved window was in, in the order its app's windows go back by when neither
+/// argument nor title says which is which.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    /// Of the tab group with this index, the tab with this one.
+    Tab(usize, usize),
+    /// Of the snap group with this index, the zone with this one.
+    Zone(usize, usize),
+    #[default]
+    Loose,
+}
+
+impl Place {
+    fn is_loose(&self) -> bool {
+        *self == Place::Loose
+    }
+
+    /// Its index or zone in its group.
+    fn at(self) -> Option<usize> {
+        match self {
+            Place::Tab(_, at) | Place::Zone(_, at) => Some(at),
+            Place::Loose => None,
+        }
+    }
+
+    /// Whether both are in one group.
+    fn shares(self, other: Place) -> bool {
+        match (self, other) {
+            (Place::Tab(g, _), Place::Tab(h, _)) | (Place::Zone(g, _), Place::Zone(h, _)) => g == h,
+            _ => false,
+        }
     }
 }
 
@@ -325,15 +336,10 @@ fn capped(s: &SavedApp, left: &mut usize) -> Option<SavedApp> {
     Some(s)
 }
 
-/// A tab group the session ended with.
+/// What the windows of a tab group the session ended with share ([`Place::Tab`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedTabs {
-    /// Its windows' app ids, in tab order.
-    pub apps: Vec<String>,
-    /// Its windows' title marks, in tab order.
-    #[serde(default)]
-    pub marks: Vec<TitleMark>,
-    /// The index in `apps` of the tab that showed.
+    /// The index of the tab that showed.
     pub shown: usize,
     /// The virtual desktop the group was on, from 0.
     pub desktop: usize,
@@ -342,30 +348,43 @@ pub struct SavedTabs {
     pub frame: Option<Remembered>,
 }
 
-/// The tab groups to save from `groups`: windows of apps not in `saved`
-/// (an empty app id for a window not saved) are left out, and so is a group
-/// left with fewer than two.
-pub fn pick_tabs(groups: &[SavedTabs], saved: &[SavedApp]) -> Vec<SavedTabs> {
-    groups
-        .iter()
-        .filter_map(|g| {
-            let apps = &g.apps;
-            let keep = |a: &String| saved.iter().any(|s| s.app_id == *a);
-            let kept: Vec<String> = apps.iter().filter(|a| keep(a)).cloned().collect();
-            let marks = apps.iter().zip(&g.marks);
-            let marks = marks.filter(|(a, _)| keep(a)).map(|(_, m)| *m);
-            let shown = apps
-                .get(g.shown)
-                .filter(|a| keep(a))
-                .map_or(0, |_| apps[..g.shown].iter().filter(|a| keep(a)).count());
-            (kept.len() >= 2).then(|| SavedTabs {
-                apps: kept,
-                marks: marks.collect(),
-                shown,
-                ..g.clone()
-            })
-        })
-        .collect()
+/// The groups of `tabs` with two or more windows in `saved` and those of `snaps` with one, which
+/// the windows' places then name.
+fn pick_groups(
+    saved: &mut [SavedApp],
+    tabs: Vec<SavedTabs>,
+    snaps: Vec<SavedSnap>,
+) -> (Vec<SavedTabs>, Vec<SavedSnap>) {
+    let mut windows: Vec<&mut SavedWindow> =
+        saved.iter_mut().flat_map(|s| &mut s.windows).collect();
+    // Where in group `g` its windows are, `least` or more of which make it group `to`.
+    let mut renumber = |kind: fn(usize, usize) -> Place, g: usize, to: usize, least: usize| {
+        let ours = |w: &&mut SavedWindow| w.place.shares(kind(g, 0));
+        let at: Vec<usize> =
+            windows.iter().filter(|w| ours(w)).filter_map(|w| w.place.at()).collect();
+        for w in windows.iter_mut().filter(|w| ours(w)) {
+            w.place = match w.place.at().filter(|_| at.len() >= least) {
+                Some(i) => kind(to, i),
+                None => Place::Loose,
+            };
+        }
+        (at.len() >= least).then_some(at)
+    };
+    let (mut kept_tabs, mut kept_snaps) = (Vec::new(), Vec::new());
+    for (g, mut t) in tabs.into_iter().enumerate() {
+        if let Some(at) = renumber(Place::Tab, g, kept_tabs.len(), 2) {
+            if !at.contains(&t.shown) {
+                t.shown = at.into_iter().min().unwrap_or_default();
+            }
+            kept_tabs.push(t);
+        }
+    }
+    for (g, s) in snaps.into_iter().enumerate() {
+        if renumber(Place::Zone, g, kept_snaps.len(), 1).is_some() {
+            kept_snaps.push(s);
+        }
+    }
+    (kept_tabs, kept_snaps)
 }
 
 /// The program an `Exec` line runs, without its directory; None for one of
@@ -409,39 +428,18 @@ fn autostarted_by(e: &AppEntry, autostarted: &[Entry]) -> bool {
         .any(|a| app == a.id.as_str() || (prog.is_some() && program(&a.exec) == prog))
 }
 
-/// The saved windows the restored apps' windows go back to, while the login is recent.
-///
-/// A window takes its app's first saved window not yet back that named its argument; failing
-/// that, one that named none, ranked by: saved with its title, in the same tab or snap group as
-/// the window goes into, maximized as its client asked, saved without a title (so a titled one
-/// stays for its window), then in order. It opens on that window's desktop, in its frame. One
-/// naming an argument no saved window has, as a folder gone by login that opens Home does, is
-/// a stray: it takes none, and goes to the desktop of its app's first saved window not back when
-/// it is the app's first window and some start is still out. Once every start of an app is back,
-/// only a window mapping within `RESTART_SETTLE` of the app's last one takes a saved window, so
-/// one opened by hand later opens as a new window.
-///
-/// A window whose own app id has no saved window left, and whose client runs in an app scope of
-/// a restored app's entry, counts as that app's when its own app id names that entry or none
-/// ([`Pending::app_of`]): a program saved under its X11 class can come back natively under
-/// another id.
-///
-/// The saved windows of apps autostart brought back, which the restore did not start, take back
-/// only their task button's rank and activity ([`Pending::own_mapped`]), by argument, then title,
-/// then in order.
+/// The saved windows the apps' windows go back to while the login is recent.
 #[derive(Debug, Default)]
 pub struct Pending {
     windows: Vec<Awaited>,
-    own: Vec<Awaited>,
-    /// Each restored app's id, with the app id of the entry it starts from, which names the app
-    /// scopes its starts run in.
-    launched: Vec<(String, reprisefs::apps::AppId)>,
-    /// The app id of each stray mapped: a start that brought back no window of its own.
-    strays: Vec<String>,
-    /// The app id of each plain restart (`settle_restart`).
-    restarts: Vec<String>,
-    /// When each app's last restored window mapped.
-    last_map: Vec<(String, Instant)>,
+    tabs: Vec<SavedTabs>,
+    snaps: Vec<SavedSnap>,
+    /// Of each app the restore started.
+    starts: Vec<Starts>,
+    /// Restarts left within `MAX_RESTORE_STARTS`, all apps together.
+    budget: usize,
+    /// The windows that changed places since [`Pending::moved`], with the place each left.
+    moved: Vec<(WindowId, Place)>,
     until: Option<Instant>,
 }
 
@@ -449,12 +447,60 @@ pub struct Pending {
 struct Awaited {
     app: String,
     saved: SavedWindow,
-    back: bool,
-    window: Option<WindowId>,
-    /// When `window` took it by order alone, while its title may still move it.
+    /// Its app's own autostart brings it back. Outside a group it gives back only its task button.
+    own: bool,
+    holder: Option<Holder>,
+    /// Its holder closed: it waits for no other.
+    gone: bool,
+}
+
+/// The window back as a saved one.
+#[derive(Debug)]
+struct Holder {
+    id: WindowId,
+    /// When it took its place by order alone, while its title may still move it.
     guessed: Option<Instant>,
-    /// Where `window` stood once it mapped or a title moved it: elsewhere, the user moved it.
+    /// Where it stood once it mapped or a title moved it: elsewhere, the user moved it.
     put: Option<Standing>,
+}
+
+impl Awaited {
+    fn free(&self) -> bool {
+        self.holder.is_none() && !self.gone
+    }
+
+    fn settling(&self, now: Instant) -> bool {
+        (self.holder.as_ref().and_then(|h| h.guessed)).is_some_and(|t| now <= t + GUESS_SETTLE)
+    }
+
+    /// Whether a window may take it without naming its argument: one that named an argument has a
+    /// start of its own, which brings a window naming it.
+    fn plain(&self) -> bool {
+        self.own || self.saved.reopen.is_none()
+    }
+
+    fn titled(&self, mark: TitleMark) -> bool {
+        self.plain() && !mark.is_empty() && self.saved.mark == mark
+    }
+}
+
+/// The starts of one restored app.
+#[derive(Debug)]
+struct Starts {
+    app: String,
+    /// The app id of its entry, which names the app scopes its starts run in.
+    entry: Option<reprisefs::apps::AppId>,
+    /// Those naming no argument whose window has not mapped, restarts included.
+    plain: usize,
+    /// Those that brought back no window of their own.
+    strays: usize,
+    /// When its last restored window mapped.
+    last_map: Option<Instant>,
+    /// Restarts left within one start per saved window and `MAX_STARTS`; none for an app in no
+    /// tab or snap group.
+    left: usize,
+    /// The `RESTART_SETTLE` timer runs.
+    armed: bool,
 }
 
 /// Where a window stands, as far as the user changes it.
@@ -474,10 +520,6 @@ pub struct Shown<'a> {
     pub reopen: Option<&'a str>,
     /// Of its title.
     pub mark: TitleMark,
-    /// It goes into a saved tab group.
-    pub tabbed: bool,
-    /// It goes into a saved snap group's zone.
-    pub snapped: bool,
     /// Its client asked to open maximized.
     pub maximized: bool,
 }
@@ -487,13 +529,8 @@ pub struct Shown<'a> {
 pub struct Back {
     /// [`SavedWindow::task`].
     pub task: usize,
+    /// [`SavedWindow::active`].
     pub active: bool,
-}
-
-impl Back {
-    fn of(s: &SavedWindow) -> Back {
-        Back { task: s.task, active: s.active }
-    }
 }
 
 /// Where a restored window opens.
@@ -501,36 +538,74 @@ impl Back {
 pub struct Placed<'a> {
     pub desktop: usize,
     pub frame: Option<&'a Remembered>,
+    /// The one its snap group was on.
+    pub monitor: Option<&'a crate::outputset::MonitorId>,
+    /// `frame` is its tab group's.
+    pub tabbed: bool,
     /// Matched by argument or title, so its saved state holds over its client's ask.
     pub sure: bool,
 }
 
+/// What a window back in a tab group does about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Claim {
+    /// It is in no saved tab group.
+    None,
+    /// It is the first of its group back: it stands alone for now.
+    First,
+    /// It joins `target`'s group in front of `before` (at the end when
+    /// None); `show` is the tab to show then, when it is back.
+    Join { target: WindowId, before: Option<WindowId>, show: Option<WindowId> },
+}
+
 impl Pending {
-    /// `apps` are those the restore started, `own` those autostart brought back.
-    pub fn new(apps: &[&SavedApp], own: &[&SavedApp], now: Instant) -> Pending {
-        let awaited = |apps: &[&SavedApp]| -> Vec<Awaited> {
-            let windows = apps.iter().flat_map(|a| {
-                (a.windows.iter().cloned()).map(|saved| Awaited {
-                    app: a.app_id.clone(),
-                    saved,
-                    back: false,
-                    window: None,
-                    guessed: None,
-                    put: None,
-                })
+    /// `apps` are those the restore started, `own` those autostart brought back, `tabs` and
+    /// `snaps` the groups their windows' places name.
+    pub fn new(
+        apps: &[SavedApp],
+        own: &[SavedApp],
+        tabs: &[SavedTabs],
+        snaps: &[SavedSnap],
+        now: Instant,
+    ) -> Pending {
+        let awaited = |a: &SavedApp, own: bool| -> Vec<Awaited> {
+            let windows = a.windows.iter().cloned().map(|mut saved| {
+                let known = match saved.place {
+                    Place::Tab(g, _) => g < tabs.len(),
+                    Place::Zone(g, _) => g < snaps.len(),
+                    Place::Loose => true,
+                };
+                if !known {
+                    saved.place = Place::Loose;
+                }
+                Awaited { app: a.app_id.clone(), saved, own, holder: None, gone: false }
             });
             windows.collect()
         };
-        let launched = apps.iter().filter_map(|a| {
-            let entry = a.entry.parse::<reprisefs::apps::DesktopId>().ok()?;
-            Some((a.app_id.clone(), entry.app_id()))
-        });
+        let starts = |a: &SavedApp| {
+            let grouped = a.windows.iter().any(|w| w.place != Place::Loose);
+            let most = if grouped { a.windows.len().min(MAX_STARTS) } else { 0 };
+            Starts {
+                app: a.app_id.clone(),
+                entry: (a.entry.parse::<reprisefs::apps::DesktopId>().ok()).map(|e| e.app_id()),
+                plain: usize::from(a.plain()),
+                strays: 0,
+                last_map: None,
+                left: most.saturating_sub(a.starts().len()),
+                armed: false,
+            }
+        };
+        let spent: usize = apps.iter().map(|a| a.starts().len()).sum();
         Pending {
-            windows: awaited(apps),
-            own: awaited(own),
-            launched: launched.collect(),
+            windows: (apps.iter().flat_map(|a| awaited(a, false)))
+                .chain(own.iter().flat_map(|a| awaited(a, true)))
+                .collect(),
+            tabs: tabs.to_vec(),
+            snaps: snaps.to_vec(),
+            starts: apps.iter().map(starts).collect(),
+            budget: MAX_RESTORE_STARTS.saturating_sub(spent),
+            moved: Vec::new(),
             until: Some(now + DESKTOP_WINDOW),
-            ..Pending::default()
         }
     }
 
@@ -550,7 +625,7 @@ impl Pending {
         cgroup: impl FnOnce() -> String,
         now: Instant,
     ) -> &'a str {
-        if !self.open(now) || self.launched.is_empty() || self.free(app_id).next().is_some() {
+        if !self.open(now) || self.starts.is_empty() || self.free(app_id).next().is_some() {
             return app_id;
         }
         let cgroup = cgroup();
@@ -559,603 +634,320 @@ impl Pending {
         let Some(unit) = unit else {
             return app_id;
         };
-        (self.launched.iter())
-            .filter(|(_, entry)| reprisefs::scope::is_app_scope(unit, entry) && names(entry))
-            .find(|(app, _)| self.free(app).next().is_some())
-            .map_or(app_id, |(app, _)| app.as_str())
+        let ours = |s: &&Starts| {
+            (s.entry.as_ref()).is_some_and(|e| reprisefs::scope::is_app_scope(unit, e) && names(e))
+        };
+        (self.starts.iter().filter(ours))
+            .find(|s| self.free(&s.app).next().is_some())
+            .map_or(app_id, |s| s.app.as_str())
     }
 
-    fn free<'a>(
-        &'a self,
-        app_id: &'a str,
-    ) -> impl Iterator<Item = (usize, &'a SavedWindow)> + Clone {
-        (self.windows.iter().enumerate())
-            .filter(move |(_, w)| !w.back && w.app == app_id)
-            .map(|(i, w)| (i, &w.saved))
+    fn free(&self, app_id: &str) -> impl Iterator<Item = &Awaited> {
+        self.windows.iter().filter(move |a| a.free() && a.app == app_id)
+    }
+
+    /// How many starts of `s` have brought back no window yet.
+    fn starts_out(&self, s: &Starts) -> usize {
+        let named = self.free(&s.app).filter(|a| a.saved.reopen.is_some()).count();
+        (named + s.plain).saturating_sub(s.strays)
+    }
+
+    fn landed(&self, app_id: &str) -> bool {
+        self.starts.iter().all(|s| s.app != app_id || self.starts_out(s) == 0)
     }
 
     /// The saved window a window of `app_id` showing `w` takes at `now`, and whether by its
     /// argument or title.
     fn taken(&self, app_id: &str, w: &Shown, now: Instant) -> Option<(usize, bool)> {
-        let recent = (self.last_map.iter()).any(|(a, t)| a == app_id && now <= *t + RESTART_SETTLE);
-        if self.landed(app_id) && !recent {
-            return None;
-        }
-        let free = self.free(app_id);
-        if let Some(r) = w.reopen
-            && let Some((i, _)) = free.clone().find(|(_, s)| s.reopen.as_deref() == Some(r))
-        {
-            return Some((i, true));
-        }
-        let titled = |s: &SavedWindow| !w.mark.is_empty() && s.mark == w.mark;
-        let alike = |s: &SavedWindow| (s.tabbed, s.snapped) == (w.tabbed, w.snapped);
-        let maximized = |s: &SavedWindow| s.frame.as_ref().is_some_and(|f| f.maximized);
-        (free.filter(|(_, s)| s.reopen.is_none()))
-            .min_by_key(|&(i, s)| {
-                let fits = maximized(s) == w.maximized;
-                (!titled(s), !alike(s), !fits, !s.mark.is_empty(), i)
-            })
-            .map(|(i, s)| (i, titled(s)))
-    }
-
-    /// Whether every start of `app_id` has brought back a window or a stray: one per saved
-    /// window naming an argument, one for those naming none and one per plain restart.
-    fn landed(&self, app_id: &str) -> bool {
-        let mine = self.windows.iter().filter(|w| w.app == app_id);
-        let (named, plain) = mine.partition::<Vec<_>, _>(|w| w.saved.reopen.is_some());
-        let restarts = self.restarts.iter().filter(|a| *a == app_id).count();
-        let plain_starts = usize::from(!plain.is_empty()) + restarts;
-        let plain_back = plain.iter().filter(|w| w.back).count().min(plain_starts);
-        let back = named.iter().filter(|w| w.back).count() + plain_back;
-        let strays = self.strays.iter().filter(|a| *a == app_id).count();
-        back + strays >= named.len() + plain_starts
-    }
-
-    /// Where the next window of `app_id` showing `w` goes while the login is recent: the
-    /// desktop of the saved window it takes, with that window's frame; or for the app's `first`
-    /// window, a stray, its first saved window's desktop not yet back.
-    pub fn place(&self, app_id: &str, w: &Shown, first: bool, now: Instant) -> Option<Placed<'_>> {
         if !self.open(now) {
             return None;
         }
-        if let Some((i, sure)) = self.taken(app_id, w, now) {
-            let s = &self.windows[i].saved;
-            return Some(Placed { desktop: s.desktop, frame: s.frame.as_ref(), sure });
+        let settled = |s: &Starts| {
+            let recent = s.last_map.is_some_and(|t| now <= t + RESTART_SETTLE);
+            s.app == app_id && !recent && self.starts_out(s) == 0
+        };
+        let settled = self.starts.iter().any(settled);
+        // Once every start is back, one opened by hand is new, but for a group still short.
+        let waits = |a: &Awaited| !settled || a.saved.place != Place::Loose;
+        let mine = || (self.windows.iter().enumerate()).filter(|(_, a)| a.app == app_id);
+        let names = |a: &Awaited| w.reopen.is_some() && a.saved.reopen.as_deref() == w.reopen;
+        if let Some((i, _)) = mine().find(|(_, a)| a.free() && names(a) && waits(a)) {
+            return Some((i, true));
         }
-        if !first || self.landed(app_id) {
+        if let Some(i) = self.titled(app_id, w.mark, now) {
+            return waits(&self.windows[i]).then_some((i, true));
+        }
+        let maximized = |a: &Awaited| a.saved.frame.as_ref().is_some_and(|f| f.maximized);
+        // Saved without a title first, so a titled one stays for its window.
+        (mine().filter(|(_, a)| a.free() && a.plain() && waits(a)))
+            .min_by_key(|(i, a)| {
+                (a.saved.place, maximized(a) != w.maximized, !a.saved.mark.is_empty(), *i)
+            })
+            .map(|(i, _)| (i, false))
+    }
+
+    /// The saved window of `app_id` with title mark `mark`: a free one, else one held by a guess.
+    fn titled(&self, app_id: &str, mark: TitleMark, now: Instant) -> Option<usize> {
+        (self.windows.iter().enumerate())
+            .filter(|(_, a)| a.app == app_id && a.titled(mark) && (a.free() || a.settling(now)))
+            .min_by_key(|(i, a)| (!a.free(), a.saved.place, *i))
+            .map(|(i, _)| i)
+    }
+
+    /// None for a loose window of an app that places its own.
+    fn placed_as<'a>(&'a self, a: &'a Awaited, sure: bool) -> Option<Placed<'a>> {
+        let s = &a.saved;
+        let own = Placed {
+            desktop: s.desktop,
+            frame: s.frame.as_ref(),
+            monitor: None,
+            tabbed: false,
+            sure,
+        };
+        match s.place {
+            Place::Tab(g, _) => {
+                let t = &self.tabs[g];
+                Some(Placed { desktop: t.desktop, frame: t.frame.as_ref(), tabbed: true, ..own })
+            }
+            Place::Zone(g, _) => {
+                let z = &self.snaps[g];
+                Some(Placed { desktop: z.desktop, monitor: Some(&z.monitor), ..own })
+            }
+            Place::Loose => (!a.own).then_some(own),
+        }
+    }
+
+    /// Where the next window of `app_id` goes at `now`. The app's `first` one, when it takes no
+    /// saved window, goes to the desktop of the first not yet back.
+    pub fn place(&self, app_id: &str, w: &Shown, first: bool, now: Instant) -> Option<Placed<'_>> {
+        if let Some((i, sure)) = self.taken(app_id, w, now) {
+            return self.placed_as(&self.windows[i], sure);
+        }
+        if !first || !self.open(now) || self.landed(app_id) {
             return None;
         }
-        (self.free(app_id).next()).map(|(_, s)| Placed {
-            desktop: s.desktop,
+        (self.free(app_id).next()).map(|a| Placed {
+            desktop: a.saved.desktop,
             frame: None,
+            monitor: None,
+            tabbed: false,
             sure: false,
         })
     }
 
-    #[cfg(test)]
-    pub fn mapped(&mut self, app_id: &str, w: &Shown, now: Instant) -> Option<Back> {
-        self.took(None, app_id, w, now)
-    }
-
     /// Window `id` of `app_id` showing `w` has mapped at `now`: it takes its saved window, or it is
     /// a stray. Returns what the saved window it took had besides its place.
-    pub fn took(
-        &mut self,
-        id: Option<WindowId>,
-        app_id: &str,
-        w: &Shown,
-        now: Instant,
-    ) -> Option<Back> {
-        let taken = self.taken(app_id, w, now);
-        match taken {
-            Some((i, sure)) => {
-                let a = &mut self.windows[i];
-                (a.back, a.window) = (true, id);
-                a.guessed = (!sure).then_some(now);
-            }
-            None if self.free(app_id).next().is_some() && !self.landed(app_id) => {
-                self.strays.push(app_id.to_string())
-            }
-            None => return None,
+    pub fn took(&mut self, id: WindowId, app_id: &str, w: &Shown, now: Instant) -> Option<Back> {
+        if self.held(id).is_some() {
+            return None;
         }
-        self.last_map.retain(|(a, _)| a != app_id);
-        self.last_map.push((app_id.to_string(), now));
-        taken.map(|(i, _)| Back::of(&self.windows[i].saved))
+        let taken = self.taken(app_id, w, now);
+        let landed = self.landed(app_id);
+        if taken.is_none() && landed {
+            return None;
+        }
+        let named = taken.is_some_and(|(i, _)| self.windows[i].saved.reopen.is_some());
+        if let Some(s) = self.starts.iter_mut().find(|s| s.app == app_id) {
+            s.last_map = Some(now);
+            match taken {
+                Some(_) if named => {}
+                Some(_) => s.plain = s.plain.saturating_sub(1),
+                None => s.strays += 1,
+            }
+        }
+        let (i, sure) = taken?;
+        let holder = Holder { id, guessed: (!sure).then_some(now), put: None };
+        if let Some(out) = self.windows[i].holder.replace(holder) {
+            self.moved.push((out.id, self.windows[i].saved.place));
+            if let Some((j, _)) = self.taken(app_id, &Shown::default(), now) {
+                self.windows[j].holder = Some(out);
+            }
+        }
+        Some(self.windows[i].saved.back())
     }
 
-    /// The windows back by a guess a title may still move, and where each was put.
-    pub fn guessed(&self) -> impl Iterator<Item = (WindowId, Option<Standing>)> {
+    pub fn place_of(&self, w: WindowId) -> Option<Place> {
+        self.held(w).map(|i| self.windows[i].saved.place)
+    }
+
+    fn held(&self, w: WindowId) -> Option<usize> {
+        self.windows.iter().position(|a| a.holder.as_ref().is_some_and(|h| h.id == w))
+    }
+
+    fn holders(&mut self) -> impl Iterator<Item = (Place, &mut Holder)> {
+        self.windows.iter_mut().filter_map(|a| Some((a.saved.place, a.holder.as_mut()?)))
+    }
+
+    /// The windows outside the tab groups back by a guess a title may still move, and where each
+    /// was put.
+    pub fn guessed(&self) -> Vec<(WindowId, Option<Standing>)> {
         (self.windows.iter())
-            .filter(|a| a.guessed.is_some())
-            .filter_map(|a| Some((a.window?, a.put)))
-    }
-
-    /// Whether `w` is back by a guess still settling.
-    fn unsure(&self, w: WindowId, now: Instant) -> bool {
-        (self.windows.iter()).any(|a| a.window == Some(w) && settling(a.guessed, now))
+            .filter(|a| !matches!(a.saved.place, Place::Tab(..)))
+            .filter_map(|a| a.holder.as_ref().filter(|h| h.guessed.is_some()))
+            .map(|h| (h.id, h.put))
+            .collect()
     }
 
     /// `w` stands at `at`, where the restore put it.
     pub fn put(&mut self, w: WindowId, at: Standing) {
-        if let Some(a) = self.windows.iter_mut().find(|a| a.window == Some(w)) {
-            a.put = Some(at);
+        for (_, h) in self.holders().filter(|(_, h)| h.id == w) {
+            h.put = Some(at);
         }
     }
 
-    /// `w` stays with the saved window it took.
+    /// `w` stays with the saved window it took, but for a tab, whose group the user moves.
     pub fn stays(&mut self, w: WindowId) {
-        for a in self.windows.iter_mut().filter(|a| a.window == Some(w)) {
-            a.guessed = None;
+        for (place, h) in self.holders().filter(|(_, h)| h.id == w) {
+            if !matches!(place, Place::Tab(..)) {
+                h.guessed = None;
+            }
         }
     }
 
-    /// The windows to place again ([`Pending::placed`]): `w` trades saved windows with the one
-    /// whose title it has now, when that one is still out or a guess too.
-    pub fn retitle(
-        &mut self,
-        app_id: &str,
-        mark: TitleMark,
-        w: WindowId,
-        now: Instant,
-    ) -> Vec<WindowId> {
-        let mine = |a: &Awaited| a.window == Some(w) && settling(a.guessed, now);
-        let Some(i) = self.windows.iter().position(mine) else {
-            return Vec::new();
-        };
-        if mark.is_empty() {
-            return Vec::new();
-        }
-        if self.windows[i].saved.mark == mark {
-            self.windows[i].guessed = None;
-            return Vec::new();
-        }
-        let named = |a: &Awaited| {
-            let free = !a.back || settling(a.guessed, now);
-            a.app == app_id && a.saved.reopen.is_none() && a.saved.mark == mark && free
-        };
-        let Some(j) = self.windows.iter().position(named) else {
-            return Vec::new();
-        };
-        let mine = std::mem::take(&mut self.windows[i].saved);
-        let theirs = std::mem::replace(&mut self.windows[j].saved, mine);
-        self.windows[i].saved = theirs;
-        self.windows[i].guessed = None;
-        [i, j].iter().filter_map(|&k| self.windows[k].window).collect()
-    }
-
-    /// The saved window that `w` came back as.
-    pub fn placed(&self, w: WindowId) -> Option<&SavedWindow> {
-        let mine = |a: &&Awaited| a.window == Some(w);
-        self.windows.iter().find(mine).map(|a| &a.saved)
-    }
-
-    /// A window of `app_id` showing `w`, which autostart brought back, has mapped for the first
-    /// time at `now`: what the saved window it takes had besides its place.
-    pub fn own_mapped(&mut self, app_id: &str, w: &Shown, now: Instant) -> Option<Back> {
-        if !self.open(now) {
-            return None;
-        }
-        let named = |s: &SavedWindow| w.reopen.is_some() && s.reopen.as_deref() == w.reopen;
-        let titled = |s: &SavedWindow| !w.mark.is_empty() && s.mark == w.mark;
-        let u = (self.own.iter_mut())
-            .filter(|u| !u.back && u.app == app_id)
-            .min_by_key(|u| (!named(&u.saved), !titled(&u.saved)))?;
-        u.back = true;
-        Some(Back::of(&u.saved))
-    }
-
-    /// The saved windows not back yet of the apps with a start still awaited, with their app ids.
-    pub fn out(&self) -> impl Iterator<Item = (&str, &SavedWindow)> {
-        (self.windows.iter())
-            .filter(|w| !w.back && !self.landed(&w.app))
-            .map(|w| (w.app.as_str(), &w.saved))
-    }
-
-    /// `app_id` has started again plainly `n` times for its missing windows.
-    pub fn restarted(&mut self, app_id: &str, n: usize) {
-        self.restarts.extend(std::iter::repeat_n(app_id.to_string(), n));
-    }
-
-    /// Whether a start of a restored app is still awaited at `now`.
-    pub fn waiting(&self, now: Instant) -> bool {
-        self.open(now) && self.windows.iter().any(|w| !self.landed(&w.app))
-    }
-}
-
-/// What a mapped window does about the saved tab groups.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Claim<T> {
-    /// It fills no saved group's slot.
-    None,
-    /// It is the first of its group back: it stands alone for now.
-    First,
-    /// It joins `target`'s group in front of `before` (at the end when
-    /// None); `show` is the tab to show then, when it is back.
-    Join { target: T, before: Option<T>, show: Option<T> },
-}
-
-#[derive(Debug)]
-struct Slot<T> {
-    /// The app id it waits for; empty once its window closed.
-    app: String,
-    /// Of the saved title.
-    mark: TitleMark,
-    window: Option<T>,
-    /// When `window` took it by map order alone, while its title may still move it.
-    guessed: Option<Instant>,
-}
-
-#[derive(Debug)]
-struct Regroup<T> {
-    slots: Vec<Slot<T>>,
-    shown: usize,
-    desktop: usize,
-    frame: Option<Remembered>,
-}
-
-/// The saved tab groups waiting for their windows, while the login is recent.
-#[derive(Debug)]
-pub struct PendingTabs<T> {
-    groups: Vec<Regroup<T>>,
-    /// Restored apps' windows outside any group, as (app id, title mark).
-    loose: Vec<(String, TitleMark)>,
-    /// Windows a claim or retitle moved besides its own, for `moved`.
-    bumped: Vec<T>,
-    until: Option<Instant>,
-    restarts: Vec<Restart>,
-    /// Restarts left within `MAX_RESTORE_STARTS`, all apps together.
-    budget: usize,
-}
-
-/// A restored app in a tab or snap group that may start again for its empty tab slots and
-/// missing loose windows.
-#[derive(Debug)]
-struct Restart {
-    app: String,
-    /// Starts left within the cap of one per saved window and `MAX_STARTS`, the first ones
-    /// included.
-    left: usize,
-    /// Its saved loose windows not back yet.
-    loose: usize,
-    /// Starts whose window has not mapped yet.
-    in_flight: usize,
-    armed: bool,
-}
-
-impl<T> Default for PendingTabs<T> {
-    fn default() -> Self {
-        PendingTabs {
-            groups: Vec::new(),
-            loose: Vec::new(),
-            bumped: Vec::new(),
-            until: None,
-            restarts: Vec::new(),
-            budget: 0,
-        }
-    }
-}
-
-impl<T: Copy + Eq> PendingTabs<T> {
-    pub fn new(tabs: &[SavedTabs], apps: &[SavedApp], now: Instant) -> PendingTabs<T> {
-        let slot = |(i, a): (usize, &String), t: &SavedTabs| Slot {
-            app: a.clone(),
-            mark: t.marks.get(i).copied().unwrap_or_default(),
-            window: None,
-            guessed: None,
-        };
-        let loose = (apps.iter()).flat_map(|a| a.loose().map(|m| (a.app_id.clone(), m)));
-        PendingTabs {
-            groups: tabs
-                .iter()
-                .map(|t| Regroup {
-                    slots: t.apps.iter().enumerate().map(|a| slot(a, t)).collect(),
-                    shown: t.shown,
-                    desktop: t.desktop,
-                    frame: t.frame.clone(),
-                })
-                .collect(),
-            loose: loose.collect(),
-            bumped: Vec::new(),
-            until: Some(now + DESKTOP_WINDOW),
-            restarts: Vec::new(),
-            budget: MAX_RESTORE_STARTS,
-        }
-    }
-
-    /// Restore has started `app_id`, an app in a tab or snap group, `starts` times: it may
-    /// start again for empty slots and missing loose windows, at most once per window it had
-    /// and `MAX_STARTS` times, those first starts included.
-    pub fn started(&mut self, app_id: &str, starts: usize) {
-        let loose = self.loose.iter().filter(|(a, _)| a == app_id).count();
-        let windows = (self.free_slots(app_id) + loose).min(MAX_STARTS);
-        if windows > starts {
-            self.restarts.push(Restart {
-                app: app_id.to_string(),
-                left: windows - starts,
-                loose,
-                in_flight: starts,
-                armed: false,
-            });
-        }
-    }
-
-    fn free_slots(&self, app_id: &str) -> usize {
-        let slots = self.groups.iter().flat_map(|r| &r.slots);
-        slots.filter(|s| s.window.is_none() && s.app == app_id).count()
-    }
-
-    /// `app_id`'s windows still missing: its empty slots and loose windows not back.
-    fn missing(&self, app_id: &str) -> usize {
-        let loose = self.restarts.iter().find(|r| r.app == app_id);
-        self.free_slots(app_id) + loose.map_or(0, |r| r.loose)
-    }
-
-    /// A window of `app_id` came back outside every group.
-    fn loose_back(&mut self, app_id: &str) {
-        if let Some(r) = self.restarts.iter_mut().find(|r| r.app == app_id) {
-            r.loose = r.loose.saturating_sub(1);
-        }
-    }
-
-    /// A window of `app_id` has mapped (after its `claim`), landing one of
-    /// its starts: whether to arm the `RESTART_SETTLE` timer that ends in
-    /// `restart`.
-    pub fn settle(&mut self, app_id: &str, now: Instant) -> bool {
-        let (open, missing) = (self.open(now), self.missing(app_id));
-        let Some(i) = self.restarts.iter().position(|r| r.app == app_id) else {
-            return false;
-        };
-        if !open || missing == 0 {
-            self.restarts.remove(i);
-            return false;
-        }
-        let r = &mut self.restarts[i];
-        r.in_flight = r.in_flight.saturating_sub(1);
-        !std::mem::replace(&mut r.armed, true)
-    }
-
-    /// `app_id`'s settle has ended: how many more times to start it, one per
-    /// missing window no start in flight will fill, within its cap. The next
-    /// settle waits for its next window.
-    pub fn restart(&mut self, app_id: &str, now: Instant) -> usize {
-        let (open, missing) = (self.open(now), self.missing(app_id));
-        let Some(i) = self.restarts.iter().position(|r| r.armed && r.app == app_id) else {
-            return 0;
-        };
-        let r = &mut self.restarts[i];
-        r.armed = false;
-        let n = if open {
-            (missing.saturating_sub(r.in_flight).min(r.left)).min(self.budget)
-        } else {
-            0
-        };
-        self.budget -= n;
-        r.left -= n;
-        r.in_flight += n;
-        if !open || r.left == 0 {
-            self.restarts.remove(i);
-        }
-        n
-    }
-
-    fn open(&self, now: Instant) -> bool {
-        self.until.is_some_and(|u| now <= u)
-    }
-
-    /// Whether the next window of `app_id` with title mark `mark` goes into a saved tab group at
-    /// `now`.
-    pub fn slotted(&self, app_id: &str, mark: TitleMark, now: Instant) -> bool {
-        self.open(now) && self.slot_for(app_id, mark, now).is_some()
-    }
-
-    /// The group and slot the next window of `app_id` with title mark `mark` takes
-    /// at `now`: one saved with that title, free or held by a guess; else,
-    /// unless the title is one of the app's loose windows', its first free one.
-    fn slot_for(&self, app_id: &str, mark: TitleMark, now: Instant) -> Option<(usize, usize)> {
-        self.titled(app_id, mark, now, None).or_else(|| {
-            let loose = self.is_loose(app_id, mark);
-            self.slots(app_id).find(|&(g, s)| !loose && self.groups[g].slots[s].window.is_none())
-        })
-    }
-
-    fn slots(&self, app_id: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
-        let app = app_id.to_string();
-        self.groups.iter().enumerate().flat_map(move |(g, r)| {
-            let app = app.clone();
-            let mine = r.slots.iter().enumerate().filter(move |(_, s)| s.app == app);
-            mine.map(move |(s, _)| (g, s))
-        })
-    }
-
-    /// The slot of `app_id` saved with `mark`, other than `but`: a free one
-    /// first, else one a window holds by a guess still settling at `now`.
-    fn titled(
-        &self,
-        app_id: &str,
-        mark: TitleMark,
-        now: Instant,
-        but: Option<(usize, usize)>,
-    ) -> Option<(usize, usize)> {
-        if mark.is_empty() {
-            return None;
-        }
-        let at = |&(g, s): &(usize, usize)| &self.groups[g].slots[s];
-        let named: Vec<(usize, usize)> =
-            self.slots(app_id).filter(|gs| Some(*gs) != but && at(gs).mark == mark).collect();
-        let free = named.iter().find(|gs| at(gs).window.is_none());
-        free.or_else(|| named.iter().find(|gs| settling(at(gs).guessed, now))).copied()
-    }
-
-    fn is_loose(&self, app_id: &str, mark: TitleMark) -> bool {
-        !mark.is_empty() && self.loose.iter().any(|(a, m)| a == app_id && *m == mark)
-    }
-
-    fn take_loose(&mut self, app_id: &str, mark: TitleMark) -> bool {
-        let i = (self.loose.iter()).position(|(a, m)| a == app_id && *m == mark);
-        i.map(|i| self.loose.remove(i)).is_some()
-    }
-
-    /// Whether `w` holds a saved group's slot.
-    pub fn holds(&self, w: T) -> bool {
-        self.holding(w).is_some()
-    }
-
-    fn holding(&self, w: T) -> Option<(usize, usize)> {
-        self.groups.iter().enumerate().find_map(|(g, r)| {
-            let s = r.slots.iter().position(|s| s.window == Some(w))?;
-            Some((g, s))
-        })
-    }
-
-    /// Put `w` into slot `(g, s)`, out of any it held. A window guessed into
-    /// that slot moves to its app's first free slot, or out of every one, and
-    /// waits in `bumped`.
-    fn put(&mut self, (g, s): (usize, usize), w: T, guessed: Option<Instant>) {
-        if let Some(was) = self.holding(w) {
-            self.groups[was.0].slots[was.1].window = None;
-        }
-        let slot = &mut self.groups[g].slots[s];
-        let out = slot.window.replace(w).filter(|&o| o != w);
-        let out_guessed = std::mem::replace(&mut slot.guessed, guessed);
-        let Some(o) = out else {
+    /// Window `w` of `app_id`, back by a guess, has title mark `mark` now: it trades places with
+    /// the saved window of that title, when that one is still out or a guess too.
+    pub fn retitle(&mut self, app_id: &str, mark: TitleMark, w: WindowId, now: Instant) {
+        let Some(i) = self.held(w).filter(|&i| self.windows[i].settling(now)) else {
             return;
         };
-        let app = slot.app.clone();
-        let free = self.slots(&app).find(|&(g, s)| self.groups[g].slots[s].window.is_none());
-        if let Some((g, s)) = free {
-            let slot = &mut self.groups[g].slots[s];
-            slot.window = Some(o);
-            slot.guessed = out_guessed;
+        let named =
+            if self.windows[i].titled(mark) { Some(i) } else { self.titled(app_id, mark, now) };
+        let Some(j) = named else {
+            return;
+        };
+        if let Some(h) = &mut self.windows[i].holder {
+            h.guessed = None;
         }
-        self.bumped.push(o);
+        if i == j {
+            return;
+        }
+        let mine = self.windows[i].holder.take();
+        let theirs = std::mem::replace(&mut self.windows[j].holder, mine);
+        self.moved.push((w, self.windows[i].saved.place));
+        self.moved.extend(theirs.as_ref().map(|h| (h.id, self.windows[j].saved.place)));
+        self.windows[i].holder = theirs;
     }
 
-    /// Where the window in slot `(g, s)` goes among the members of its group back.
-    fn joining(&self, (g, s): (usize, usize)) -> Claim<T> {
-        let r = &self.groups[g];
-        let back = |range: &[Slot<T>]| range.iter().find_map(|s| s.window);
-        let target = back(&r.slots[..s]).or_else(|| back(&r.slots[s + 1..]));
-        match target {
+    /// The windows that lost or changed their places, with the place each left.
+    pub fn moved(&mut self) -> Vec<(WindowId, Place)> {
+        std::mem::take(&mut self.moved)
+    }
+
+    /// Where `w` belongs, when it is back as a saved window.
+    pub fn placed(&self, w: WindowId) -> Option<Placed<'_>> {
+        self.placed_as(&self.windows[self.held(w)?], true)
+    }
+
+    pub fn back(&self, w: WindowId) -> Option<Back> {
+        Some(self.windows[self.held(w)?].saved.back())
+    }
+
+    /// The members of `w`'s group back, `w` included, each with its index or zone there.
+    fn group_back(&self, w: WindowId) -> Vec<(usize, WindowId)> {
+        let Some(place) = self.place_of(w) else {
+            return Vec::new();
+        };
+        let mut back: Vec<(usize, WindowId)> = (self.windows.iter())
+            .filter(|a| a.saved.place.shares(place))
+            .filter_map(|a| Some((a.saved.place.at()?, a.holder.as_ref()?.id)))
+            .collect();
+        back.sort_by_key(|&(at, _)| at);
+        back
+    }
+
+    /// What `w` does about its tab group, of which the others may be back.
+    pub fn joining(&self, w: WindowId) -> Claim {
+        let Some(Place::Tab(g, at)) = self.place_of(w) else {
+            return Claim::None;
+        };
+        let back = self.group_back(w);
+        let before = back.iter().find(|(i, _)| *i > at).map(|(_, m)| *m);
+        match back.iter().find(|(_, m)| *m != w) {
             None => Claim::First,
-            Some(target) => Claim::Join {
+            Some(&(_, target)) => Claim::Join {
                 target,
-                before: back(&r.slots[s + 1..]),
-                show: r.slots.get(r.shown).and_then(|s| s.window),
+                before,
+                show: back.iter().find(|(i, _)| *i == self.tabs[g].shown).map(|(_, m)| *m),
             },
         }
     }
 
-    /// The desktop the next window of `app_id` with title mark `mark` goes to,
-    /// when it is back for a saved group.
-    pub fn desktop(&self, app_id: &str, mark: TitleMark, now: Instant) -> Option<usize> {
-        if !self.open(now) {
+    /// The zone `w` goes back into, when it was in a snap group.
+    pub fn resnap(&self, w: WindowId) -> Option<Resnap> {
+        let a = &self.windows[self.held(w)?];
+        let Place::Zone(g, zone) = a.saved.place else {
             return None;
-        }
-        self.slot_for(app_id, mark, now).map(|(g, _)| self.groups[g].desktop)
-    }
-
-    /// The frame the next window of `app_id` with title mark `mark` opens in, when
-    /// it is back for a saved group that kept one.
-    pub fn frame(&self, app_id: &str, mark: TitleMark, now: Instant) -> Option<&Remembered> {
-        if !self.open(now) {
-            return None;
-        }
-        let (g, _) = self.slot_for(app_id, mark, now)?;
-        self.groups[g].frame.as_ref()
-    }
-
-    /// Window `w` of `app_id` with title mark `mark` has mapped: it takes its
-    /// `slot_for`, and joins the members of that group already back. A
-    /// window it takes the slot from is in `moved`.
-    pub fn claim(&mut self, app_id: &str, mark: TitleMark, w: T, now: Instant) -> Claim<T> {
-        if !self.open(now) {
-            return Claim::None;
-        }
-        let Some(gs) = self.slot_for(app_id, mark, now) else {
-            self.take_loose(app_id, mark);
-            self.loose_back(app_id);
-            return Claim::None;
         };
-        let by_title = self.groups[gs.0].slots[gs.1].mark == mark && !mark.is_empty();
-        self.put(gs, w, (!by_title).then_some(now));
-        self.joining(gs)
+        let snap = &self.snaps[g];
+        Some(Resnap {
+            monitor: snap.monitor.clone(),
+            desktop: snap.desktop,
+            layout: snap.layout(),
+            zone,
+            with: self.group_back(w).into_iter().map(|(_, m)| m).find(|&m| m != w),
+            guessed: a.holder.as_ref().is_some_and(|h| h.guessed.is_some()),
+        })
     }
 
-    /// Window `w` of `app_id`, in a slot by a guess still settling, has title
-    /// mark `mark` now: it moves to the slot saved with that title, or out of its
-    /// group when that is a loose window's title. Whether it moved; the
-    /// windows to place again are in `moved`.
-    pub fn retitle(&mut self, app_id: &str, mark: TitleMark, w: T, now: Instant) -> bool {
-        let Some(gs) = self.holding(w).filter(|_| self.open(now)) else {
+    /// Whether a start of a restored app is still awaited at `now`.
+    pub fn waiting(&self, now: Instant) -> bool {
+        self.open(now) && self.starts.iter().any(|s| self.starts_out(s) > 0)
+    }
+
+    /// The saved windows not back yet of the apps with a start still awaited at `now`, with their
+    /// app ids.
+    pub fn out(&self, now: Instant) -> impl Iterator<Item = (&str, &SavedWindow)> {
+        (self.windows.iter())
+            .filter(move |a| self.open(now) && a.free() && !a.own && !self.landed(&a.app))
+            .map(|a| (a.app.as_str(), &a.saved))
+    }
+
+    /// How many windows of `app_id` no start has accounted for.
+    fn missing(&self, s: &Starts) -> usize {
+        self.free(&s.app).count().saturating_sub(s.strays)
+    }
+
+    /// A window of `app_id` has mapped: whether to arm the `RESTART_SETTLE` timer that ends in
+    /// `restart`.
+    pub fn settle(&mut self, app_id: &str, now: Instant) -> bool {
+        let Some(i) = self.starts.iter().position(|s| s.app == app_id && s.left > 0) else {
             return false;
         };
-        let slot = &mut self.groups[gs.0].slots[gs.1];
-        if !settling(slot.guessed, now) {
+        let short = self.open(now) && self.missing(&self.starts[i]) > 0;
+        let s = &mut self.starts[i];
+        if !short {
+            (s.left, s.armed) = (0, false);
             return false;
         }
-        if slot.mark == mark {
-            slot.guessed = None;
-            return false;
+        !std::mem::replace(&mut s.armed, true)
+    }
+
+    /// How many more times to start `app_id` plainly once its settle has ended: one per missing
+    /// window no start in flight will fill, within its cap.
+    pub fn restart(&mut self, app_id: &str, now: Instant) -> usize {
+        let Some(i) = self.starts.iter().position(|s| s.armed && s.app == app_id) else {
+            return 0;
+        };
+        let s = &self.starts[i];
+        let short = self.missing(s).saturating_sub(self.starts_out(s));
+        let n = if self.open(now) { short.min(s.left).min(self.budget) } else { 0 };
+        let s = &mut self.starts[i];
+        s.armed = false;
+        s.left -= n;
+        s.plain += n;
+        self.budget -= n;
+        n
+    }
+
+    /// `w` is gone: its saved window waits for no other, and a window that joins later takes
+    /// another member as its target.
+    pub fn forget(&mut self, w: WindowId) {
+        if let Some(i) = self.held(w) {
+            self.windows[i].holder = None;
+            self.windows[i].gone = true;
         }
-        if let Some(to) = self.titled(app_id, mark, now, Some(gs)) {
-            self.put(to, w, None);
-        } else if self.take_loose(app_id, mark) {
-            let slot = &mut self.groups[gs.0].slots[gs.1];
-            slot.window = None;
-            slot.guessed = None;
-            self.loose_back(app_id);
-        } else {
-            return false;
-        }
-        self.bumped.retain(|&o| o != w);
-        self.bumped.insert(0, w);
-        true
+        self.moved.retain(|&(m, _)| m != w);
     }
-
-    /// The groups still short of a window of one of the apps `out` names, with the window in each
-    /// slot.
-    pub fn short(&self, out: impl Fn(&str) -> bool) -> Vec<(SavedTabs, Vec<Option<T>>)> {
-        (self.groups.iter())
-            .filter(|r| r.slots.iter().any(|s| s.window.is_none() && out(&s.app)))
-            .map(|r| {
-                let saved = SavedTabs {
-                    apps: r.slots.iter().map(|s| s.app.clone()).collect(),
-                    marks: r.slots.iter().map(|s| s.mark).collect(),
-                    shown: r.shown,
-                    desktop: r.desktop,
-                    frame: r.frame.clone(),
-                };
-                (saved, r.slots.iter().map(|s| s.window).collect())
-            })
-            .collect()
-    }
-
-    /// The windows a claim or retitle moved, to place again with `placing`.
-    pub fn moved(&mut self) -> Vec<T> {
-        std::mem::take(&mut self.bumped)
-    }
-
-    /// Where moved window `w` goes now: `Claim::None` when it holds no slot.
-    pub fn placing(&self, w: T) -> Claim<T> {
-        self.holding(w).map_or(Claim::None, |gs| self.joining(gs))
-    }
-
-    /// `w` is gone: its slot stays empty for good, and a window that joins
-    /// later takes another member as its target.
-    pub fn forget(&mut self, w: T) {
-        for slot in self.groups.iter_mut().flat_map(|r| &mut r.slots) {
-            if slot.window == Some(w) {
-                slot.app.clear();
-                slot.window = None;
-                slot.guessed = None;
-            }
-        }
-    }
-}
-
-/// Whether a slot guessed at `at` may still move at `now`.
-pub(crate) fn settling(at: Option<Instant>, now: Instant) -> bool {
-    at.is_some_and(|t| now <= t + GUESS_SETTLE)
 }
 
 /// A window that an end which did not happen asked to close: gone by the time [`bring_back`]
@@ -1211,9 +1003,7 @@ pub struct Session {
     /// The state file's `session_salt`, or a new one for the first save.
     pub salt: TitleSalt,
     pub restoring: Pending,
-    pub regrouping: PendingTabs<crate::window::WindowId>,
     pub snaps: Vec<SavedSnap>,
-    pub resnapping: PendingSnaps<crate::window::WindowId>,
     /// `end` already kept this session, so the loop's own `end` at shutdown
     /// must not take the emptied screen over it.
     pub kept: bool,
@@ -1347,102 +1137,69 @@ pub fn save(state: &mut State) {
             .map(|w| w.id)
             .collect();
         let saving = |w: &crate::window::Window| kept.contains(&w.id);
-        let snapped = state.snap_kept_windows();
         let mut row: Vec<&crate::window::Window> =
             state.windows.iter().filter(|w| saving(w)).collect();
         row.sort_by_key(|w| row_key(state, w));
         let task = |w: &crate::window::Window| row.iter().position(|x| x.id == w.id).unwrap_or(0);
         let active = state.focused.map(|f| state.home(f));
-        let waits = state.session.restoring.waiting(Instant::now());
-        let out: Vec<(String, SavedWindow)> = (state.session.restoring.out())
-            .filter(|_| waits)
+        let restoring = &state.session.restoring;
+        let out: Vec<(String, SavedWindow)> = (restoring.out(Instant::now()))
             .map(|(app, w)| {
                 let active = w.active && active.is_none();
-                let w = w.clone();
-                (app.to_string(), SavedWindow { active, ..w })
+                (app.to_string(), SavedWindow { active, ..w.clone() })
             })
             .collect();
-        let is_out = |app: &str| out.iter().any(|(a, _)| a == app);
-        let short_tabs = state.session.regrouping.short(is_out);
-        let short_snaps = state.session.resnapping.short(is_out);
-        let in_short_tabs = |w| short_tabs.iter().any(|(_, m)| m.contains(&Some(w)));
-        let in_short_snaps = |w| short_snaps.iter().any(|(_, m)| m.contains(&Some(w)));
-        let mark_now = |saved: TitleMark, w: Option<crate::window::WindowId>| {
-            (w.and_then(|w| state.win(w))).map_or(saved, |w| state.session.mark(&w.title()))
+        // A group with a window still out stays as the last session left it.
+        let held = |w: WindowId| {
+            let place = restoring.place_of(w)?;
+            out.iter().any(|(_, o)| o.place.shares(place)).then_some(place)
         };
-        let open = |tabbed: &dyn Fn(&crate::window::Window) -> bool| {
-            let open = (state.windows.iter()).filter(|w| saving(w)).map(|w| {
-                let saved = SavedWindow {
-                    reopen: w.reopen.clone(),
-                    mark: state.session.mark(&w.title()),
-                    desktop: w.desktop,
-                    frame: state.frame_of(w.id),
-                    tabbed: tabbed(w),
-                    snapped: snapped.contains(&w.id),
-                    task: task(w),
-                    active: active == Some(w.id),
-                };
-                (w.app(), saved)
-            });
-            pick(
-                &open.chain(out.iter().cloned()).collect::<Vec<_>>(),
-                &state.app_index,
-                &state.config.session.exclude,
-            )
+        let (mut tabs, mut snaps) = (restoring.tabs.clone(), restoring.snaps.clone());
+        let mut places: HashMap<WindowId, Place> = HashMap::new();
+        for g in state.tabs.groups.iter() {
+            let short = g.members.iter().any(|&m| matches!(held(m), Some(Place::Tab(..))));
+            let Some(shown) = state.win(g.shown()).filter(|_| !short) else {
+                continue;
+            };
+            let tab = |(i, &m): (usize, &WindowId)| (m, Place::Tab(tabs.len(), i));
+            places.extend(g.members.iter().enumerate().map(tab));
+            let frame = state.frame_of(g.shown());
+            tabs.push(SavedTabs { shown: g.shown, desktop: shown.desktop, frame });
+        }
+        for (snap, members) in state.snap_arrangements() {
+            for (zone, m) in members {
+                // One back that the user unsnapped since stays out.
+                let back = held(m).filter(|p| matches!(p, Place::Zone(..)));
+                places.insert(m, back.unwrap_or(Place::Zone(snaps.len(), zone)));
+            }
+            snaps.push(snap);
+        }
+        let place = |w: WindowId| match held(w) {
+            Some(tab @ Place::Tab(..)) => tab,
+            _ => places.get(&w).copied().unwrap_or_default(),
         };
-        let saved = open(&|_| false);
-        // In a tab group with another saved window, as `pick_tabs` keeps groups.
-        let tabbed = |w: &crate::window::Window| {
-            let kept =
-                |m: &crate::window::Window| saving(m) && saved.iter().any(|s| s.app_id == m.app());
-            let live = state.tabs.groups.group_of(w.id).is_some_and(|g| {
-                let members = g.members.iter().filter_map(|&m| state.win(m));
-                kept(w) && members.filter(|m| kept(m)).count() >= 2
-            });
-            live || in_short_tabs(w.id)
-        };
-        let saved = open(&tabbed);
-        let mut groups: Vec<SavedTabs> = state
-            .tabs
-            .groups
-            .iter()
-            .filter(|g| !g.members.iter().any(|&m| in_short_tabs(m)))
-            .filter_map(|g| {
-                let shown = state.win(g.shown())?;
-                let members = g.members.iter().map(|&m| state.win(m));
-                let members: Vec<_> = members.map(|m| m.filter(|m| saving(m))).collect();
-                let apps = members.iter().map(|m| m.map(|m| m.app()).unwrap_or_default());
-                let marks = (members.iter())
-                    .map(|m| m.map(|m| state.session.mark(&m.title())).unwrap_or_default());
-                Some(SavedTabs {
-                    apps: apps.collect(),
-                    marks: marks.collect(),
-                    shown: g.shown,
-                    desktop: shown.desktop,
-                    frame: state.frame_of(g.shown()),
-                })
-            })
-            .collect();
+        let open = (state.windows.iter()).filter(|w| saving(w)).map(|w| {
+            let saved = SavedWindow {
+                reopen: w.reopen.clone(),
+                mark: state.session.mark(&w.title()),
+                desktop: w.desktop,
+                frame: state.frame_of(w.id),
+                place: place(w.id),
+                task: task(w),
+                active: active == Some(w.id),
+            };
+            (w.app(), saved)
+        });
+        let mut saved = pick(
+            &open.chain(out.iter().cloned()).collect::<Vec<_>>(),
+            &state.app_index,
+            &state.config.session.exclude,
+        );
         // The last session's apps never started: an empty list would drop them at the next login.
         if state.session.gave_up && saved.is_empty() {
             return;
         }
-        groups.extend(short_tabs.iter().map(|(g, windows)| {
-            let marks = g.marks.iter().zip(windows).map(|(m, w)| mark_now(*m, *w));
-            SavedTabs { marks: marks.collect(), ..g.clone() }
-        }));
-        let tabs = pick_tabs(&groups, &saved);
-        let mut groups = state.snap_arrangements(|w| kept.contains(&w) && !in_short_snaps(w));
-        groups.extend(short_snaps.into_iter().map(|(mut g, windows)| {
-            // One back that the user unsnapped since stays out.
-            let members = (g.members.into_iter().zip(windows))
-                .filter(|(_, w)| w.is_none_or(|w| snapped.contains(&w)));
-            g.members = members
-                .map(|(z, w)| crate::sessionsnap::SavedZone { mark: mark_now(z.mark, w), ..z })
-                .collect();
-            g
-        }));
-        let snaps = crate::sessionsnap::pick_snaps(&groups, &saved);
+        let (tabs, snaps) = pick_groups(&mut saved, tabs, snaps);
         if std::mem::take(&mut state.session.gave_up) {
             let s = &state.session;
             state.session.skipped = Some((s.apps.clone(), s.tabs.clone(), s.snaps.clone()));
@@ -1702,18 +1459,6 @@ pub(crate) fn bring_back(state: &mut State) {
     let apps: Vec<&str> = back.iter().map(|r| r.app_id.as_str()).collect();
     if !apps.is_empty() && brings_back(state) {
         log::info!("session: bringing back {apps:?}");
-        let closed = |app: &str| {
-            let of = |w: &&crate::window::Window| w.mapped && w.placeable() && w.app() == app;
-            apps.contains(&app) && !state.windows.iter().any(|w| of(&w))
-        };
-        // A group some of whose windows are still open would count those as missing and start
-        // their apps once more.
-        let s = &state.session;
-        let tabs = (s.tabs.iter()).filter(|t| t.apps.iter().all(|a| closed(a)));
-        let snaps = (s.snaps.iter()).filter(|g| g.members.iter().all(|m| closed(&m.app)));
-        let (tabs, snaps) = (tabs.cloned().collect(), snaps.cloned().collect());
-        let s = &mut state.session;
-        let saved = (std::mem::replace(&mut s.tabs, tabs), std::mem::replace(&mut s.snaps, snaps));
         start_missing(state, &[], |s| {
             let mut s = without_open(&s, &theirs)?;
             let of_app = || back.iter().filter(|r| r.app_id == s.app_id);
@@ -1724,7 +1469,6 @@ pub(crate) fn bring_back(state: &mut State) {
             }
             Some(s)
         });
-        (state.session.tabs, state.session.snaps) = saved;
     }
     state.session.kept = false;
     state.session.owe();
@@ -1793,9 +1537,8 @@ fn start_argvs(s: &SavedApp, e: &AppEntry, terminal: &str) -> Vec<Vec<std::ffi::
         .collect()
 }
 
-/// Wait for the windows of `started`, the saved apps restore has just started: their desktops,
-/// tab groups and snap groups, and of `own`, those autostart brought back: their task buttons.
-/// Only an app in a tab or snap group may start again for windows its starts left out.
+/// Wait for the windows of `started`, the saved apps restore has just started, and of `own`, those
+/// autostart brought back ([`Pending`]).
 pub(crate) fn await_windows(
     state: &mut State,
     started: &[SavedApp],
@@ -1804,23 +1547,9 @@ pub(crate) fn await_windows(
 ) {
     let turns = state.turns.count();
     let s = &mut state.session;
-    let mut regrouping = PendingTabs::new(&s.tabs, &s.apps, now);
-    let grouped = |a: &str| {
-        (s.tabs.iter()).any(|t| t.apps.iter().any(|x| x == a))
-            || (s.snaps.iter().flat_map(|g| &g.members)).any(|m| m.app == a)
-    };
-    for a in started.iter().filter(|a| grouped(&a.app_id)) {
-        regrouping.started(&a.app_id, a.starts().len());
-    }
-    let spent: usize = started.iter().map(|a| a.starts().len()).sum();
-    regrouping.budget = MAX_RESTORE_STARTS.saturating_sub(spent);
-    let started: Vec<&SavedApp> = started.iter().collect();
-    let own: Vec<&SavedApp> = own.iter().collect();
-    s.restoring = Pending::new(&started, &own, now);
+    s.restoring = Pending::new(started, own, &s.tabs, &s.snaps, now);
     s.active = None;
     s.restore_turns = turns;
-    s.regrouping = regrouping;
-    s.resnapping = PendingSnaps::new(&s.snaps, &s.apps, now);
 }
 
 /// Window `w` has mapped as one of the last session's, taking back `b`: its task button goes to
@@ -1870,70 +1599,67 @@ impl State {
     /// The user places `w`: no title moves it any more.
     pub(crate) fn stays_restored(&mut self, w: WindowId) {
         self.session.restoring.stays(w);
-        self.session.resnapping.stays(w);
     }
 
-    /// A restored window guessed into another's place trades with it once its title says so. One
-    /// the user moved since stays.
-    pub(crate) fn place_retitled(&mut self, w: WindowId) {
-        let s = &self.session;
-        let mut guessed: Vec<(WindowId, Option<Standing>)> = s.restoring.guessed().collect();
-        // One in a zone only was no window of the restore's own starts: nothing says where it stood.
-        let zoned = s.resnapping.guessed();
-        let zoned = zoned.filter(|z| !guessed.iter().any(|(g, _)| g == z));
-        let zoned: Vec<_> = zoned.map(|z| (z, None)).collect();
-        guessed.extend(zoned);
-        if !guessed.iter().any(|&(g, _)| g == w) {
-            return;
+    /// The restored windows back by a guess that no longer stand where the restore put them: the
+    /// user moved them, and no title does.
+    pub(crate) fn keep_user_places(&mut self) {
+        for (w, put) in self.session.restoring.guessed() {
+            if put.is_none() || put != self.standing(w) {
+                self.stays_restored(w);
+            }
         }
+    }
+
+    /// `w`'s title changed: back by a guess, it trades places with the saved window of that title.
+    pub(crate) fn restored_retitled(&mut self, w: WindowId) {
         let Some((app, mark)) = (self.win(w).filter(|x| x.mapped))
             .map(|x| (x.session_app(), self.session.mark(&x.title())))
         else {
             return;
         };
-        for (g, put) in guessed {
-            if put.is_none() || put != self.standing(g) {
-                self.stays_restored(g);
+        self.keep_user_places();
+        self.session.restoring.retitle(&app, mark, w, Instant::now());
+        self.place_moved();
+    }
+
+    /// The restored windows that changed places among each other, each to its own.
+    pub(crate) fn place_moved(&mut self) {
+        let moved = self.session.restoring.moved();
+        let zoned = |was: Place| matches!(was, Place::Zone(..));
+        for &(w, _) in moved.iter().filter(|(_, was)| zoned(*was)) {
+            self.wm.snap.leave_group(w);
+        }
+        for (w, was) in moved {
+            log::info!("{w:?} changes its place for another window's");
+            if zoned(was) && self.session.restoring.resnap(w).is_none() {
+                self.unsnap(w);
             }
-        }
-        let now = Instant::now();
-        let tabbed = self.tabs.groups.group_of(w).is_some() || self.session.regrouping.holds(w);
-        let outside = !tabbed && self.session.restoring.unsure(w, now);
-        let zoned = (self.session.resnapping).retitle(&app, mark, w, outside, now);
-        let moved = self.session.restoring.retitle(&app, mark, w, now);
-        if zoned.is_empty() && moved.is_empty() {
-            return;
-        }
-        log::info!("session: {app} {w:?} has its title: {zoned:?} change zones, {moved:?} places");
-        for &z in &zoned {
-            self.wm.snap.leave_group(z);
-        }
-        for &z in &zoned {
-            match self.session.resnapping.placing(z) {
-                Some(r) => {
-                    self.move_to_desktop(&[z], r.desktop);
-                    self.snap_back(z, &app, &r);
+            if !self.rejoin_tabs(w, matches!(was, Place::Tab(..)))
+                && self.tabs.groups.group_of(w).is_none()
+            {
+                let app = self.win(w).map(|x| x.session_app()).unwrap_or_default();
+                match self.session.restoring.resnap(w) {
+                    Some(r) => {
+                        self.move_to_desktop(&[w], r.desktop);
+                        self.snap_back(w, &app, &r);
+                    }
+                    None => self.place_again(w),
                 }
-                None => self.unsnap(z),
             }
-        }
-        for &m in &moved {
-            let grouped = self.tabs.groups.group_of(m).is_some();
-            if !grouped && self.win(m).is_some_and(|x| x.snapped.is_none()) {
-                self.place_again(m);
+            self.restored_stands(w);
+            if let Some(b) = self.session.restoring.back(w) {
+                took_back(self, w, b);
             }
-        }
-        for m in zoned.into_iter().chain(moved) {
-            self.restored_stands(m);
         }
     }
 
     /// Mapped window `w` to the desktop and frame of the saved window it came back as.
     fn place_again(&mut self, w: WindowId) {
-        let Some(s) = self.session.restoring.placed(w).filter(|s| !s.tabbed) else {
+        let Some(p) = self.session.restoring.placed(w) else {
             return;
         };
-        let (desktop, frame) = (s.desktop, s.frame.clone());
+        let (desktop, frame) = (p.desktop, p.frame.cloned());
         self.move_to_desktop(&[w], desktop);
         if let Some(f) = frame.filter(|_| self.config.remember_windows) {
             self.move_to_frame(w, &f);
@@ -2018,12 +1744,12 @@ pub(crate) fn restored_app_of<'a>(
 /// A window of `app_id` has mapped: when restore started it, it is in a tab or snap group and
 /// some of its saved windows are still missing, start it again for those after `RESTART_SETTLE`.
 pub fn settle_restart(state: &mut State, app_id: &str) {
-    if !state.session.regrouping.settle(app_id, Instant::now()) {
+    if !state.session.restoring.settle(app_id, Instant::now()) {
         return;
     }
     let app = app_id.to_string();
     crate::timers::once(&state.handle, RESTART_SETTLE, move |state| {
-        let n = state.session.regrouping.restart(&app, Instant::now());
+        let n = state.session.restoring.restart(&app, Instant::now());
         let entry = state.session.apps.iter().find(|s| s.app_id == app);
         let entry = entry.and_then(|s| state.app_index.iter().find(|e| e.id == s.entry));
         let (Some(e), true) = (entry, n > 0) else {
@@ -2043,7 +1769,6 @@ pub fn settle_restart(state: &mut State, app_id: &str) {
             let bare = crate::spawn::Launch::at_login();
             state.spawn_in_folder(&argv, Some(&id), dir.as_deref(), &bare, |_, _| {});
         }
-        state.session.restoring.restarted(&app, n);
     });
 }
 
@@ -2205,7 +1930,51 @@ mod tests {
         p.place(app, &shown(reopen, title), first, Instant::now()).map(|p| p.desktop)
     }
 
-    /// A window naming `reopen`, titled `title`, in no group, its client asking nothing.
+    /// The restore started `apps`, no window of which was in a group.
+    fn waiting(apps: &[&SavedApp], t: Instant) -> Pending {
+        let apps: Vec<SavedApp> = apps.iter().map(|&a| a.clone()).collect();
+        Pending::new(&apps, &[], &[], &[], t)
+    }
+
+    /// The next window of `app` showing `w` maps.
+    fn mapped(p: &mut Pending, app: &str, w: Shown, t: Instant) {
+        p.took(WindowId::next(), app, &w, t);
+    }
+
+    /// The restore started the programs of `groups`, tab groups of (app, title) windows, and of
+    /// `loose`.
+    fn regrouping(groups: &[&[(&str, &str)]], loose: &[(&str, &str)], t: Instant) -> Pending {
+        let tab = |(g, of): (usize, &&[(&str, &str)])| -> Vec<(String, SavedWindow)> {
+            let at = |(i, &(app, title)): (usize, &(&str, &str))| {
+                let place = Place::Tab(g, i);
+                (app.to_string(), SavedWindow { place, mark: mark(title), ..window(None, 0) })
+            };
+            of.iter().enumerate().map(at).collect()
+        };
+        let loose = loose.iter().map(|&(app, title)| {
+            (app.to_string(), SavedWindow { mark: mark(title), ..window(None, 5) })
+        });
+        let mut apps: Vec<SavedApp> = Vec::new();
+        for (app, w) in groups.iter().enumerate().flat_map(tab).chain(loose) {
+            match apps.iter_mut().find(|a| a.app_id == app) {
+                Some(a) => a.windows.push(w),
+                None => apps.push(SavedApp { windows: vec![w], ..saved(&app, "x.desktop", 0) }),
+            }
+        }
+        Pending::new(&apps, &[], &vec![tabs(0, 0); groups.len()], &[], t)
+    }
+
+    /// Window `w` of `app` titled `title` maps: what it does about its tab group.
+    fn claim(p: &mut Pending, app: &str, title: &str, w: WindowId, t: Instant) -> Claim {
+        p.took(w, app, &shown(None, title), t);
+        p.joining(w)
+    }
+
+    fn ids<const N: usize>() -> [WindowId; N] {
+        std::array::from_fn(|_| WindowId::next())
+    }
+
+    /// A window naming `reopen`, titled `title`, its client asking nothing.
     fn shown<'a>(reopen: Option<&'a str>, title: &str) -> Shown<'a> {
         Shown { reopen, mark: mark(title), ..Shown::default() }
     }
@@ -2215,11 +1984,11 @@ mod tests {
         let a = saved("foot", "foot.desktop", 2);
         let b = saved("gimp", "gimp.desktop", 0);
         let t = Instant::now();
-        let mut p = Pending::new(&[&a, &b], &[], t);
+        let mut p = waiting(&[&a, &b], t);
         assert_eq!(desk(&p, "foot", None, "", true), Some(2));
         assert_eq!(desk(&p, "gimp", None, "", true), Some(0));
         assert_eq!(desk(&p, "other", None, "", true), None);
-        p.mapped("foot", &shown(None, ""), Instant::now());
+        mapped(&mut p, "foot", shown(None, ""), Instant::now());
         assert_eq!(desk(&p, "foot", None, "", true), None);
         let late = t + DESKTOP_WINDOW + Duration::from_secs(1);
         assert_eq!(p.place("gimp", &shown(None, ""), true, late), None);
@@ -2292,28 +2061,58 @@ mod tests {
     }
 
     #[test]
-    fn a_window_back_in_or_out_of_a_group_takes_a_saved_window_alike_before_its_title() {
-        let titled = |title: &str, d: usize| SavedWindow { mark: mark(title), ..window(None, d) };
+    fn of_windows_with_one_title_the_one_in_a_group_is_back_first() {
+        let at = |title: &str, d: usize, place: Place| SavedWindow {
+            mark: mark(title),
+            place,
+            ..window(None, d)
+        };
         let ed = SavedApp {
             windows: vec![
-                titled("Untitled", 0),
-                SavedWindow { snapped: true, ..titled("Untitled", 1) },
-                SavedWindow { tabbed: true, ..titled("x", 2) },
+                at("Untitled", 0, Place::Loose),
+                at("Untitled", 1, Place::Zone(0, 0)),
+                at("x", 2, Place::Tab(0, 0)),
             ],
             ..saved("ed", "ed.desktop", 2)
         };
         let t = Instant::now();
-        let mut p = Pending::new(&[&ed], &[], t);
-        let at = |p: &Pending, w: Shown| p.place("ed", &w, true, t).map(|p| p.desktop);
-        let snapped = Shown { snapped: true, ..shown(None, "Untitled") };
-        assert_eq!(at(&p, snapped), Some(1), "the snapped one, both titled alike");
-        assert_eq!(at(&p, shown(None, "Untitled")), Some(0));
-        let tabbed = Shown { tabbed: true, ..shown(None, "y") };
-        assert_eq!(at(&p, tabbed), Some(2), "no title matches: the tab member's");
-        p.mapped("ed", &snapped, Instant::now());
-        assert_eq!(at(&p, shown(None, "Untitled")), Some(0), "the loose one is left");
+        let mut p = Pending::new(&[ed], &[], &[tabs(0, 2)], &[snap(1)], t);
+        let at =
+            |p: &Pending, title| p.place("ed", &shown(None, title), true, t).map(|p| p.desktop);
+        assert_eq!(at(&p, "y"), Some(2), "no title matches: the tab's");
+        assert_eq!(at(&p, "Untitled"), Some(1), "the snapped one, both titled alike");
+        mapped(&mut p, "ed", shown(None, "Untitled"), t);
+        assert_eq!(at(&p, "Untitled"), Some(0), "the loose one is left");
     }
 
+    #[test]
+    fn an_app_its_autostart_brings_back_places_only_its_windows_in_a_group() {
+        let window = |task: usize, place: Place| SavedWindow {
+            task,
+            place,
+            frame: Some(frame("DP-1", 10, false)),
+            ..window(None, 3)
+        };
+        let ed = SavedApp {
+            windows: vec![
+                window(4, Place::Loose),
+                window(1, Place::Zone(0, 1)),
+                window(2, Place::Tab(0, 0)),
+            ],
+            ..saved("ed", "ed.desktop", 0)
+        };
+        let t = Instant::now();
+        let mut p = Pending::new(&[], &[ed], &[tabs(0, 2)], &[snap(1)], t);
+        let later = t + DESKTOP_WINDOW;
+        for want in [Some(2), Some(1), None] {
+            assert_eq!(p.place("ed", &shown(None, ""), true, later).map(|p| p.desktop), want);
+            let [w] = ids();
+            let back = p.took(w, "ed", &shown(None, ""), later).expect("a saved window");
+            assert_eq!(back.task, want.unwrap_or(4), "its button's rank");
+            assert_eq!(p.placed(w).map(|p| p.desktop), want);
+        }
+        assert_eq!(p.out(t).count(), 0, "a save meanwhile waits for none of them");
+    }
     #[test]
     fn a_window_matched_by_order_takes_a_saved_window_maximized_as_its_client_asks_and_is_unsure() {
         let max = Remembered { maximized: true, ..frame("DP-1", 0, false) };
@@ -2327,7 +2126,7 @@ mod tests {
             ..saved("web", "web.desktop", 0)
         };
         let t = Instant::now();
-        let p = Pending::new(&[&browser], &[], t);
+        let p = waiting(&[&browser], t);
         let asks = Shown { maximized: true, ..shown(None, "New Tab") };
         let got = p.place("web", &asks, true, t).unwrap();
         assert_eq!((got.frame.map(|f| f.maximized), got.sure), (Some(true), false));
@@ -2352,7 +2151,7 @@ mod tests {
             ..saved("Gtk3-demo", "gtk3-demo.desktop", 3)
         };
         let t = Instant::now();
-        let mut p = Pending::new(&[&demo], &[], t);
+        let mut p = waiting(&[&demo], t);
         let restored = in_unit(GTK3_DEMO_SCOPE);
         let elsewhere = in_unit(r"app-reprise-foot-s2x1ax2x1.scope");
         assert_eq!(
@@ -2370,14 +2169,14 @@ mod tests {
         assert_eq!(app, "Gtk3-demo");
         let got = p.place(&app, &shown(None, ""), true, t).unwrap();
         assert_eq!((got.desktop, got.frame.map(|f| f.x)), (3, Some(248)));
-        p.mapped(&app, &shown(None, ""), t);
+        mapped(&mut p, &app, shown(None, ""), t);
         assert_eq!(
             p.app_of("org.gtk.Demo3", |_| true, restored, t),
             "org.gtk.Demo3",
             "its saved window is back"
         );
         let late = t + DESKTOP_WINDOW + Duration::from_secs(1);
-        let p = Pending::new(&[&demo], &[], t);
+        let p = waiting(&[&demo], t);
         assert_eq!(
             p.app_of("org.gtk.Demo3", |_| true, restored, late),
             "org.gtk.Demo3",
@@ -2389,7 +2188,7 @@ mod tests {
     fn a_window_in_a_restored_entrys_scope_whose_app_id_names_another_entry_keeps_its_own() {
         let foot = saved_on("foot", "foot.desktop", &[0, 1]);
         let t = Instant::now();
-        let p = Pending::new(&[&foot], &[], t);
+        let p = waiting(&[&foot], t);
         let in_foot = in_unit(r"app-reprise-foot-s2x1ax2x0.scope");
         let names = |id: &'static str| move |e: &reprisefs::apps::AppId| *e == id;
         assert_eq!(
@@ -2409,7 +2208,7 @@ mod tests {
         let browser = saved_on("chromium", "chromium.desktop", &[0]);
         let web_app = saved_on("chrome-xyz-Default", "chrome-xyz-Default.desktop", &[2]);
         let t = Instant::now();
-        let p = Pending::new(&[&browser, &web_app], &[], t);
+        let p = waiting(&[&browser, &web_app], t);
         let in_browser = in_unit(r"app-reprise-chromium-s2x1ax2x0.scope");
         assert_eq!(
             p.app_of("chrome-xyz-Default", |_| true, in_browser, t),
@@ -2419,12 +2218,12 @@ mod tests {
 
         let x11 = saved_on("Gtk3-demo", "gtk3-demo.desktop", &[3]);
         let native = saved_on("gtk3-demo", "gtk3-demo.desktop", &[1]);
-        let mut p = Pending::new(&[&x11, &native], &[], t);
+        let mut p = waiting(&[&x11, &native], t);
         let scoped = in_unit(GTK3_DEMO_SCOPE);
         let first = p.app_of("gtk3-demo", |_| true, scoped, t).to_string();
         assert_eq!(first, "gtk3-demo", "two saved apps of one entry: its own first");
         assert_eq!(desk(&p, &first, None, "", true), Some(1));
-        p.mapped(&first, &shown(None, ""), t);
+        mapped(&mut p, &first, shown(None, ""), t);
         let second = p.app_of("gtk3-demo", |_| true, scoped, t).to_string();
         assert_eq!(second, "Gtk3-demo", "then the other with a window still out");
         assert_eq!(desk(&p, &second, None, "", true), Some(3));
@@ -2434,8 +2233,8 @@ mod tests {
     fn a_window_opened_after_every_start_is_back_and_settled_takes_no_saved_window() {
         let calc = saved_on("calc", "calc.desktop", &[0, 1]);
         let t = Instant::now();
-        let mut p = Pending::new(&[&calc], &[], t);
-        p.mapped("calc", &shown(None, ""), t);
+        let mut p = waiting(&[&calc], t);
+        mapped(&mut p, "calc", shown(None, ""), t);
         let soon = t + RESTART_SETTLE;
         assert_eq!(
             p.place("calc", &shown(None, ""), false, soon).map(|p| p.desktop),
@@ -2444,12 +2243,17 @@ mod tests {
         );
         let later = soon + Duration::from_millis(1);
         assert_eq!(p.place("calc", &shown(None, ""), false, later), None, "one opened by hand");
-        p.restarted("calc", 1);
-        assert_eq!(
-            p.place("calc", &shown(None, ""), false, later).map(|p| p.desktop),
-            Some(1),
-            "a restart's window"
-        );
+
+        let mut p = regrouping(&[&[("calc", "a"), ("calc", "b")]], &[("calc", "c")], t);
+        mapped(&mut p, "calc", shown(None, "a"), t);
+        let at = |p: &Pending, title| {
+            p.place("calc", &shown(None, title), false, later).map(|p| p.desktop)
+        };
+        assert_eq!(at(&p, "c"), None, "the loose one waits no longer");
+        assert_eq!(at(&p, "d"), Some(0), "one in a group does");
+        assert!(p.settle("calc", t));
+        assert_eq!(p.restart("calc", soon), 2);
+        assert_eq!(at(&p, "c"), Some(5), "a restart's window");
     }
 
     #[test]
@@ -2459,18 +2263,18 @@ mod tests {
             ..saved("ed", "ed.desktop", 3)
         };
         let t = Instant::now();
-        let mut p = Pending::new(&[&ed], &[], t);
+        let mut p = waiting(&[&ed], t);
         assert_eq!(desk(&p, "ed", Some("/b"), "", false), Some(3), "by its argument");
         assert_eq!(desk(&p, "ed", None, "", false), Some(2), "a second window naming none");
-        p.mapped("ed", &shown(Some("/b"), ""), Instant::now());
-        p.mapped("ed", &shown(Some("/a"), ""), Instant::now());
+        mapped(&mut p, "ed", shown(Some("/b"), ""), Instant::now());
+        mapped(&mut p, "ed", shown(Some("/a"), ""), Instant::now());
         assert_eq!(
             desk(&p, "ed", Some("/new"), "", true),
             Some(2),
             "an argument not saved takes the window that named none"
         );
         assert!(p.waiting(t));
-        p.mapped("ed", &shown(None, ""), Instant::now());
+        mapped(&mut p, "ed", shown(None, ""), Instant::now());
         assert!(!p.waiting(t), "every start is back");
     }
 
@@ -2483,12 +2287,12 @@ mod tests {
         let want = |r: Option<&str>| if r.is_some() { 1 } else { 2 };
         let t = Instant::now();
         for [one, two] in [[None, Some("/a")], [Some("/a"), None]] {
-            let mut p = Pending::new(&[&ed], &[], t);
+            let mut p = waiting(&[&ed], t);
             assert_eq!(desk(&p, "ed", one, "", true), Some(want(one)), "{one:?} first");
             assert_eq!(desk(&p, "ed", two, "", true), Some(want(two)), "{two:?} both unmapped");
-            p.mapped("ed", &shown(one, ""), Instant::now());
+            mapped(&mut p, "ed", shown(one, ""), Instant::now());
             assert_eq!(desk(&p, "ed", two, "", false), Some(want(two)), "{two:?} after {one:?}");
-            p.mapped("ed", &shown(two, ""), Instant::now());
+            mapped(&mut p, "ed", shown(two, ""), Instant::now());
             assert!(!p.waiting(t), "{one:?} then {two:?}: both back");
         }
     }
@@ -2500,16 +2304,16 @@ mod tests {
             ..saved("explorer", "explorer.desktop", 3)
         };
         let t = Instant::now();
-        let mut p = Pending::new(&[&explorer], &[], t);
-        p.mapped("explorer", &shown(Some("/home"), "Home"), Instant::now());
+        let mut p = waiting(&[&explorer], t);
+        mapped(&mut p, "explorer", shown(Some("/home"), "Home"), Instant::now());
         assert!(p.waiting(t), "/docs is still awaited");
         assert_eq!(desk(&p, "explorer", Some("/docs"), "", false), Some(1));
-        p.mapped("explorer", &shown(Some("/docs"), ""), Instant::now());
+        mapped(&mut p, "explorer", shown(Some("/docs"), ""), Instant::now());
         assert!(!p.waiting(t), "the stray accounts for /gone's start");
 
-        let mut p = Pending::new(&[&explorer], &[], t);
-        p.mapped("explorer", &shown(Some("/docs"), ""), Instant::now());
-        p.mapped("explorer", &shown(Some("/home"), "Home"), Instant::now());
+        let mut p = waiting(&[&explorer], t);
+        mapped(&mut p, "explorer", shown(Some("/docs"), ""), Instant::now());
+        mapped(&mut p, "explorer", shown(Some("/home"), "Home"), Instant::now());
         assert!(!p.waiting(t), "the stray is the last start back");
         assert_eq!(desk(&p, "explorer", None, "", true), None);
     }
@@ -2529,21 +2333,21 @@ mod tests {
             ..saved("ed", "ed.desktop", 1)
         };
         let t = Instant::now();
-        let mut p = Pending::new(&[&ed], &[], t);
+        let mut p = waiting(&[&ed], t);
         assert_eq!(
             p.place("ed", &shown(None, "b"), true, t).map(|p| (p.desktop, p.frame)),
             Some((1, Some(&max))),
             "by its title"
         );
-        p.mapped("ed", &shown(None, "b"), Instant::now());
+        mapped(&mut p, "ed", shown(None, "b"), Instant::now());
         assert!(!p.waiting(t), "the one start is back");
         assert_eq!(
             p.place("ed", &shown(None, "Untitled"), false, t).map(|p| (p.desktop, p.frame)),
             Some((0, Some(&frame("DP-1", 10, false)))),
             "the next in order"
         );
-        p.mapped("ed", &shown(None, "Untitled"), Instant::now());
-        assert_eq!(desk(&p, "ed", None, "c", false), None, "both are back");
+        mapped(&mut p, "ed", shown(None, "Untitled"), Instant::now());
+        assert_eq!(desk(&p, "ed", None, "c", false), None);
     }
 
     #[test]
@@ -2563,46 +2367,40 @@ mod tests {
     fn restarts_stop_at_32_starts_an_app_and_at_the_restores_last_start() {
         let t = Instant::now();
         let later = t + RESTART_SETTLE;
-        let group = [tabs(&["ed"; 40], 0, 0)];
-        let mut p = PendingTabs::<u32>::new(&group, &[], t);
-        p.started("ed", 1);
-        p.claim("ed", mark(""), 1, t);
-        assert!(p.settle("ed", t));
-        assert_eq!(p.restart("ed", later), MAX_STARTS - 1);
-        let mut p = PendingTabs::<u32>::new(&group, &[], t);
-        p.budget = 5;
-        p.started("ed", 1);
-        p.claim("ed", mark(""), 1, t);
-        assert!(p.settle("ed", t));
-        assert_eq!(p.restart("ed", later), 5, "the starts restore has left");
+        for (budget, want) in [(MAX_RESTORE_STARTS, MAX_STARTS - 1), (5, 5)] {
+            let mut p = regrouping(&[&[("ed", ""); 40]], &[], t);
+            p.budget = budget;
+            mapped(&mut p, "ed", shown(None, ""), t);
+            assert!(p.settle("ed", t));
+            assert_eq!(p.restart("ed", later), want);
+        }
     }
-
     #[test]
     fn several_starts_of_one_app_leave_restarts_only_for_windows_beyond_them() {
         let t = Instant::now();
-        let group = [tabs(&["ed", "ed", "ed"], 0, 0)];
-        let mut p = PendingTabs::<u32>::new(&group, &[], t);
-        p.started("ed", 3);
-        p.claim("ed", mark(""), 1, t);
-        assert!(!p.settle("ed", t), "no restart: three starts for three slots");
-        let mut p = PendingTabs::<u32>::new(&group, &[], t);
-        p.started("ed", 2);
-        p.claim("ed", mark(""), 1, t);
-        assert!(p.settle("ed", t));
-        assert_eq!(
-            p.restart("ed", t + RESTART_SETTLE),
-            1,
-            "one more for the slot the start in flight leaves"
-        );
+        for (named, want) in [(2, 0), (1, 1)] {
+            let tab = |i: usize| SavedWindow {
+                place: Place::Tab(0, i),
+                ..window((i < named).then_some("/a"), 0)
+            };
+            let ed =
+                SavedApp { windows: (0..3).map(tab).collect(), ..saved("ed", "ed.desktop", 0) };
+            let mut p = Pending::new(&[ed], &[], &[tabs(0, 0)], &[], t);
+            mapped(&mut p, "ed", shown(None, ""), t);
+            assert_eq!(p.settle("ed", t), want > 0);
+            assert_eq!(p.restart("ed", t + RESTART_SETTLE), want, "{named} starts in flight");
+        }
+    }
+    fn tabs(shown: usize, desktop: usize) -> SavedTabs {
+        SavedTabs { shown, desktop, frame: None }
     }
 
-    fn tabs(apps: &[&str], shown: usize, desktop: usize) -> SavedTabs {
-        SavedTabs {
-            apps: apps.iter().map(|a| a.to_string()).collect(),
-            marks: Vec::new(),
-            shown,
+    fn snap(desktop: usize) -> SavedSnap {
+        SavedSnap {
+            monitor: "Dell|U2720Q|1".into(),
             desktop,
-            frame: None,
+            columns: true,
+            bands: vec![(1.0, 1), (1.0, 1)],
         }
     }
 
@@ -2622,373 +2420,345 @@ mod tests {
     }
 
     #[test]
-    fn pick_tabs_keeps_saved_apps_in_order_and_drops_groups_of_one() {
-        let saved = [saved("foot", "foot.desktop", 0), saved("gimp", "gimp.desktop", 1)];
-        let got = pick_tabs(
-            &[
-                SavedTabs {
-                    frame: Some(frame("DP-1", 10, true)),
-                    ..tabs(&["gimp", "unknown", "foot", "foot"], 3, 1)
-                },
-                tabs(&["foot", "unknown"], 0, 0),
-                tabs(&["unknown", "gimp", "foot"], 0, 2),
-            ],
-            &saved,
+    fn a_tab_group_left_with_one_window_and_a_snap_group_left_with_none_are_not_saved() {
+        let at = |place: Place| SavedWindow { place, ..window(None, 0) };
+        let app = |id: &str, places: &[Place]| SavedApp {
+            windows: places.iter().map(|&p| at(p)).collect(),
+            ..saved(id, "x.desktop", 0)
+        };
+        // The first tab of group 1 and the one that showed in group 2 are of no saved app.
+        let mut apps = [
+            app("foot", &[Place::Tab(0, 1), Place::Tab(1, 1), Place::Tab(2, 3), Place::Zone(1, 1)]),
+            app("gimp", &[Place::Tab(2, 1), Place::Tab(1, 2), Place::Loose]),
+        ];
+        let got = pick_groups(
+            &mut apps,
+            vec![tabs(0, 0), tabs(2, 1), tabs(0, 2)],
+            vec![snap(0), snap(1)],
         );
+        assert_eq!(got, (vec![tabs(2, 1), tabs(1, 2)], vec![snap(1)]));
+        let places = apps.map(|a| a.windows.iter().map(|w| w.place).collect::<Vec<_>>());
         assert_eq!(
-            got,
+            places,
             [
-                SavedTabs {
-                    frame: Some(frame("DP-1", 10, true)),
-                    ..tabs(&["gimp", "foot", "foot"], 2, 1)
-                },
-                tabs(&["gimp", "foot"], 0, 2),
-            ],
-            "a left-out shown tab gives the first tab"
+                vec![Place::Loose, Place::Tab(0, 1), Place::Tab(1, 3), Place::Zone(0, 1)],
+                vec![Place::Tab(1, 1), Place::Tab(0, 2), Place::Loose],
+            ]
         );
     }
-
     #[test]
     fn an_app_whose_windows_all_come_back_gets_no_second_start() {
         let t = Instant::now();
-        let mut p = PendingTabs::<u32>::new(&[tabs(&["firefox", "firefox"], 0, 0)], &[], t);
-        p.started("firefox", 1);
+        let mut p = regrouping(&[&[("firefox", ""); 2]], &[], t);
         assert_eq!(p.restart("firefox", t), 0, "no window yet: no settle armed");
-        let mut p = PendingTabs::<u32>::new(&[tabs(&["firefox", "firefox"], 0, 0)], &[], t);
-        p.started("firefox", 1);
-        p.claim("firefox", mark(""), 1, t);
+        mapped(&mut p, "firefox", shown(None, ""), t);
         assert!(p.settle("firefox", t));
-        p.claim("firefox", mark(""), 2, t);
-        assert!(!p.settle("firefox", t), "the slots are full");
+        mapped(&mut p, "firefox", shown(None, ""), t);
+        assert!(!p.settle("firefox", t));
         assert_eq!(p.restart("firefox", t + RESTART_SETTLE), 0);
     }
-
     #[test]
     fn an_app_that_brings_back_one_window_is_started_for_the_rest() {
         let t = Instant::now();
         let later = t + RESTART_SETTLE;
-        let saved = [tabs(&["foot", "foot", "gimp"], 0, 0), tabs(&["foot", "x"], 0, 0)];
-        let mut p = PendingTabs::new(&saved, &[], t);
-        p.started("foot", 1);
-        p.started("gimp", 1);
-        p.claim("foot", mark(""), 1, t);
+        let pending =
+            || regrouping(&[&[("foot", ""), ("foot", ""), ("gimp", "")], &[("foot", "")]], &[], t);
+        let mut p = pending();
+        mapped(&mut p, "foot", shown(None, ""), t);
         assert!(p.settle("foot", t));
         assert!(!p.settle("foot", t), "one settle at a time");
-        assert_eq!(p.restart("foot", later), 2, "one start per empty slot");
-        p.claim("foot", mark(""), 2, later);
-        assert!(!p.settle("foot", later), "three saved slots, three starts");
+        assert_eq!(p.restart("foot", later), 2, "one start per missing window");
+        mapped(&mut p, "foot", shown(None, ""), later);
+        assert!(!p.settle("foot", later), "three saved windows, three starts");
         assert_eq!(p.restart("foot", later + RESTART_SETTLE), 0);
         assert!(!p.settle("x", t), "an app restore did not start");
-        p.claim("gimp", mark(""), 3, t);
-        assert!(!p.settle("gimp", t), "gimp's one slot is full");
+        mapped(&mut p, "gimp", shown(None, ""), t);
+        assert!(!p.settle("gimp", t));
         let late = t + DESKTOP_WINDOW + Duration::from_secs(1);
-        let mut p = PendingTabs::new(&saved, &[], t);
-        p.started("foot", 1);
-        p.claim("foot", mark(""), 1, t);
+        let mut p = pending();
+        mapped(&mut p, "foot", shown(None, ""), t);
         assert!(p.settle("foot", t));
-        assert_eq!(p.restart("foot", late), 0, "the restore window has ended");
+        assert_eq!(p.restart("foot", late), 0, "the login is no longer recent");
     }
-
     #[test]
-    fn a_window_back_outside_the_group_leaves_a_start_for_each_slot() {
+    fn a_window_back_outside_the_group_leaves_a_start_for_each_tab() {
         let t = Instant::now();
-        let later = t + RESTART_SETTLE;
-        let ed = SavedApp { windows: vec![loose("notes.txt")], ..saved("ed", "ed.desktop", 0) };
-        let group = [titled(&["a.txt", "b.txt"])];
-        let mut p = PendingTabs::new(&group, std::slice::from_ref(&ed), t);
-        p.started("ed", 1);
-        assert_eq!(p.claim("ed", mark("notes.txt"), 1, t), Claim::None);
+        let mut p = regrouping(&[&[("ed", "a.txt"), ("ed", "b.txt")]], &[("ed", "notes.txt")], t);
+        assert_eq!(claim(&mut p, "ed", "notes.txt", WindowId::next(), t), Claim::None);
         assert!(p.settle("ed", t));
-        assert_eq!(p.restart("ed", later), 2, "both slots are empty");
-        let mut p = PendingTabs::new(&[titled(&["a.txt"])], &[ed], t);
-        p.started("ed", 1);
-        p.claim("ed", mark("notes.txt"), 1, t);
-        assert!(p.settle("ed", t));
-        assert_eq!(p.restart("ed", later), 1, "a one-tab group's slot is empty");
+        assert_eq!(p.restart("ed", t + RESTART_SETTLE), 2, "both tabs are missing");
     }
-
-    fn tt() -> (SavedApp, [SavedTabs; 1]) {
-        let tt = SavedApp { windows: vec![loose("Charlie")], ..saved("ed", "ed.desktop", 0) };
-        (tt, [titled(&["Alpha", "Bravo"])])
+    /// Tabs "Alpha" and "Bravo" and a loose "Charlie" of one app.
+    fn tt(t: Instant) -> Pending {
+        regrouping(&[&[("ed", "Alpha"), ("ed", "Bravo")]], &[("ed", "Charlie")], t)
     }
 
     #[test]
     fn a_loose_window_the_first_start_left_out_gets_a_start() {
         let t = Instant::now();
         let later = t + RESTART_SETTLE;
-        let (tt, group) = tt();
-        let mut p = PendingTabs::new(&group, std::slice::from_ref(&tt), t);
-        p.started("ed", 1);
-        p.claim("ed", mark("Alpha"), 1, t);
+        let mut p = tt(t);
+        mapped(&mut p, "ed", shown(None, "Alpha"), t);
         assert!(p.settle("ed", t));
-        p.claim("ed", mark("Bravo"), 2, t);
+        mapped(&mut p, "ed", shown(None, "Bravo"), t);
         assert!(!p.settle("ed", t), "one settle at a time");
         assert_eq!(p.restart("ed", later), 1, "Charlie is missing");
-        assert_eq!(p.claim("ed", mark("Charlie"), 3, later), Claim::None);
+        assert_eq!(p.restart("ed", later + RESTART_SETTLE), 0, "no window mapped: no settle");
+        assert_eq!(claim(&mut p, "ed", "Charlie", WindowId::next(), later), Claim::None);
         assert!(!p.settle("ed", later), "all three are back");
         assert_eq!(p.restart("ed", later + RESTART_SETTLE), 0);
     }
-
     #[test]
     fn a_loose_window_back_under_another_title_counts_as_back() {
         let t = Instant::now();
-        let (tt, group) = tt();
-        let mut p = PendingTabs::new(&group, std::slice::from_ref(&tt), t);
-        p.started("ed", 1);
-        p.claim("ed", mark("Alpha"), 1, t);
-        assert!(p.settle("ed", t));
-        p.claim("ed", mark("Bravo"), 2, t);
-        p.settle("ed", t);
-        assert_eq!(p.claim("ed", mark("Editor"), 3, t), Claim::None);
-        p.settle("ed", t);
+        let mut p = tt(t);
+        for (title, claimed) in [("Alpha", true), ("Bravo", true), ("Editor", false)] {
+            let got = claim(&mut p, "ed", title, WindowId::next(), t);
+            assert_eq!(got != Claim::None, claimed, "{title}");
+            p.settle("ed", t);
+        }
         assert_eq!(p.restart("ed", t + RESTART_SETTLE), 0);
-        let mut p = PendingTabs::new(&group, &[tt], t);
-        p.started("ed", 1);
-        p.claim("ed", mark("Editor"), 1, t);
+        let mut p = tt(t);
+        let [editor] = ids();
+        claim(&mut p, "ed", "Editor", editor, t);
         assert!(p.settle("ed", t));
-        p.claim("ed", mark("Bravo"), 2, t);
+        mapped(&mut p, "ed", shown(None, "Bravo"), t);
         p.settle("ed", t);
-        assert!(p.retitle("ed", mark("Charlie"), 1, t));
-        assert_eq!(p.restart("ed", t + RESTART_SETTLE), 1, "Alpha's slot is empty");
+        p.retitle("ed", mark("Charlie"), editor, t);
+        assert_eq!(p.joining(editor), Claim::None);
+        assert_eq!(p.restart("ed", t + RESTART_SETTLE), 1, "Alpha is missing");
     }
-
-    #[test]
-    fn a_start_that_maps_no_window_is_not_repeated_for_a_loose_window() {
-        let t = Instant::now();
-        let (tt, group) = tt();
-        let mut p = PendingTabs::new(&group, &[tt], t);
-        p.started("ed", 1);
-        p.claim("ed", mark("Alpha"), 1, t);
-        assert!(p.settle("ed", t));
-        p.claim("ed", mark("Bravo"), 2, t);
-        p.settle("ed", t);
-        assert_eq!(p.restart("ed", t + RESTART_SETTLE), 1);
-        assert_eq!(p.restart("ed", t + RESTART_SETTLE * 2), 0, "no window mapped: no settle");
-        assert_eq!(p.claim("ed", mark("Alpha"), 3, t), Claim::None);
-        assert!(!p.settle("ed", t), "a second Alpha leaves nothing missing");
-        assert_eq!(p.restart("ed", t + RESTART_SETTLE * 3), 0);
-    }
-
     #[test]
     fn a_start_whose_window_has_not_mapped_is_not_started_again() {
         let t = Instant::now();
-        let mut p = PendingTabs::new(&[tabs(&["lo", "lo", "lo", "lo"], 0, 0)], &[], t);
-        p.started("lo", 1);
-        p.claim("lo", mark(""), 1, t);
+        let mut p = regrouping(&[&[("lo", ""); 4]], &[], t);
+        mapped(&mut p, "lo", shown(None, ""), t);
         assert!(p.settle("lo", t));
-        p.claim("lo", mark(""), 2, t);
+        mapped(&mut p, "lo", shown(None, ""), t);
         assert_eq!(p.restart("lo", t + RESTART_SETTLE), 2);
         assert_eq!(
             p.restart("lo", t + RESTART_SETTLE * 2),
             0,
             "the next settle waits for a window"
         );
-        p.claim("lo", mark(""), 3, t + RESTART_SETTLE * 3);
+        mapped(&mut p, "lo", shown(None, ""), t + RESTART_SETTLE * 3);
         assert!(p.settle("lo", t + RESTART_SETTLE * 3));
         assert_eq!(
             p.restart("lo", t + RESTART_SETTLE * 4),
             0,
-            "one empty slot, one start still in flight"
+            "one window missing, one start still in flight"
         );
     }
-
     #[test]
     fn windows_regroup_in_tab_order_as_they_come_back() {
         let t = Instant::now();
-        let mut p =
-            PendingTabs::new(&[tabs(&["a", "b", "c"], 1, 2), tabs(&["b", "d"], 0, 0)], &[], t);
-        assert_eq!(p.desktop("c", mark(""), t), Some(2));
-        assert_eq!(p.desktop("d", mark(""), t), Some(0));
-        assert_eq!(p.claim("x", mark(""), 9, t), Claim::None);
-        assert_eq!(p.claim("c", mark(""), 3, t), Claim::First);
+        let groups: [&[(&str, &str)]; 2] =
+            [&[("a", ""), ("b", ""), ("c", "")], &[("b", ""), ("d", "")]];
+        let mut p = regrouping(&groups, &[], t);
+        (p.tabs[0], p.tabs[1]) = (tabs(1, 2), tabs(0, 0));
+        let [a, b, c, other, last] = ids();
+        assert_eq!(desk(&p, "c", None, "", false), Some(2));
+        assert_eq!(desk(&p, "d", None, "", false), Some(0));
+        assert_eq!(claim(&mut p, "x", "", other, t), Claim::None);
+        assert_eq!(claim(&mut p, "c", "", c, t), Claim::First);
         assert_eq!(
-            p.claim("a", mark(""), 1, t),
-            Claim::Join { target: 3, before: Some(3), show: None },
+            claim(&mut p, "a", "", a, t),
+            Claim::Join { target: c, before: Some(c), show: None },
             "before the later tab; the shown one is not back yet"
         );
         assert_eq!(
-            p.claim("b", mark(""), 2, t),
-            Claim::Join { target: 1, before: Some(3), show: Some(2) }
+            claim(&mut p, "b", "", b, t),
+            Claim::Join { target: a, before: Some(c), show: Some(b) }
         );
-        assert_eq!(p.desktop("b", mark(""), t), Some(0), "the next b is the second group's");
-        assert_eq!(p.claim("b", mark(""), 4, t), Claim::First);
-        assert_eq!(p.desktop("a", mark(""), t), None, "the first group is complete");
-        assert_eq!(p.claim("a", mark(""), 5, t), Claim::None);
+        assert_eq!(desk(&p, "b", None, "", false), Some(0), "the next b is the second group's");
+        assert_eq!(claim(&mut p, "b", "", last, t), Claim::First);
+        assert_eq!(desk(&p, "a", None, "", false), None, "the first group is complete");
+        assert_eq!(claim(&mut p, "a", "", other, t), Claim::None);
+    }
+    #[test]
+    fn a_window_back_with_its_saved_title_takes_that_tab() {
+        let t = Instant::now();
+        let groups: [&[(&str, &str)]; 2] =
+            [&[("ed", "a.txt"), ("ed", "b.txt")], &[("ed", "c.txt"), ("ed", "d.txt")]];
+        let mut p = regrouping(&groups, &[], t);
+        for (g, x) in [(0, 10), (1, 300)] {
+            p.tabs[g].frame = Some(frame("DP-1", x, false));
+        }
+        let [a, b, c, d] = ids();
+        let at = p.place("ed", &shown(None, "d.txt"), true, t).unwrap();
+        assert_eq!((at.frame.map(|f| f.x), at.tabbed), (Some(300), true), "in its group's frame");
+        assert_eq!(claim(&mut p, "ed", "d.txt", d, t), Claim::First);
+        assert_eq!(
+            claim(&mut p, "ed", "Editor", a, t),
+            Claim::First,
+            "an unknown title takes the first free tab"
+        );
+        assert_eq!(
+            claim(&mut p, "ed", "c.txt", c, t),
+            Claim::Join { target: d, before: Some(d), show: Some(c) },
+            "c.txt joins d.txt, though the first group still has a free tab"
+        );
+        assert_eq!(
+            claim(&mut p, "ed", "", b, t),
+            Claim::Join { target: a, before: None, show: Some(a) }
+        );
+    }
+    /// The windows [`Pending::moved`] names.
+    fn moved(p: &mut Pending) -> Vec<WindowId> {
+        p.moved().into_iter().map(|(w, _)| w).collect()
     }
 
     #[test]
-    fn a_window_back_with_its_saved_title_takes_that_slot() {
+    fn a_window_guessed_into_a_tab_moves_to_the_one_its_title_names() {
         let t = Instant::now();
-        let titled = |titles: &[&str], frame_x| SavedTabs {
-            marks: titles.iter().map(|t| mark(t)).collect(),
-            frame: Some(frame("DP-1", frame_x, false)),
-            ..tabs(&["ed", "ed"], 0, 0)
-        };
-        let saved = [titled(&["a.txt", "b.txt"], 10), titled(&["c.txt", "d.txt"], 300)];
-        let mut p = PendingTabs::new(&saved, &[], t);
-        assert_eq!(p.frame("ed", mark("d.txt"), t).map(|f| f.x), Some(300));
-        assert_eq!(p.claim("ed", mark("d.txt"), 4, t), Claim::First);
+        let mut p = regrouping(&[&[("ed", "a.txt"), ("ed", "b.txt"), ("ed", "c.txt")]], &[], t);
+        let [c, a, b] = ids();
+        assert_eq!(claim(&mut p, "ed", "Editor", c, t), Claim::First);
+        assert!(matches!(claim(&mut p, "ed", "Editor", a, t), Claim::Join { .. }));
+        p.retitle("ed", mark("c.txt"), c, t);
+        assert_eq!(moved(&mut p), [c]);
+        assert_eq!(p.joining(c), Claim::Join { target: a, before: None, show: None });
+        p.retitle("ed", mark("a.txt"), a, t);
+        assert_eq!(moved(&mut p), [a]);
+        assert_eq!(p.joining(a), Claim::Join { target: c, before: Some(c), show: Some(a) });
         assert_eq!(
-            p.claim("ed", mark("Editor"), 1, t),
-            Claim::First,
-            "an unknown title takes the first free slot"
+            claim(&mut p, "ed", "b.txt", b, t),
+            Claim::Join { target: a, before: Some(c), show: Some(a) },
+            "the tab the guess left"
         );
-        assert_eq!(
-            p.claim("ed", mark("c.txt"), 3, t),
-            Claim::Join { target: 4, before: Some(4), show: Some(3) },
-            "c.txt joins d.txt, though the first group still has a free slot"
-        );
-        assert_eq!(
-            p.claim("ed", mark(""), 2, t),
-            Claim::Join { target: 1, before: None, show: Some(1) }
-        );
+        p.retitle("ed", mark("b.txt"), c, t);
+        assert!(moved(&mut p).is_empty());
     }
-
-    fn titled(titles: &[&str]) -> SavedTabs {
-        SavedTabs {
-            marks: titles.iter().map(|t| mark(t)).collect(),
-            ..tabs(&vec!["ed"; titles.len()], 0, 0)
+    #[test]
+    fn a_guess_settles_by_its_title_in_time_or_where_the_user_puts_it() {
+        let t = Instant::now();
+        let late = t + GUESS_SETTLE + Duration::from_secs(1);
+        // In a tab group, whose windows the user moves together, and loose.
+        for tabbed in [true, false] {
+            let two: &[(&str, &str)] = &[("ed", "a.txt"), ("ed", "b.txt")];
+            let mut p = if tabbed { regrouping(&[two], &[], t) } else { regrouping(&[], two, t) };
+            let [one, two] = ids();
+            for w in [one, two] {
+                p.took(w, "ed", &shown(None, "Editor"), t);
+            }
+            p.retitle("ed", mark("a.txt"), one, t);
+            p.retitle("ed", mark("b.txt"), one, t);
+            p.retitle("ed", mark("a.txt"), two, late);
+            p.retitle("ed", mark("x.txt"), two, t);
+            assert!(moved(&mut p).is_empty(), "its own title, one too late, one nothing had");
+            p.stays(two);
+            p.took(WindowId::next(), "ed", &shown(None, "b.txt"), t);
+            assert_eq!(moved(&mut p), if tabbed { vec![two] } else { vec![] });
         }
     }
-
     #[test]
-    fn a_window_guessed_into_a_slot_moves_to_the_one_its_title_names() {
+    fn a_window_back_with_a_saved_title_takes_that_place_from_a_guess() {
         let t = Instant::now();
-        let mut p = PendingTabs::new(&[titled(&["a.txt", "b.txt", "c.txt"])], &[], t);
-        assert_eq!(p.claim("ed", mark("Editor"), 1, t), Claim::First);
-        assert!(matches!(p.claim("ed", mark("Editor"), 2, t), Claim::Join { .. }));
-        assert!(p.retitle("ed", mark("c.txt"), 1, t));
-        assert_eq!(p.moved(), [1]);
-        assert_eq!(p.placing(1), Claim::Join { target: 2, before: None, show: None });
-        assert!(p.retitle("ed", mark("a.txt"), 2, t));
-        assert_eq!(p.moved(), [2]);
-        assert_eq!(p.placing(2), Claim::Join { target: 1, before: Some(1), show: Some(2) });
+        let mut p = regrouping(&[&[("ed", "a.txt"), ("ed", "b.txt")]], &[], t);
+        let [guess, a] = ids();
+        assert_eq!(claim(&mut p, "ed", "Editor", guess, t), Claim::First);
         assert_eq!(
-            p.claim("ed", mark("b.txt"), 3, t),
-            Claim::Join { target: 2, before: Some(1), show: Some(2) },
-            "the slot the guess left"
+            claim(&mut p, "ed", "a.txt", a, t),
+            Claim::Join { target: guess, before: Some(guess), show: Some(a) }
         );
-        assert!(!p.retitle("ed", mark("b.txt"), 1, t), "a window moved by its title stays");
-    }
-
-    #[test]
-    fn a_guess_settles_by_its_title_or_in_time() {
-        let t = Instant::now();
-        let mut p = PendingTabs::new(&[titled(&["a.txt", "b.txt"])], &[], t);
-        p.claim("ed", mark("Editor"), 1, t);
-        p.claim("ed", mark("Editor"), 2, t);
-        assert!(!p.retitle("ed", mark("a.txt"), 1, t), "its own slot's title");
-        assert!(!p.retitle("ed", mark("b.txt"), 1, t), "and then it stays");
-        let late = t + GUESS_SETTLE + Duration::from_secs(1);
-        assert!(!p.retitle("ed", mark("a.txt"), 2, late));
-        assert!(!p.retitle("ed", mark("x.txt"), 2, t), "a title no slot has");
-        assert!(p.moved().is_empty());
-    }
-
-    #[test]
-    fn a_window_back_with_a_slots_title_takes_it_from_a_guess() {
-        let t = Instant::now();
-        let mut p = PendingTabs::new(&[titled(&["a.txt", "b.txt"])], &[], t);
-        assert_eq!(p.claim("ed", mark("Editor"), 1, t), Claim::First);
+        assert_eq!(moved(&mut p), [guess]);
         assert_eq!(
-            p.claim("ed", mark("a.txt"), 2, t),
-            Claim::Join { target: 1, before: Some(1), show: Some(2) }
-        );
-        assert_eq!(p.moved(), [1]);
-        assert_eq!(
-            p.placing(1),
-            Claim::Join { target: 2, before: None, show: Some(2) },
-            "the guess moves to the free slot"
+            p.joining(guess),
+            Claim::Join { target: a, before: None, show: Some(a) },
+            "the guess moves to the free tab"
         );
     }
-
     #[test]
     fn a_loose_windows_title_keeps_its_window_out_of_the_group() {
         let t = Instant::now();
-        let ed = SavedApp { windows: vec![loose("notes.txt")], ..saved("ed", "ed.desktop", 0) };
-        let group = [titled(&["a.txt", "b.txt"])];
-        let mut p = PendingTabs::new(&group, std::slice::from_ref(&ed), t);
-        assert_eq!(p.desktop("ed", mark("notes.txt"), t), None);
-        assert_eq!(p.claim("ed", mark("notes.txt"), 1, t), Claim::None);
+        let pending =
+            || regrouping(&[&[("ed", "a.txt"), ("ed", "b.txt")]], &[("ed", "notes.txt")], t);
+        let [one, two] = ids();
+        let mut p = pending();
+        assert_eq!(desk(&p, "ed", None, "notes.txt", false), Some(5));
+        assert_eq!(claim(&mut p, "ed", "notes.txt", one, t), Claim::None);
         assert_eq!(
-            p.claim("ed", mark("notes.txt"), 2, t),
+            claim(&mut p, "ed", "notes.txt", two, t),
             Claim::First,
             "one loose window was saved"
         );
-        let mut p = PendingTabs::new(&group, &[ed], t);
-        p.claim("ed", mark("Editor"), 1, t);
-        p.claim("ed", mark("Editor"), 2, t);
-        assert!(p.retitle("ed", mark("notes.txt"), 1, t));
-        assert_eq!(p.moved(), [1]);
-        assert_eq!(p.placing(1), Claim::None);
-        assert_eq!(p.desktop("ed", mark("Editor"), t), Some(0), "its slot is free again");
+        let mut p = pending();
+        claim(&mut p, "ed", "Editor", one, t);
+        claim(&mut p, "ed", "Editor", two, t);
+        p.retitle("ed", mark("notes.txt"), one, t);
+        assert_eq!(p.moved(), [(one, Place::Tab(0, 0))]);
+        assert_eq!(p.joining(one), Claim::None);
+        assert_eq!(p.placed(one).map(|p| p.desktop), Some(5));
+        assert_eq!(desk(&p, "ed", None, "Editor", false), Some(0), "its tab is free again");
     }
-
     #[test]
-    fn pick_tabs_keeps_the_titles_of_the_windows_it_keeps() {
-        let saved = [saved("ed", "ed.desktop", 0)];
-        let group = SavedTabs {
-            marks: ["a", "x", "b"].map(mark).to_vec(),
-            ..tabs(&["ed", "unknown", "ed"], 0, 0)
-        };
-        assert_eq!(pick_tabs(&[group], &saved)[0].marks, ["a", "b"].map(mark));
-    }
-
-    #[test]
-    fn a_closed_member_leaves_its_slot_empty_and_the_rest_still_join() {
+    fn a_closed_member_leaves_its_tab_empty_and_the_rest_still_join() {
         let t = Instant::now();
-        let mut p = PendingTabs::new(&[tabs(&["a", "b", "c"], 0, 0)], &[], t);
-        assert_eq!(p.claim("a", mark(""), 1, t), Claim::First);
-        p.forget(1);
-        assert_eq!(p.claim("b", mark(""), 2, t), Claim::First);
-        assert_eq!(p.claim("a", mark(""), 7, t), Claim::None, "a's slot is gone");
+        let mut p = regrouping(&[&[("a", ""), ("b", ""), ("c", "")]], &[], t);
+        let [a, b, c, again, more] = ids();
+        assert_eq!(claim(&mut p, "a", "", a, t), Claim::First);
+        p.forget(a);
+        assert_eq!(claim(&mut p, "b", "", b, t), Claim::First);
+        assert_eq!(claim(&mut p, "a", "", again, t), Claim::None, "a's tab is gone");
         assert_eq!(
-            p.claim("c", mark(""), 3, t),
-            Claim::Join { target: 2, before: None, show: None }
+            claim(&mut p, "c", "", c, t),
+            Claim::Join { target: b, before: None, show: None }
         );
-        assert_eq!(p.claim("c", mark(""), 4, t), Claim::None, "the group is done");
+        assert_eq!(claim(&mut p, "c", "", more, t), Claim::None, "the group is done");
     }
 
+    #[test]
+    fn a_window_of_a_snap_group_goes_back_to_its_zone_monitor_and_desktop() {
+        let at = |title: &str, zone: usize| SavedWindow {
+            mark: mark(title),
+            place: Place::Zone(0, zone),
+            ..window(None, 0)
+        };
+        let foot = SavedApp {
+            windows: vec![at("left", 0), at("right", 1)],
+            ..saved("foot", "foot.desktop", 0)
+        };
+        let t = Instant::now();
+        let mut p = Pending::new(&[foot], &[], &[], &[snap(1)], t);
+        let [right, left, other] = ids();
+        let placed = p.place("foot", &shown(None, "right"), true, t).unwrap();
+        assert_eq!((placed.desktop, placed.monitor), (1, Some(&snap(1).monitor)));
+        let zone = |p: &mut Pending, title, w| {
+            p.took(w, "foot", &shown(None, title), t);
+            p.resnap(w).map(|r| (r.zone, r.with, r.guessed))
+        };
+        assert_eq!(zone(&mut p, "right", right), Some((1, None, false)));
+        assert_eq!(zone(&mut p, "", left), Some((0, Some(right), true)));
+        assert_eq!(zone(&mut p, "", other), None, "both zones are taken");
+    }
     #[test]
     fn each_group_opens_in_its_own_frame() {
         let t = Instant::now();
-        let saved = [
-            SavedTabs { frame: Some(frame("DP-1", 10, false)), ..tabs(&["foot", "foot"], 0, 0) },
-            SavedTabs {
-                frame: Some(frame("HDMI-A-1", 300, true)),
-                ..tabs(&["foot", "foot"], 1, 1)
-            },
-            tabs(&["gimp", "foot"], 0, 0),
-        ];
-        let mut p = PendingTabs::new(&saved, &[], t);
-        assert_eq!(p.frame("foot", mark(""), t), Some(&frame("DP-1", 10, false)));
-        p.claim("foot", mark(""), 1, t);
-        p.claim("foot", mark(""), 2, t);
-        assert_eq!(
-            p.frame("foot", mark(""), t),
-            Some(&frame("HDMI-A-1", 300, true)),
-            "the first group is full: the next foot opens in the second's frame"
-        );
-        p.claim("foot", mark(""), 3, t);
-        p.claim("foot", mark(""), 4, t);
-        assert_eq!(p.frame("foot", mark(""), t), None, "a group saved without a frame");
-        assert_eq!(p.frame("gimp", mark(""), t), None);
-        let late = t + DESKTOP_WINDOW + Duration::from_secs(1);
-        let p = PendingTabs::<u32>::new(&saved, &[], t);
-        assert_eq!(p.frame("foot", mark(""), late), None);
+        let groups: [&[(&str, &str)]; 3] =
+            [&[("foot", ""); 2], &[("foot", ""); 2], &[("gimp", ""), ("foot", "")]];
+        let mut p = regrouping(&groups, &[], t);
+        let frames = [Some(frame("DP-1", 10, false)), Some(frame("HDMI-A-1", 300, true)), None];
+        for (g, f) in p.tabs.iter_mut().zip(&frames) {
+            g.frame = f.clone();
+        }
+        // The next foot opens in the next group's frame once the one before is full.
+        for f in frames {
+            let at = p.place("foot", &shown(None, ""), false, t).expect("a tab");
+            assert_eq!(at.frame, f.as_ref());
+            mapped(&mut p, "foot", shown(None, ""), t);
+            mapped(&mut p, "foot", shown(None, ""), t);
+        }
     }
-
     #[test]
     fn regrouping_ends_with_the_restore_window() {
         let t = Instant::now();
         let late = t + DESKTOP_WINDOW + Duration::from_secs(1);
-        let mut p = PendingTabs::new(&[tabs(&["a", "b"], 0, 1)], &[], t);
-        assert_eq!(p.claim("a", mark(""), 1, t), Claim::First);
-        assert_eq!(p.desktop("b", mark(""), late), None);
-        assert_eq!(p.claim("b", mark(""), 2, late), Claim::None);
-        assert_eq!(PendingTabs::<u32>::default().claim("a", mark(""), 1, t), Claim::None);
+        let mut p = regrouping(&[&[("a", ""), ("b", "")]], &[], t);
+        let [a, b] = ids();
+        assert_eq!(claim(&mut p, "a", "", a, t), Claim::First);
+        assert_eq!(p.place("b", &shown(None, ""), true, late), None);
+        assert_eq!(claim(&mut p, "b", "", b, late), Claim::None);
     }
-
     #[test]
     fn saved_apps_round_trip_through_toml() {
         #[derive(Serialize, Deserialize, PartialEq, Debug)]
@@ -3026,13 +2796,13 @@ mod tests {
         let mut c = h.connect();
         h.map_toplevel(&mut c, "foot", 300, 200);
         let foot = saved("foot", "foot.desktop", 0);
-        h.state.session.restoring = Pending::new(&[&foot], &[], Instant::now());
+        h.state.session.restoring = waiting(&[&foot], Instant::now());
         h.state.session.started = true;
         h.state.session.owe();
         after(&mut h, SAVE_EVERY);
         assert!(h.state.session.apps.is_empty(), "nothing is saved while foot is awaited");
 
-        h.state.session.restoring.mapped("foot", &shown(None, ""), Instant::now());
+        mapped(&mut h.state.session.restoring, "foot", shown(None, ""), Instant::now());
         let queued = crate::state::QUEUED.with(|n| n.get());
         after(&mut h, SAVE_EVERY);
         after(&mut h, SAVE_EVERY);
@@ -3294,21 +3064,16 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.app_index = vec![app("foot", "foot", None), app("calc", "calc", None)];
-        h.state.session.apps =
-            vec![saved_on("foot", "foot.desktop", &[0]), saved_on("calc", "calc.desktop", &[1])];
-        h.state.session.tabs = vec![tabs(&["foot", "calc"], 0, 0)];
-        let zone = |zone, app: &str| crate::sessionsnap::SavedZone {
-            zone,
-            app: app.into(),
-            mark: TitleMark::default(),
-        };
-        h.state.session.snaps = vec![SavedSnap {
-            monitor: "Gone|1|1".into(),
-            desktop: 0,
-            columns: true,
-            bands: vec![(1.0, 1), (1.0, 1)],
-            members: vec![zone(1, "calc")],
-        }];
+        let at = |place: Place, desktop: usize| SavedWindow { place, ..window(None, desktop) };
+        h.state.session.apps = vec![
+            SavedApp { windows: vec![at(Place::Tab(0, 0), 0)], ..saved("foot", "foot.desktop", 0) },
+            SavedApp {
+                windows: vec![at(Place::Tab(0, 1), 1), at(Place::Zone(0, 1), 1)],
+                ..saved("calc", "calc.desktop", 1)
+            },
+        ];
+        h.state.session.tabs = vec![tabs(0, 0)];
+        h.state.session.snaps = vec![snap(0)];
         crate::spawn::record();
         restore(&mut h.state, &[]);
         let kept = |h: &mut crate::harness::Harness| {
@@ -3337,13 +3102,13 @@ mod tests {
     fn the_restore_mark_clears_once_the_restored_windows_are_back() {
         let mut h = crate::harness::Harness::new();
         let foot = saved("foot", "foot.desktop", 0);
-        h.state.session.restoring = Pending::new(&[&foot], &[], Instant::now());
+        h.state.session.restoring = waiting(&[&foot], Instant::now());
         h.state.session.restore_marked = true;
         h.state.session.started = true;
         h.state.session.owe();
         after(&mut h, SAVE_EVERY);
         assert!(h.state.session.restore_marked, "kept while foot is awaited");
-        h.state.session.restoring.mapped("foot", &shown(None, ""), Instant::now());
+        mapped(&mut h.state.session.restoring, "foot", shown(None, ""), Instant::now());
         after(&mut h, SAVE_EVERY);
         assert!(!h.state.session.restore_marked);
     }
@@ -3352,7 +3117,7 @@ mod tests {
     fn an_end_inside_the_restore_wait_clears_the_mark() {
         let mut h = crate::harness::Harness::new();
         let foot = saved("foot", "foot.desktop", 0);
-        h.state.session.restoring = Pending::new(&[&foot], &[], Instant::now());
+        h.state.session.restoring = waiting(&[&foot], Instant::now());
         h.state.session.restore_marked = true;
         let queued = crate::state::QUEUED.with(|n| n.get());
         end(&mut h.state);
