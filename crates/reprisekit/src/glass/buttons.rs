@@ -11,30 +11,16 @@ use crate::shape::{self, Px, Stops, centre, over, pack, rounded, smooth};
 use crate::style::{Layout, Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
 
-struct Strip {
-    width: i32,
-    cells: &'static [(i32, i32, Glyph)],
-    dividers: &'static [i32],
-}
+/// Each cell's first and last design column; a divider stands left of every cell but the first.
+type Strip = [(i32, i32, Glyph)];
 
-const GROUP: Strip = Strip {
-    width: 105,
-    cells: &[(2, 28, Glyph::Minimize), (30, 55, Glyph::Maximize), (57, 102, Glyph::Close)],
-    dividers: &[29, 56],
-};
-
-const MAX_GROUP: Strip = Strip {
-    cells: &[(2, 28, Glyph::Minimize), (30, 55, Glyph::Restore), (57, 102, Glyph::Close)],
-    ..GROUP
-};
-
-const DIALOG_CLOSE: Strip = Strip { width: 49, cells: &[(2, 46, Glyph::Close)], dividers: &[] };
-
-const HELP: Strip =
-    Strip { width: 78, cells: &[(2, 28, Glyph::Help), (30, 75, Glyph::Close)], dividers: &[29] };
-
-const MIN_CLOSE: Strip =
-    Strip { cells: &[(2, 28, Glyph::Minimize), (30, 75, Glyph::Close)], ..HELP };
+const GROUP: &Strip =
+    &[(2, 28, Glyph::Minimize), (30, 55, Glyph::Maximize), (57, 102, Glyph::Close)];
+const MAX_GROUP: &Strip =
+    &[(2, 28, Glyph::Minimize), (30, 55, Glyph::Restore), (57, 102, Glyph::Close)];
+const DIALOG_CLOSE: &Strip = &[(2, 46, Glyph::Close)];
+const HELP: &Strip = &[(2, 28, Glyph::Help), (30, 75, Glyph::Close)];
+const MIN_CLOSE: &Strip = &[(2, 28, Glyph::Minimize), (30, 75, Glyph::Close)];
 
 /// A restored strip hangs from the caption's light line (row 0): bodies on rows 1 to 16, light line
 /// 17, outline 18, halo 19. A maximized one omits row 0.
@@ -407,21 +393,20 @@ impl Laid {
             };
             wide.widths[i] - base.widths[i]
         };
-        let (mut cells, mut spread, mut at) = (Vec::new(), Vec::new(), 0);
-        for &(x0, x1, g) in layout.cells {
+        let (mut cells, mut dividers) = (Vec::<(i32, i32, Glyph)>::new(), Vec::new());
+        let (mut spread, mut at) = (Vec::new(), 0);
+        for (i, &(x0, x1, g)) in layout.iter().enumerate() {
             let d = more(g);
+            if i > 0 {
+                dividers.push(x0 + at - 1);
+            }
             cells.push((x0 + at, x1 + at + d, g));
             spread.push(f64::from(x1 - x0 + d) / f64::from(x1 - x0));
             at += d;
         }
-        let dividers = (layout.dividers.iter())
-            .map(|&x| {
-                let before = layout.cells.iter().filter(|c| c.1 < x);
-                x + before.map(|c| more(c.2)).sum::<i32>()
-            })
-            .collect();
         Laid {
-            width: layout.width + at,
+            // The rings are as wide right of the last cell as left of the first.
+            width: cells[0].0 + cells[cells.len() - 1].1 + 1,
             rows: ROWS + grow,
             grow,
             cells,
@@ -704,16 +689,16 @@ const GROUP_FRAMES: [(State, Option<usize>); 11] = [
 
 /// Minimize, maximize and close, in [`GROUP_FRAMES`] order.
 pub fn caption_group(s: &Settings, n: i32) -> PartImage {
-    frames(s, &GROUP, &GROUP_FRAMES, false, (0, n))
+    frames(s, GROUP, &GROUP_FRAMES, false, (0, n))
 }
 
 /// On a maximized window: no row 0, drawn as its band ([`frame::maximized`]).
 pub fn max_caption_group(s: &Settings, n: i32) -> PartImage {
-    frames(&frame::maximized(s), &MAX_GROUP, &GROUP_FRAMES, true, (0, n))
+    frames(&frame::maximized(s), MAX_GROUP, &GROUP_FRAMES, true, (0, n))
 }
 
 pub fn dialog_close(s: &Settings, n: i32) -> PartImage {
-    frames(s, &DIALOG_CLOSE, &CLOSE_FRAMES, false, (0, n))
+    frames(s, DIALOG_CLOSE, &CLOSE_FRAMES, false, (0, n))
 }
 
 const CLOSE_FRAMES: [(State, Option<usize>); 5] = [
@@ -726,12 +711,12 @@ const CLOSE_FRAMES: [(State, Option<usize>); 5] = [
 
 /// A dialog's ? box joined to its close box, in [`HELP_FRAMES`] order.
 pub fn help_strip(s: &Settings, n: i32) -> PartImage {
-    frames(s, &HELP, &HELP_FRAMES, false, (0, n))
+    frames(s, HELP, &HELP_FRAMES, false, (0, n))
 }
 
 /// A windowed dialog's minimize box joined to its close box, in [`HELP_FRAMES`] order.
 pub fn min_close(s: &Settings, n: i32) -> PartImage {
-    frames(s, &MIN_CLOSE, &HELP_FRAMES, false, (0, n))
+    frames(s, MIN_CLOSE, &HELP_FRAMES, false, (0, n))
 }
 
 const HELP_FRAMES: [(State, Option<usize>); 8] = [
@@ -750,11 +735,11 @@ const HELP_FRAMES: [(State, Option<usize>); 8] = [
 pub fn sided(s: &Settings, n: i32, side: i32) -> Vec<(Part, PartImage)> {
     let at = (side - ROWS, n);
     vec![
-        (Part::CaptionGroup, frames(s, &GROUP, &GROUP_FRAMES, false, at)),
-        (Part::MaxCaptionGroup, frames(s, &MAX_GROUP, &GROUP_FRAMES, true, at)),
-        (Part::CloseButton, frames(s, &DIALOG_CLOSE, &CLOSE_FRAMES, false, at)),
-        (Part::HelpButton, frames(s, &HELP, &HELP_FRAMES, false, at)),
-        (Part::MinCloseGroup, frames(s, &MIN_CLOSE, &HELP_FRAMES, false, at)),
+        (Part::CaptionGroup, frames(s, GROUP, &GROUP_FRAMES, false, at)),
+        (Part::MaxCaptionGroup, frames(s, MAX_GROUP, &GROUP_FRAMES, true, at)),
+        (Part::CloseButton, frames(s, DIALOG_CLOSE, &CLOSE_FRAMES, false, at)),
+        (Part::HelpButton, frames(s, HELP, &HELP_FRAMES, false, at)),
+        (Part::MinCloseGroup, frames(s, MIN_CLOSE, &HELP_FRAMES, false, at)),
     ]
 }
 
@@ -820,11 +805,11 @@ const CONTRAST_PARTS: [Part; 5] = [
 /// For a restored strip `grow` rows past [`ROWS`], painted at `n`.
 fn contrast_part(cs: &ColorScheme, part: Part, grow: i32, n: i32) -> PartImage {
     let (strip, list, maximized) = match part {
-        Part::MaxCaptionGroup => (&MAX_GROUP, &GROUP_FRAMES[..], true),
-        Part::CloseButton => (&DIALOG_CLOSE, &CLOSE_FRAMES[..], false),
-        Part::HelpButton => (&HELP, &HELP_FRAMES[..], false),
-        Part::MinCloseGroup => (&MIN_CLOSE, &HELP_FRAMES[..], false),
-        _ => (&GROUP, &GROUP_FRAMES[..], false),
+        Part::MaxCaptionGroup => (MAX_GROUP, &GROUP_FRAMES[..], true),
+        Part::CloseButton => (DIALOG_CLOSE, &CLOSE_FRAMES[..], false),
+        Part::HelpButton => (HELP, &HELP_FRAMES[..], false),
+        Part::MinCloseGroup => (MIN_CLOSE, &HELP_FRAMES[..], false),
+        _ => (GROUP, &GROUP_FRAMES[..], false),
     };
     contrast_frames(cs, strip, list, maximized, (grow, n))
 }

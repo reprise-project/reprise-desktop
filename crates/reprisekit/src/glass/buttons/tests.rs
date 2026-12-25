@@ -385,16 +385,17 @@ const CORNER2: i32 = 13;
 
 type StripFrames = (&'static str, &'static Strip, bool, &'static [(State, Option<usize>)]);
 const STRIPS: [StripFrames; 4] = [
-    ("group", &GROUP, false, &GROUP_FRAMES),
-    ("maximized group", &MAX_GROUP, true, &GROUP_FRAMES),
-    ("dialog close", &DIALOG_CLOSE, false, &CLOSE_FRAMES),
-    ("help strip", &HELP, false, &HELP_FRAMES),
+    ("group", GROUP, false, &GROUP_FRAMES),
+    ("maximized group", MAX_GROUP, true, &GROUP_FRAMES),
+    ("dialog close", DIALOG_CLOSE, false, &CLOSE_FRAMES),
+    ("help strip", HELP, false, &HELP_FRAMES),
 ];
 
 #[test]
 fn a_strip_at_scale_2_is_its_scale_1_design_twice_over() {
     let s = Settings::default();
-    for (name, layout, maximized, list) in STRIPS {
+    for (name, strip, maximized, list) in STRIPS {
+        let layout = Laid::of(strip, 0);
         let w = layout.width;
         let upright = |x: i32| {
             [0, 1, w - 2, w - 1].contains(&x)
@@ -412,16 +413,16 @@ fn a_strip_at_scale_2_is_its_scale_1_design_twice_over() {
             (across, down)
         };
         let bare = |n: i32| {
-            let mut shape = Shape::of(layout, 0, n);
+            let mut shape = Shape::of(strip, 0, n);
             shape.glyphs.fill([0.0; 3]);
             frames_of_shape(&s, list, maximized, &shape)
         };
         let (bare1, bare2) = (bare(1), bare(2));
         let (_, full2) = (
-            frames(&s, layout, list, maximized, (0, 1)),
-            frames(&s, layout, list, maximized, (0, 2)),
+            frames(&s, strip, list, maximized, (0, 1)),
+            frames(&s, strip, list, maximized, (0, 2)),
         );
-        let shape = Shape::of(layout, 0, 2);
+        let shape = Shape::of(strip, 0, 2);
         let h = ROWS - skip;
         for (i, &(st, lit)) in list.iter().enumerate() {
             let (top1, top2) = (i as i32 * h, 2 * i as i32 * h);
@@ -464,7 +465,7 @@ fn the_spot_at_scale_2_shades_every_row() {
     for (st, n) in
         [State::Hot, State::Pressed].into_iter().flat_map(|st| (0..3).map(move |n| (st, n)))
     {
-        let (x0, x1, _) = GROUP.cells[n];
+        let (x0, x1, _) = GROUP[n];
         let x = x0 + x1;
         let column: Vec<u32> = (28..34).map(|y| at(&g, st, n, x, y)).collect();
         for (i, pair) in column.windows(2).enumerate() {
@@ -815,10 +816,10 @@ fn a_grown_glyph_grows_with_its_cell() {
     let s = Settings::default();
     let base = caption_group(&s, 1);
     let mins = |img: &PartImage, laid: &Laid| glyph_box(img, laid.cells[0].0, laid.cells[0].1);
-    assert_eq!(mins(&base, &Laid::of(&GROUP, 0)), (10, 3));
+    assert_eq!(mins(&base, &Laid::of(GROUP, 0)), (10, 3));
     for (grow, bar) in [(7, (14, 4)), (13, (18, 5))] {
-        let img = frames(&s, &GROUP, &GROUP_FRAMES, false, (grow, 1));
-        assert_eq!(mins(&img, &Laid::of(&GROUP, grow)), bar, "+{grow}");
+        let img = frames(&s, GROUP, &GROUP_FRAMES, false, (grow, 1));
+        assert_eq!(mins(&img, &Laid::of(GROUP, grow)), bar, "+{grow}");
     }
 }
 
@@ -826,7 +827,7 @@ fn a_grown_glyph_grows_with_its_cell() {
 fn a_grown_strip_is_drawn_afresh_at_scale_2() {
     let s = Settings::default();
     for grow in GROWN {
-        let img = frames(&s, &GROUP, &GROUP_FRAMES, false, (grow, 2));
+        let img = frames(&s, GROUP, &GROUP_FRAMES, false, (grow, 2));
         let f = img.frame(State::Normal);
         let (w, h) = (f.width, f.height);
         let corner = |x0: i32| {
