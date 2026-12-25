@@ -9,6 +9,7 @@ use std::time::Duration;
 use reprisekit::tr;
 
 use futures_util::StreamExt;
+use reprisebus::polkit::Refusal;
 use reprisebus::{On, PROPERTIES};
 
 use crate::sheet::{Blocked, Change, System};
@@ -274,27 +275,14 @@ where
 /// password alike; `dismissed` tells them apart.
 fn describe(method: &str, e: zbus::Error, dismissed: impl FnOnce() -> bool) -> Failure {
     let refused = |n: &str| n == "org.freedesktop.DBus.Error.AccessDenied";
+    log::warn!("{method}: {e}");
     match reprisebus::polkit::refusal(&e, refused, dismissed) {
-        Some(reprisebus::polkit::Refusal::Dismissed) => {
-            log::info!("{method}: the password prompt was dismissed");
-            return Failure::Dismissed;
-        }
-        Some(reprisebus::polkit::Refusal::TimedOut) => {
-            log::warn!("{method}: {e}");
-            return Failure::TimedOut;
-        }
-        Some(reprisebus::polkit::Refusal::GaveUp) => {
-            log::warn!("{method}: {e}");
-            return Failure::GaveUp;
-        }
-        Some(reprisebus::polkit::Refusal::Denied) => {
-            log::warn!("{method}: {e}");
-            return Failure::Denied(message(e));
-        }
-        None => {}
+        Some(Refusal::Dismissed) => Failure::Dismissed,
+        Some(Refusal::TimedOut) => Failure::TimedOut,
+        Some(Refusal::GaveUp) => Failure::GaveUp,
+        Some(Refusal::Denied) => Failure::Denied(message(e)),
+        None => Failure::Text(message(e)),
     }
-    log::error!("{method}: {e}");
-    Failure::Text(message(e))
 }
 
 fn message(e: zbus::Error) -> String {

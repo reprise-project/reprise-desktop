@@ -468,7 +468,7 @@ fn date_page(
     system: &System,
 ) -> Form {
     let month_refs: Vec<&str> = names.months.iter().map(String::as_str).collect();
-    let mut items = vec![
+    Form::new(vec![
         Item::group("date_group", Rect::new(16, 39, 183, 191), &tr!("group-date")),
         Item::combo("month", 27, 58, 75, &month_refs, 12).named(tr!("month")),
         Item::new(
@@ -496,11 +496,7 @@ fn date_page(
         .named(tr!("group-time")),
         Item::check("ntp", 16, 238, &tr!("ntp")).checked(system.ntp),
         Item::label_at("regional", 16, 255, 362, regional),
-    ];
-    if let Some(Item { control: Control::Combo(c), .. }) = items.get_mut(1) {
-        c.selected = now.month as usize - 1;
-    }
-    Form::new(items)
+    ])
 }
 
 fn panel_well() -> Item {
