@@ -574,6 +574,24 @@ fn a_menu_reply_over_the_body_cap_is_refused() {
     assert_eq!(layout_served(vec![small(1), big]), None);
 }
 
+fn test_notes(
+    events: Sender<TrayEvent>,
+    eventfd: RawFd,
+    senders: Arc<Mutex<Senders>>,
+) -> Notifications {
+    Notifications {
+        events,
+        eventfd,
+        next_id: Arc::new(AtomicU32::new(1)),
+        senders,
+        programs: Arc::default(),
+        icons: hicolor(),
+        identities: Arc::default(),
+        apps: Arc::new(Mutex::new(Arc::from([]))),
+        turns: Default::default(),
+    }
+}
+
 /// The member and destination of each signal sent for `cmd`, notification 5 being `:1.1`'s.
 fn notification_signals(cmd: TrayCommand) -> Vec<(String, Option<String>)> {
     let (tx, _events) = std::sync::mpsc::channel();
@@ -585,16 +603,7 @@ fn notification_signals(cmd: TrayCommand) -> Vec<(String, Option<String>)> {
     zbus::block_on(async {
         let (ours, theirs) = peers(Duration::from_secs(10)).await;
         let mut lp = test_loop(ours.clone(), tx.clone(), fd.as_raw_fd());
-        let notes = Notifications {
-            events: tx,
-            eventfd: fd.as_raw_fd(),
-            next_id: Arc::new(std::sync::atomic::AtomicU32::new(1)),
-            senders: lp.senders.clone(),
-            programs: Arc::default(),
-            icons: hicolor(),
-            identities: Arc::default(),
-            apps: Arc::new(Mutex::new(Arc::from([]))),
-        };
+        let notes = test_notes(tx, fd.as_raw_fd(), lp.senders.clone());
         reprisebus::testbus::serve_to(&ours, &theirs, NOTIFY_PATH, notes).await;
         lock(&lp.senders).0.insert(5, (":1.1".into(), "mail".into(), None));
         let mut signals = zbus::MessageStream::from(&theirs);
@@ -650,16 +659,7 @@ fn a_close_after_the_user_closed_the_notification_reaches_the_history() {
     // SAFETY: `fd` was just opened and nothing else owns it.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     let senders = Arc::<Mutex<Senders>>::default();
-    let notes = Notifications {
-        events: tx,
-        eventfd: fd.as_raw_fd(),
-        next_id: Arc::new(AtomicU32::new(1)),
-        senders: senders.clone(),
-        programs: Arc::default(),
-        icons: hicolor(),
-        identities: Arc::default(),
-        apps: Arc::new(Mutex::new(Arc::from([]))),
-    };
+    let notes = test_notes(tx, fd.as_raw_fd(), senders.clone());
     zbus::block_on(async {
         let server = reprisebus::testbus::connect(&bus.1).await;
         reprisebus::testbus::serve(&server, NOTIFY_PATH, notes).await;
@@ -1870,14 +1870,8 @@ fn notified_with_body(
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
         let client = connect().build().await.unwrap();
         let notes = Notifications {
-            events: tx,
-            eventfd: fd.as_raw_fd(),
-            next_id: Arc::new(std::sync::atomic::AtomicU32::new(1)),
-            senders: senders.clone(),
-            programs: Arc::default(),
-            icons: hicolor(),
             identities: Arc::new(identities),
-            apps: Arc::new(Mutex::new(Arc::from([]))),
+            ..test_notes(tx, fd.as_raw_fd(), senders.clone())
         };
         let serving = connect().serve_at(NOTIFY_PATH, notes);
         let server = serving.build().await.unwrap();
@@ -1891,6 +1885,46 @@ fn notified_with_body(
         Ok(TrayEvent::Notify(n)) => (n, std::mem::take(&mut lock(&senders))),
         _ => panic!("no notification shown"),
     }
+}
+
+#[test]
+fn of_two_calls_for_one_notification_sent_at_once_the_later_one_holds() {
+    // Decoding it takes far longer than a call without a picture.
+    let cover = crate::harness::scratch().join("slow-cover.png");
+    image::GrayImage::new(3000, 3000).save(&cover).unwrap();
+    let bus = reprisebus::testbus::bus_with_no_services();
+    let (tx, events) = std::sync::mpsc::channel();
+    let shown = zbus::block_on(async {
+        let server = observer(&bus).await;
+        let notes = test_notes(tx, -1, Arc::default());
+        reprisebus::testbus::serve(&server, NOTIFY_PATH, notes).await;
+        let client = observer(&bus).await;
+        let to = server.unique_name().unwrap().to_string();
+        let notify = async |replaces: u32, summary: &str, cover: Option<&std::path::Path>| {
+            let cover = cover.map(|c| ("image-path", Variant::from(c.display().to_string())));
+            let hints: HashMap<&str, Variant> = cover.into_iter().collect();
+            let body = ("mail", replaces, "", summary, "", Vec::<&str>::new(), hints, -1i32);
+            let (to, iface) = (Some(to.as_str()), Some(NOTIFY_NAME));
+            let reply = client.call_method(to, NOTIFY_PATH, iface, "Notify", &body).await;
+            reply.unwrap().body().deserialize::<u32>().unwrap()
+        };
+        let close = async |id: u32| {
+            let (to, iface, body) = (Some(to.as_str()), Some(NOTIFY_NAME), (id,));
+            let call = client.call_method(to, NOTIFY_PATH, iface, "CloseNotification", &body);
+            call.await.unwrap();
+        };
+        let id = notify(0, "first", None).await;
+        let ids = futures_util::join!(notify(id, "slow", Some(&cover)), notify(id, "last", None));
+        assert_eq!(ids, (id, id));
+        futures_util::join!(notify(id, "too late", None), close(id));
+        let shown = events.try_iter().map(|e| match e {
+            TrayEvent::Notify(n) => n.summary,
+            TrayEvent::CloseRequest(_) => "closed".into(),
+            _ => "another event".into(),
+        });
+        shown.collect::<Vec<_>>()
+    });
+    assert_eq!(shown, ["first", "last", "closed"]);
 }
 
 #[test]

@@ -5,6 +5,7 @@
 //! becomes the balloon's reply field (`inline-reply`), whose text runs the button's action as the
 //! response. Sounds and categories are dropped.
 
+use reprisebus::turns::{Turn, Turns};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use zbus::object_server::SignalEmitter;
@@ -116,68 +117,14 @@ type Key = (String, String);
 pub struct Book {
     by_key: HashMap<Key, u32>,
     shown: HashMap<u32, Shown>,
-    /// The calls in flight for each (app_id, id), held only while one is.
-    turns: HashMap<Key, Turns>,
-    last_turn: u64,
-}
-
-#[derive(Default)]
-struct Turns {
-    in_flight: usize,
-    newest_admitted: u64,
-    /// Holds the replaces read, Notify and the book's insert of one Add together, so a Remove
-    /// or a later Add for the same id sees its result. Icons decode outside it.
-    showing: Arc<async_lock::Mutex<()>>,
-}
-
-/// A call's place among the calls for its (app_id, id), taken before the call's first await:
-/// zbus runs each call in its own task, so they may finish out of order.
-struct Turn {
-    book: Shared,
-    key: Key,
-    n: u64,
-    showing: Arc<async_lock::Mutex<()>>,
-}
-
-impl Turn {
-    fn take(book: &Shared, app_id: &str, id: &str) -> Turn {
-        let key = (app_id.to_string(), id.to_string());
-        let mut b = book.lock().unwrap();
-        b.last_turn += 1;
-        let n = b.last_turn;
-        let turns = b.turns.entry(key.clone()).or_default();
-        turns.in_flight += 1;
-        let showing = turns.showing.clone();
-        drop(b);
-        Turn { book: book.clone(), key, n, showing }
-    }
-
-    /// Counts the call once the frontend check passed, so a refused call overtakes none.
-    fn admit(&self) {
-        if let Some(t) = self.book.lock().unwrap().turns.get_mut(&self.key) {
-            t.newest_admitted = t.newest_admitted.max(self.n);
-        }
-    }
-
-    fn overtaken(&self) -> bool {
-        let b = self.book.lock().unwrap();
-        b.turns.get(&self.key).is_some_and(|t| t.newest_admitted != self.n)
-    }
-}
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        let Ok(mut b) = self.book.lock() else { return };
-        if let Some(t) = b.turns.get_mut(&self.key) {
-            t.in_flight -= 1;
-            if t.in_flight == 0 {
-                b.turns.remove(&self.key);
-            }
-        }
-    }
+    turns: Turns<Key>,
 }
 
 impl Book {
+    fn turn(&self, app_id: &str, id: &str) -> Turn<Key> {
+        self.turns.take((app_id.to_string(), id.to_string()))
+    }
+
     fn insert(&mut self, server_id: u32, shown: Shown) {
         let key = (shown.app_id.clone(), shown.id.clone());
         if let Some(old) = self.by_key.insert(key, server_id)
@@ -232,9 +179,8 @@ impl Notification {
         notification: HashMap<String, OwnedVariant>,
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> zbus::fdo::Result<()> {
-        let turn = Turn::take(&self.book, &app_id, &id);
+        let turn = self.book.lock().unwrap().turn(&app_id, &id);
         self.frontend.check(&hdr).await?;
-        turn.admit();
         // An icon file may sit on a slow or hung mount, and a large picture
         // takes a while to decode: neither may hold up the bus thread.
         let (p, image) = blocking::unblock(move || {
@@ -246,10 +192,11 @@ impl Notification {
             (p, image)
         })
         .await;
-        let _showing = turn.showing.lock().await;
-        if turn.overtaken() {
+        // Holds the replaces read, Notify and the book's insert together, so a Remove or a later
+        // Add for the same id sees its result.
+        let Some(_showing) = turn.begin().await else {
             return Ok(());
-        }
+        };
         let replaces = self
             .book
             .lock()
@@ -282,15 +229,11 @@ impl Notification {
         #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(header)] hdr: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<()> {
-        let turn = Turn::take(&self.book, &app_id, &id);
+        let turn = self.book.lock().unwrap().turn(&app_id, &id);
         self.frontend.check(&hdr).await?;
-        turn.admit();
-        let server_id = {
-            let _showing = turn.showing.lock().await;
-            match turn.overtaken() {
-                true => None,
-                false => self.book.lock().unwrap().take_key(&app_id, &id),
-            }
+        let server_id = match turn.begin().await {
+            Some(_showing) => self.book.lock().unwrap().take_key(&app_id, &id),
+            None => None,
         };
         let Some(server_id) = server_id else {
             return Ok(());
@@ -1053,7 +996,6 @@ mod tests {
             assert_eq!(*rig.open.lock().unwrap(), HashMap::new());
             let book = rig.book.lock().unwrap();
             assert!(book.by_key.is_empty());
-            assert!(book.turns.is_empty(), "no call is in flight");
         });
     }
 
@@ -1079,7 +1021,6 @@ mod tests {
             let book = rig.book.lock().unwrap();
             assert_eq!(book.by_key.values().copied().collect::<Vec<_>>(), ids);
             assert_eq!(book.shown.keys().copied().collect::<Vec<_>>(), ids);
-            assert!(book.turns.is_empty(), "no call is in flight");
         });
     }
 
