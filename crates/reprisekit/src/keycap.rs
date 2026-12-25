@@ -91,8 +91,7 @@ pub fn key_text(sym: u32) -> String {
         }
         prev = Some(c);
     }
-    let mut chars = out.chars();
-    chars.next().map(|f| f.to_uppercase().chain(chars).collect()).unwrap_or_default()
+    crate::names::capitalised(&out)
 }
 
 /// The modifiers a chord's spelling may start with, each followed by "+".

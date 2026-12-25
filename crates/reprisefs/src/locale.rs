@@ -100,11 +100,6 @@ const NARROW_DAYS: [(&str, [&str; 7]); 19] = [
     ("vi", ["CN", "T2", "T3", "T4", "T5", "T6", "T7"]),
 ];
 
-fn capitalised(name: &str) -> String {
-    let mut chars = name.chars();
-    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
-}
-
 /// Months in their standalone form (`%OB`, which differs from `%B` where a date declines them). A
 /// weekday's letter is its [`NARROW_DAYS`] name, else its abbreviation's first letter. The year
 /// goes first when the locale's `date(1)` format writes it before the month; dates follow its short
@@ -123,7 +118,7 @@ fn date_names_in(loc: Option<&TimeLocale>, locale: &str) -> DateNames {
         months: std::array::from_fn(|m| name(m as i32, 0, c"%OB")),
         weekdays: std::array::from_fn(|d| name(0, d as i32, c"%A")),
         letters: std::array::from_fn(|d| match narrow {
-            Some(days) => capitalised(days[d]),
+            Some(days) => reprisekit::names::capitalised(days[d]),
             None => (name(0, d as i32, c"%a").chars().next())
                 .map_or_else(String::new, |c| c.to_uppercase().collect()),
         }),
