@@ -259,7 +259,7 @@ pub(crate) fn grown_marks(v: Tone, d: i32, g: f64) -> Vec<(Part, PartImage)> {
         grown_mark(&c.hot, light, &UP, h, g, d),
         grown_mark(&c.pressed, light, &UP, h, g, d),
     ]);
-    let expand = grown_mark(&s.task_expand.normal, light, &DOWN, h, g, d);
+    let expand = grown_mark(&c.normal, light, &DOWN, h, g, d);
     let image =
         |a: Canvas, states: &[State]| PartImage::new(a, states, Layout::Vertical).at_scale(d);
     vec![
@@ -294,7 +294,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
             button(&band, &c.pressed, light, &UP, backed, d),
         ])
     };
-    let expand = |backed| button(&band, &s.task_expand.normal, light, &DOWN, backed, d);
+    let expand = |backed| button(&band, &c.normal, light, &DOWN, backed, d);
     let fold_states = [State::Normal, State::Hot, State::Pressed];
 
     let image =
