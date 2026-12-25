@@ -468,8 +468,8 @@ pub struct FileConfig {
     /// `[portal]` is read by reprise-portal; accepted here so the file parses.
     #[allow(dead_code)]
     pub portal: Option<serde::de::IgnoredAny>,
-    pub remote_desktop: Option<toml::Value>,
-    pub recording: Option<toml::Value>,
+    pub remote_desktop: crate::remote::RemoteDesktop,
+    pub recording: crate::recording::Recording,
     /// `[recycle_bin]` is read by `reprisefs::bincap::Policy`; accepted here so the file parses.
     #[allow(dead_code)]
     pub recycle_bin: Option<serde::de::IgnoredAny>,

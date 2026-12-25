@@ -1057,9 +1057,7 @@ fn second_client_radio_writes_the_key() {
         text.contains("second_client = \"replace\""),
         "second_client = \"replace\" is written:\n{text}"
     );
-    let doc: toml_edit::DocumentMut = text.parse().unwrap();
-    let table = doc["remote_desktop"].as_table().expect("the section");
-    let rd = repriseconf::remote::from_table(&table.to_string().parse().unwrap());
+    let rd = repriseconf::config::Config::parse(&text).unwrap().remote_desktop;
     assert_eq!(rd.second_client, repriseconf::remote::SecondClient::Replace);
 }
 

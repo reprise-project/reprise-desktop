@@ -434,6 +434,8 @@ impl Config {
             bluetooth: file.bluetooth,
             thumbnail_cache: file.thumbnail_cache,
             tablets: file.tablets,
+            remote_desktop: file.remote_desktop,
+            recording: file.recording,
             ..Config::default()
         };
         if let Some(t) = file.terminal {
@@ -1012,12 +1014,6 @@ impl Config {
             if let Some(v) = p.capture_border {
                 cfg.capture_border = v;
             }
-        }
-        if let Some(v) = &file.remote_desktop {
-            cfg.remote_desktop = crate::remote::checked(v)?;
-        }
-        if let Some(v) = &file.recording {
-            cfg.recording = crate::recording::checked(v)?;
         }
         if let Some(v) = file.updates.and_then(|u| u.restart_notice) {
             cfg.restart_notice = v;

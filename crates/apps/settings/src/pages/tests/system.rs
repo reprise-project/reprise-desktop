@@ -1567,9 +1567,7 @@ fn port_quality_frame_rate_and_encoder_round_trip_through_apply() {
         "the trackbar's stop is named above it"
     );
     let out = crate::model::save("", &got, &base).expect("parses");
-    let doc: toml_edit::DocumentMut = out.parse().unwrap();
-    let table = doc["remote_desktop"].as_table().expect("the section").to_string();
-    let rd = repriseconf::remote::from_table(&table.parse().unwrap());
+    let rd = repriseconf::config::Config::parse(&out).unwrap().remote_desktop;
     assert_eq!(
         (rd.port, rd.quality, rd.frame_rate, rd.encoder),
         (
@@ -1598,9 +1596,7 @@ fn sound_on_the_remote_computer_round_trips_through_apply() {
     page.set_check("remote_sound", false);
     read_one(&s, "remote_sound", &mut got);
     let out = crate::model::save("", &got, &base).expect("parses");
-    let doc: toml_edit::DocumentMut = out.parse().unwrap();
-    let table = doc["remote_desktop"].as_table().expect("the section");
-    let rd = repriseconf::remote::from_table(&table.to_string().parse().unwrap());
+    let rd = repriseconf::config::Config::parse(&out).unwrap().remote_desktop;
     assert!(!rd.sound, "sound = false is written");
     let back = with(&crate::model::load(&out));
     assert_eq!(back.pages[p.index()].checked("remote_sound"), Some(false));
@@ -1617,9 +1613,7 @@ fn locking_when_the_last_remote_computer_leaves_round_trips_through_apply() {
     page.set_check("remote_lock", false);
     read_one(&s, "remote_lock", &mut got);
     let out = crate::model::save("", &got, &base).expect("parses");
-    let doc: toml_edit::DocumentMut = out.parse().unwrap();
-    let table = doc["remote_desktop"].as_table().expect("the section");
-    let rd = repriseconf::remote::from_table(&table.to_string().parse().unwrap());
+    let rd = repriseconf::config::Config::parse(&out).unwrap().remote_desktop;
     assert!(!rd.lock_on_leave, "lock_on_leave = false is written");
     let back = with(&crate::model::load(&out));
     assert_eq!(back.pages[p.index()].checked("remote_lock"), Some(false));
@@ -1634,9 +1628,7 @@ fn the_wait_before_locking_round_trips_through_apply() {
     s.pages[p.index()].set_combo("lock_grace", 0);
     read_one(&s, "lock_grace", &mut got);
     let out = crate::model::save("", &got, &base).expect("parses");
-    let doc: toml_edit::DocumentMut = out.parse().unwrap();
-    let table = doc["remote_desktop"].as_table().expect("the section");
-    let rd = repriseconf::remote::from_table(&table.to_string().parse().unwrap());
+    let rd = repriseconf::config::Config::parse(&out).unwrap().remote_desktop;
     assert_eq!(rd.lock_grace_s, 0, "Don't wait writes lock_grace_s = 0");
     let back = with(&crate::model::load(&out));
     assert_eq!(back.pages[p.index()].combo_selected("lock_grace"), Some(0));
@@ -1696,9 +1688,7 @@ fn the_remote_desktop_border_round_trips_through_apply() {
     page.set_check("remote_border", true);
     read_one(&s, "remote_border", &mut got);
     let out = crate::model::save("", &got, &base).expect("parses");
-    let doc: toml_edit::DocumentMut = out.parse().unwrap();
-    let table = doc["remote_desktop"].as_table().expect("the section");
-    let rd = repriseconf::remote::from_table(&table.to_string().parse().unwrap());
+    let rd = repriseconf::config::Config::parse(&out).unwrap().remote_desktop;
     assert!(rd.capture_border, "capture_border = true is written");
     let back = with(&crate::model::load(&out));
     assert_eq!(back.pages[p.index()].checked("remote_border"), Some(true));
@@ -1718,9 +1708,7 @@ fn the_laptop_screen_radios_round_trip_through_apply() {
     read_one(&s, "remote_screen_show", &mut got);
     read_one(&s, "remote_screen_lock", &mut got);
     let out = crate::model::save("", &got, &base).expect("parses");
-    let doc: toml_edit::DocumentMut = out.parse().unwrap();
-    let table = doc["remote_desktop"].as_table().expect("the section");
-    let rd = repriseconf::remote::from_table(&table.to_string().parse().unwrap());
+    let rd = repriseconf::config::Config::parse(&out).unwrap().remote_desktop;
     assert_eq!(
         rd.laptop_screen,
         repriseconf::remote::LaptopScreen::Show,
