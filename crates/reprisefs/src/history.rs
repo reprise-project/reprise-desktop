@@ -44,11 +44,7 @@ impl<T> History<T> {
     }
 
     pub fn forward(&mut self) -> Option<&T> {
-        if self.at + 1 >= self.entries.len() {
-            return None;
-        }
-        self.at += 1;
-        Some(&self.entries[self.at])
+        self.go_forward(1)
     }
 
     pub fn can_back(&self) -> bool {

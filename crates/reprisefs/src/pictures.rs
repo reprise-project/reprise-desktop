@@ -197,19 +197,13 @@ pub fn oriented(
     c: reprisekit::raster::Canvas,
     o: image::metadata::Orientation,
 ) -> reprisekit::raster::Canvas {
-    use image::metadata::Orientation as O;
-    let ccw =
-        |c: reprisekit::raster::Canvas, quarters| (0..quarters).fold(c, |c, _| c.rotate_ccw());
-    match o {
-        O::NoTransforms => c,
-        O::Rotate90 => ccw(c, 3),
-        O::Rotate180 => ccw(c, 2),
-        O::Rotate270 => ccw(c, 1),
-        O::FlipHorizontal => c.mirrored(),
-        O::FlipVertical => ccw(c.mirrored(), 2),
-        O::Rotate90FlipH => ccw(c, 3).mirrored(),
-        O::Rotate270FlipH => ccw(c, 1).mirrored(),
+    if o == image::metadata::Orientation::NoTransforms {
+        return c;
     }
+    let turn = crate::orient::Orient::from_exif(o.to_exif().into()).expect("one of the eight");
+    let size = (c.width, c.height);
+    let (w, h) = turn.size(size);
+    reprisekit::raster::Canvas::from_pixels(w, h, turn.apply(&c.pixels, size))
 }
 
 #[cfg(test)]
