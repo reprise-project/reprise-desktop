@@ -688,35 +688,50 @@ impl State {
         self.rescan_desktop();
     }
 
-    /// In the cell under `at` or the next free one; nothing while the desktop's files are off.
-    fn new_folder(&mut self, at: Option<(i32, i32)>) {
-        if !self.config.desktop_icons {
-            return;
-        }
-        let Some(view) = self.desktop.as_ref() else {
+    /// `make` makes an item in the desktop's folder, off the loop. It lands in the cell under `at`
+    /// or the next free one; a box names `what` failed. Nothing while the desktop's files are off.
+    fn create(
+        &mut self,
+        action: impl Into<String>,
+        what: String,
+        at: Option<(i32, i32)>,
+        make: impl FnOnce(&Path) -> std::io::Result<PathBuf> + Send + 'static,
+    ) {
+        let Some(view) = self.desktop.as_ref().filter(|_| self.config.desktop_icons) else {
             return;
         };
-        let existing: Vec<String> = view.entries.iter().map(|e| e.name.clone()).collect();
         let dir = view.dir.clone();
         let history = self.desktop_history();
-        let action = Action::changes("New Folder", State::rescan_desktop);
+        let action = Action::changes(action, State::rescan_desktop);
         self.spawn_fs_action(action, move |gate| {
             if !gate.change(&dir) {
                 return Box::new(|_| {});
             }
-            let made = reprisefs::dialogops::new_folder(&dir, "New Folder", &existing);
-            if let Ok(name) = &made {
-                record_new(&history, &dir.join(name));
+            let made = make(&dir);
+            if let Ok(path) = &made {
+                record_new(&history, path);
             }
             Box::new(move |state: &mut State| match made {
-                Ok(name) => state.created(&name, at),
-                Err(e) => state.create_failed(&tr!("desk-new-folder"), e),
+                Ok(path) => {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    state.created(&name, at)
+                }
+                Err(e) => state.create_failed(&what, e),
             })
         });
     }
 
+    fn new_folder(&mut self, at: Option<(i32, i32)>) {
+        let entries = self.desktop.iter().flat_map(|v| &v.entries);
+        let existing: Vec<String> = entries.map(|e| e.name.clone()).collect();
+        self.create("New Folder", tr!("desk-new-folder"), at, move |dir| {
+            let name = reprisefs::dialogops::new_folder(dir, "New Folder", &existing)?;
+            Ok(dir.join(name))
+        });
+    }
+
     /// Claims the first free `name`, `name (2)`, ... with `O_EXCL` and removes a file whose write
-    /// fails. Nothing while the desktop's files are off.
+    /// fails.
     fn new_file(
         &mut self,
         what: String,
@@ -724,71 +739,20 @@ impl State {
         body: &'static [u8],
         at: Option<(i32, i32)>,
     ) {
-        if !self.config.desktop_icons {
-            return;
-        }
-        let Some(view) = self.desktop.as_ref() else {
-            return;
-        };
-        let dir = view.dir.clone();
-        let history = self.desktop_history();
-        let action = Action::changes(&what, State::rescan_desktop);
-        self.spawn_fs_action(action, move |gate| {
-            if !gate.change(&dir) {
-                return Box::new(|_| {});
+        self.create(what.clone(), what, at, move |dir| {
+            let (mut f, p) = ops::create_new_numbered(dir, name)?;
+            if let Err(e) = std::io::Write::write_all(&mut f, body) {
+                let _ = std::fs::remove_file(&p);
+                return Err(e);
             }
-            let made = ops::create_new_numbered(&dir, name).and_then(|(mut f, p)| {
-                match std::io::Write::write_all(&mut f, body) {
-                    Ok(()) => Ok(p),
-                    Err(e) => {
-                        let _ = std::fs::remove_file(&p);
-                        Err(e)
-                    }
-                }
-            });
-            if let Ok(path) = &made {
-                record_new(&history, path);
-            }
-            Box::new(move |state: &mut State| match made {
-                Ok(path) => {
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    state.created(&name, at)
-                }
-                Err(e) => state.create_failed(&what, e),
-            })
+            Ok(p)
         });
     }
 
-    /// Named after `template` ([`reprisefs::templates::make`]); nothing while the desktop's files
-    /// are off.
+    /// Named after `template` ([`reprisefs::templates::make`]).
     fn new_from_template(&mut self, template: PathBuf, at: Option<(i32, i32)>) {
-        if !self.config.desktop_icons {
-            return;
-        }
-        let Some(view) = self.desktop.as_ref() else {
-            return;
-        };
-        let dir = view.dir.clone();
-        let history = self.desktop_history();
-        let action = Action::changes("New", State::rescan_desktop);
-        self.spawn_fs_action(action, move |gate| {
-            if !gate.change(&dir) {
-                return Box::new(|_| {});
-            }
-            let made = reprisefs::templates::make(&template, &dir);
-            if let Ok(path) = &made {
-                record_new(&history, path);
-            }
-            let what = template.file_name().unwrap_or_default().to_string_lossy();
-            let what = what.into_owned();
-            Box::new(move |state: &mut State| match made {
-                Ok(path) => {
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    state.created(&name, at)
-                }
-                Err(e) => state.create_failed(&what, e),
-            })
-        });
+        let what = template.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        self.create("New", what, at, move |dir| reprisefs::templates::make(&template, dir));
     }
 
     fn create_failed(&mut self, what: &str, e: std::io::Error) {
