@@ -1,6 +1,7 @@
 //! The interfaces put together: this module picks Blue's or Glass's style by name, so it sits above
 //! every interface.
 
+use crate::access::{ROOT, Tree};
 use crate::interface::Interface;
 use crate::look::{self, Look};
 use crate::overview;
@@ -17,6 +18,7 @@ use crate::theme::{Color, FontConfig, Theme};
 use crate::trayart::TrayArt;
 use crate::wallpapers::{self, Builtin, Design};
 use crate::{blue, classic, controls, glass};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 pub mod logon;
@@ -166,21 +168,29 @@ pub fn sample_theme(
     t
 }
 
-/// What runs over in the forms `build` makes for each interface, at every text size and in each of
-/// its [`faces`]: one line per item, empty when all the text fits. For a program's audit test.
+/// A line for each item that runs over in the forms `build` makes, at every text size and in each
+/// of an interface's [`faces`], then for each control that [`Tree::unnamed`] finds.
 pub fn form_overflows(
     mut build: impl FnMut(Interface, &Theme, &TextRenderer) -> Vec<(String, controls::form::Form)>,
 ) -> Vec<String> {
-    overflows(|i, theme, text| {
+    let (mut trees, mut unnamed) = (HashSet::new(), Vec::new());
+    let mut found = overflows(|i, theme, text| {
         let mut over = Vec::new();
         for (name, form) in build(i, theme, text) {
             form.drawn_with(&theme.paint());
+            if trees.insert(name.clone()) {
+                let mut tree = Tree::window("", (0, 0));
+                form.access(&mut tree, ROOT, text, theme.fonts.size_px);
+                unnamed.extend(tree.unnamed().iter().map(|n| format!("{name}: no name, {n}")));
+            }
             for (id, by) in form.overflows(text, theme.fonts.size_px) {
                 over.push((name.clone(), id, by));
             }
         }
         over
-    })
+    });
+    found.extend(unnamed);
+    found
 }
 
 /// The labels in `pairs` (a label's id, the id of the control after it on its row) whose ink comes
@@ -747,6 +757,21 @@ pub fn draw_start_panel_backed(
 mod tests {
     use super::*;
     use crate::raster::Insets;
+
+    #[test]
+    fn a_form_s_audit_names_each_control_without_a_name() {
+        use controls::form::{Form, Item};
+        let faults = |label: &str| {
+            form_overflows(|_, _, _| {
+                let label = Item::label_at("l", 10, 14, 60, label);
+                let field = Item::edit("f", Rect::new(80, 10, 100, 20), "", true);
+                vec![("form".into(), Form::new(vec![label, field]))]
+            })
+        };
+        assert_eq!(faults("&Name:"), Vec::<String>::new());
+        let nameless = faults("");
+        assert!(matches!(&nameless[..], [one] if one.starts_with("form: no name")), "{nameless:?}");
+    }
 
     #[test]
     fn leaving_a_look_drops_its_pictures_and_this_threads_fonts() {

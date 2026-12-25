@@ -64,7 +64,7 @@ impl Output {
         let memo = Rect::new(MARGIN, MARGIN, CLIENT.0 - 2 * MARGIN, by - 2 * MARGIN);
         let refresh_x = CLIENT.0 - MARGIN - 2 * BUTTON_W - 6;
         let items = vec![
-            Item::memo(TEXT, memo, "", true).read_only(),
+            Item::memo(TEXT, memo, "", true).read_only().named(tr!("output-title", name = name)),
             Item::push_button(REFRESH, refresh_x, by, &tr!("output-refresh")),
             Item::push_button(
                 CLOSE,

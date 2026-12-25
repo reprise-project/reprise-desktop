@@ -104,7 +104,8 @@ fn size_controls(
         Item::check("no_bin", check_x, 93, &tr!("binsheet-do-not-move-files-to-the"))
             .checked(rule.remove_immediately)
             .enabled(live),
-        Item::new("size", Rect::new(bar_x, 143, 211, trackbar::HEIGHT), Control::TrackBar(bar)),
+        Item::new("size", Rect::new(bar_x, 143, 211, trackbar::HEIGHT), Control::TrackBar(bar))
+            .named(caption.join(" ")),
         Item::aligned(
             "pct",
             Rect::new(pct_x, 176, 41, 13),

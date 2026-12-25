@@ -216,11 +216,14 @@ pub fn form(calc: &Calc, history: bool) -> Form {
         let x = w;
         let button_y = HEIGHT - MARGIN - KEY_H;
         let list_h = button_y - GAP - MARGIN;
-        items.push(Item::new(
-            HISTORY_LIST,
-            Rect::new(x, MARGIN, HISTORY_W, list_h),
-            Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
-        ));
+        items.push(
+            Item::new(
+                HISTORY_LIST,
+                Rect::new(x, MARGIN, HISTORY_W, list_h),
+                Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
+            )
+            .named(tr!("calc-history")),
+        );
         let bw = crate::classic::widgets::BUTTON_W;
         items.push(Item::button(
             CLEAR_HISTORY,
