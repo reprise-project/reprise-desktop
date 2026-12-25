@@ -36,13 +36,10 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use repriseapp::keys::{dialog_input, form_holds_back};
-use repriseapp::oneshot;
-use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
+use repriseapp::{App, Child, Ctx, DropForm, Event, ReaderForm, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::form;
-use reprisekit::controls::hosted::Hosted;
 use reprisekit::raster::Canvas;
-use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 
 use agent::Msg;
@@ -93,6 +90,7 @@ enum Step {
 }
 
 impl Prompt {
+    #[cfg(test)]
     fn form(&self) -> &form::Form {
         match self {
             Prompt::Wifi(b) => &b.form,
@@ -185,8 +183,6 @@ struct NetAgent {
     expected: agent::Shared,
     /// The shown box takes the focus as it maps.
     tagged: bool,
-    /// The text size the box opened at.
-    units: TextUnits,
     /// A box closed since the last reply: the pastes it asked for must not reach the next one.
     ended: bool,
     /// The system bus closed.
@@ -282,7 +278,6 @@ impl NetAgent {
         b.form_mut().consent_focused(Instant::now());
         self.tagged = reprisebus::mutex::lock(&self.expected).tags(ask, Instant::now());
         self.shown = Some((ask.id, b));
-        self.units = forms.text;
     }
 
     fn wake(&mut self) {
@@ -317,15 +312,13 @@ impl App for NetAgent {
     }
 
     fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.shown.as_ref().map_or((wifi::CLIENT_W, 160), |(_, b)| self.units.size(b.size()))
+        (wifi::CLIENT_W, 160)
     }
 
-    fn children(&self, _ctx: &Ctx) -> Vec<Child> {
-        self.shown
-            .iter()
-            .map(|(id, b)| {
-                Child::modal(box_win(*id), b.title().to_owned(), self.units.size(b.size()))
-            })
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
+        let size = |b: &Prompt| ctx.form_units().size(b.size());
+        (self.shown.iter())
+            .map(|(id, b)| Child::modal(box_win(*id), b.title().to_owned(), size(b)))
             .collect()
     }
 
@@ -361,15 +354,10 @@ impl App for NetAgent {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        c.fill_rect(c.bounds(), forms.colors.button_face);
-        if let Some((id, b)) = &mut self.shown
-            && win == box_win(*id)
-        {
+        if let Some((_, b)) = &mut self.shown {
             b.set_caps_lock(repriseapp::caps_lock());
-            let paint = forms.paint();
-            form::draw(c, &ctx.text, &paint, b.form(), true, forms.fonts.size_px);
         }
+        repriseapp::draw_form_of(self, win, c, ctx);
     }
 }
 
@@ -397,17 +385,12 @@ impl repriseapp::Extended for NetAgent {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        if let Some((id, b)) = &self.shown
-            && win == box_win(*id)
-        {
-            let px = b.form().units().px(ctx.base_px());
-            oneshot::access_form(b.form(), tree, &ctx.text, px);
-        }
+        repriseapp::access_form_of(self, win, tree, ctx);
     }
 
-    fn popup(&mut self, win: WinId, _: &Ctx) -> Option<Box<dyn Hosted + '_>> {
+    fn reader_form(&mut self, win: WinId) -> Option<ReaderForm<'_>> {
         let (_, b) = self.shown.as_mut().filter(|(id, _)| win == box_win(*id))?;
-        Some(Box::new(b.form_mut()))
+        Some(ReaderForm::Form(DropForm { form: b.form_mut(), px: None }))
     }
 
     /// Every request ends with AgentCanceled, so NetworkManager asks the next agent.
@@ -670,7 +653,7 @@ mod tests {
                     b.set_caps_lock(retyped);
                     let state = if retyped { "retyped" } else { "waiting" };
                     for s in [1, 2] {
-                        let (w, h) = app.units.size(b.size());
+                        let (w, h) = ctx.form_units().size(b.size());
                         let mut c = Canvas::with_scale(w as u32, h as u32, s);
                         let forms = ctx.forms();
                         c.fill_rect(c.bounds(), forms.colors.button_face);
