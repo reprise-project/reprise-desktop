@@ -1054,9 +1054,6 @@ impl Live {
             self.pending = None;
             return true;
         }
-        if self.last.as_ref().is_some_and(|f| f.size != size) {
-            self.last = None;
-        }
         self.tell(want);
         true
     }
