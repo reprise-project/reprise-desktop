@@ -1,7 +1,7 @@
 //! Smart card PINs NetworkManager saved in a profile before the card took them
 //! ([`crate::remember::unproven`]), noted until the agent has made them never saved or seen the
-//! card take them; an agent that stopped goes on at its next start. A note names the activation the
-//! PIN answered and its NetworkManager run, never a PIN.
+//! card take them; an agent that stopped makes them never saved at its next start. A note never
+//! holds a PIN.
 //!
 //! The user's sessions share the file: a try holds its lock and acts only while the note's line,
 //! tag included, is still there, and a newer note for the setting replaces it.
@@ -17,30 +17,7 @@ pub struct Pending {
     pub setting: String,
     /// Tells this note from a later one for the same setting; empty in an untagged line.
     pub tag: String,
-    /// The activation the PIN answered; none in a line without one.
-    pub proof: Option<Proof>,
     pub keys: Vec<String>,
-}
-
-/// NetworkManager's paths repeat after a restart, so `active` names an activation only in `run`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Proof {
-    /// The boot id, NetworkManager's unique bus name, pid and start time, joined by commas.
-    pub run: String,
-    pub active: String,
-}
-
-impl Proof {
-    fn valid(&self) -> bool {
-        let run = self.run.len() <= 128
-            && !self.run.is_empty()
-            && (self.run.bytes()).all(|b| b.is_ascii_alphanumeric() || b"-,:._".contains(&b));
-        let p = &self.active;
-        let path = p.len() <= 128
-            && p.starts_with('/')
-            && (p.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'_');
-        run && path
-    }
 }
 
 impl Pending {
@@ -57,15 +34,8 @@ impl Pending {
             uuid: uuid.to_owned(),
             setting: setting.to_owned(),
             tag: format!("{:016x}", h.finish()),
-            proof: None,
             keys,
         }
-    }
-
-    /// A proof that can't be written as words is left out.
-    pub fn proven_by(mut self, proof: Proof) -> Pending {
-        self.proof = proof.valid().then_some(proof);
-        self
     }
 
     fn same(&self, other: &Pending) -> bool {
@@ -97,30 +67,12 @@ fn parse(text: &str) -> Vec<Pending> {
             }
             None => "",
         };
-        let proof = match words.peek()?.strip_prefix('^') {
-            Some(run) => {
-                words.next();
-                let mut actives = Vec::new();
-                while let Some(a) = words.peek().and_then(|w| w.strip_prefix('+')) {
-                    actives.push(a.to_owned());
-                    words.next();
-                }
-                // A proof that isn't one activation proves nothing, and the note stays.
-                match &actives[..] {
-                    [active] => Some(Proof { run: run.to_owned(), active: active.clone() })
-                        .filter(Proof::valid),
-                    _ => None,
-                }
-            }
-            None => None,
-        };
         let keys: Vec<String> = words.map(str::to_owned).collect();
         let named = name(uuid) && name(setting) && !keys.is_empty();
         (named && keys.iter().all(|k| name(k))).then(|| Pending {
             uuid: uuid.to_owned(),
             setting: setting.to_owned(),
             tag: tag.to_owned(),
-            proof,
             keys,
         })
     };
@@ -133,11 +85,7 @@ fn render(all: &[Pending]) -> String {
             "" => String::new(),
             tag => format!(" @{tag}"),
         };
-        let proof = match &p.proof {
-            Some(Proof { run, active }) => format!(" ^{run} +{active}"),
-            None => String::new(),
-        };
-        format!("{} {}{tag}{proof} {}\n", p.uuid, p.setting, p.keys.join(" "))
+        format!("{} {}{tag} {}\n", p.uuid, p.setting, p.keys.join(" "))
     };
     all.iter().map(line).collect()
 }
@@ -284,40 +232,6 @@ mod tests {
     }
 
     #[test]
-    fn a_note_names_the_activation_its_pin_answered_and_a_bad_proof_leaves_the_note_unproven() {
-        let proof = Proof {
-            run: "0d3f-77aa,:1.5,812,4410".into(),
-            active: "/org/freedesktop/NetworkManager/ActiveConnection/3".into(),
-        };
-        let p = pending("u-1", &["pin"]).proven_by(proof.clone());
-        assert_eq!(p.proof.as_ref(), Some(&proof));
-        let line = render(std::slice::from_ref(&p));
-        assert_eq!(
-            line,
-            format!(
-                "u-1 802-1x @{} ^0d3f-77aa,:1.5,812,4410 +/org/freedesktop/NetworkManager/ActiveConnection/3 pin\n",
-                p.tag
-            )
-        );
-        assert_eq!(parse(&line), [p]);
-        let read = parse(concat!(
-            "u-2 802-1x @0a1b pin\n",
-            "u-3 802-1x pin\n",
-            "u-4 802-1x ^r +/a/../b pin\n",
-            "u-5 802-1x ^r +/a/1 +/a/2 pin\n",
-            "u-6 802-1x ^r pin\n",
-        ));
-        let found: Vec<_> = read.iter().map(|q| (&*q.uuid, q.proof.is_none())).collect();
-        assert_eq!(
-            found,
-            [("u-2", true), ("u-3", true), ("u-4", true), ("u-5", true), ("u-6", true)],
-            "a path that isn't one activation's leaves its note without a proof"
-        );
-        let none = Proof { run: "r".into(), active: String::new() };
-        assert_eq!(pending("u-1", &["pin"]).proven_by(none).proof, None);
-    }
-
-    #[test]
     fn a_line_that_isnt_a_note_is_skipped() {
         let read = parse(concat!(
             "u-1 802-1x pin\n",
@@ -332,14 +246,12 @@ mod tests {
             uuid: uuid.into(),
             setting: "802-1x".into(),
             tag: tag.into(),
-            proof: None,
             keys: keys.iter().map(|k| (*k).to_owned()).collect(),
         };
         assert_eq!(read, [line("u-1", "", &["pin"]), line("u-4", "0a1b", &["a", "b"])]);
         assert_eq!(render(&read), "u-1 802-1x pin\nu-4 802-1x @0a1b a b\n");
         let path = scratch("names");
         assert!(!note(&path, &pending("u 5", &["pin"])));
-        assert!(!note(&path, &pending("u-1", &["^x"])), "a key that reads as a run");
         assert_eq!(load(&path).unwrap(), [], "a uuid with a space is never noted");
     }
 }
