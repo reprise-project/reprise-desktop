@@ -28,13 +28,15 @@ pub fn when_bus_ready(ready: impl FnOnce() + Send + 'static) {
 }
 
 const LAUNCHER: &str = "org.a11y.Bus";
+const STATUS_PATH: &str = "/org/a11y/bus";
+const STATUS: &str = "org.a11y.Status";
 
 /// Returns without running `ready` when the session bus closes first. With no launcher on the bus
 /// and none to start, it sleeps until one takes `org.a11y.Bus`; one that fails to answer is read
 /// again on [`retry_after`]'s timer.
 fn wait_for_bus(session: &zbus::Connection, ready: impl FnOnce()) {
     // Subscribed before the first read, so a launcher that comes during it is seen.
-    let mut launchers = match crate::wait(launchers(session)) {
+    let mut launchers = match crate::wait(crate::required_signals(session, LAUNCHER, &[])) {
         Ok(l) => l,
         Err(e) => {
             log::warn!("accessibility bus: cannot follow {LAUNCHER}: {e}");
@@ -60,8 +62,8 @@ fn wait_for_bus(session: &zbus::Connection, ready: impl FnOnce()) {
             }
         };
         match crate::wait(woken(&mut launchers, retry)) {
-            Woke::Launcher(name) => {
-                log::info!("accessibility bus: {LAUNCHER} taken by {name}");
+            Woke::Launcher => {
+                log::info!("accessibility bus: {LAUNCHER} changed hands");
                 attempt = 0;
             }
             Woke::Retry => {}
@@ -80,19 +82,19 @@ fn absent(session: &zbus::Connection, e: &zbus::Error) -> bool {
 }
 
 enum Woke {
-    Launcher(String),
+    Launcher,
     Retry,
     Closed,
 }
 
 /// [`Woke::Retry`] after `retry`, when one is given.
 async fn woken(
-    launchers: &mut (impl futures_util::Stream<Item = String> + Unpin),
+    launchers: &mut (impl futures_util::Stream<Item = crate::Signal> + Unpin),
     retry: Option<Duration>,
 ) -> Woke {
     let launcher = async {
         match launchers.next().await {
-            Some(name) => Woke::Launcher(name),
+            Some(_) => Woke::Launcher,
             None => Woke::Closed,
         }
     };
@@ -108,35 +110,17 @@ async fn woken(
     futures_lite::future::or(launcher, timer).await
 }
 
-/// The unique names taking `org.a11y.Bus`, as they take it.
-async fn launchers(
-    session: &zbus::Connection,
-) -> zbus::Result<impl futures_util::Stream<Item = String> + Unpin> {
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender(crate::DBUS)
-        .path(crate::DBUS_PATH)
-        .interface(crate::DBUS)
-        .member("NameOwnerChanged")
-        .add_arg(LAUNCHER)
-        .build()?;
-    let changes = zbus::MessageStream::for_match_rule(rule, session, None).await?;
-    Ok(changes.filter_map(|m| {
-        let taken = match m.ok().and_then(|m| crate::owner_item(m, LAUNCHER)) {
-            Some(crate::Item::Owner(owner)) => owner,
-            _ => None,
-        };
-        futures_util::future::ready(taken)
-    }))
-}
-
 /// Runs `restarted` when a reader turns on an accessibility bus restarted since the host made its
 /// adapters: accesskit_unix joins the new bus only with its root, so the host makes them again.
 /// Call once [`when_bus_ready`] has answered.
 pub fn on_bus_restart(restarted: impl Fn() + Send + 'static) {
     let run = move || {
-        if let Err(e) = follow_launcher(&restarted) {
-            log::info!("accessibility bus watch: {e}; a restarted bus is not rejoined");
+        let on = crate::On::changed(STATUS_PATH, STATUS);
+        let signals = crate::session()
+            .and_then(|c| crate::wait(crate::required_signals(&c, LAUNCHER, &[on])));
+        match signals {
+            Ok(signals) => crate::wait(follow_launcher(signals, &restarted)),
+            Err(e) => log::info!("accessibility bus watch: {e}; a restarted bus is not rejoined"),
         }
     };
     crate::thread::start("a11y bus watch", run);
@@ -145,67 +129,24 @@ pub fn on_bus_restart(restarted: impl Fn() + Send + 'static) {
 /// accesskit_unix hears the same signal and must join the new bus first.
 const REJOIN_AFTER: Duration = Duration::from_secs(1);
 
-fn follow_launcher(restarted: &impl Fn()) -> zbus::Result<()> {
-    let conn = crate::session()?;
-    let rule = zbus::MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .sender("org.a11y.Bus")
-        .path("/org/a11y/bus")
-        .interface("org.freedesktop.DBus.Properties")
-        .member("PropertiesChanged")
-        .add_arg("org.a11y.Status")
-        .build()?;
-    let signals = crate::wait(zbus::MessageStream::for_match_rule(rule, &conn, None))?;
-    let mut launcher = Launcher::new(crate::wait(crate::name_owner(&conn, "org.a11y.Bus")));
-    for msg in crate::blocking_iter(signals) {
-        let msg = msg?;
-        let header = msg.header();
-        let Some(sender) = header.sender() else {
+/// `signals` are the launcher's own, with the changes of `IsEnabled` among them.
+async fn follow_launcher(
+    mut signals: impl futures_util::Stream<Item = crate::Signal> + Unpin,
+    restarted: &impl Fn(),
+) {
+    let mut stale = false;
+    while let Some(signal) = signals.next().await {
+        let crate::Signal::Message(m) = signal else {
+            stale = true;
             continue;
         };
-        let Ok((_, changed, _)) = msg.body().deserialize::<(
-            String,
-            std::collections::HashMap<String, zbus::OwnedVariant>,
-            Vec<String>,
-        )>() else {
-            continue;
-        };
-        let enabled = changed.get("IsEnabled").and_then(|v| bool::try_from(v).ok());
-        if launcher.heard(sender.as_str(), enabled) {
+        let enabled = crate::Changed::of(&m).and_then(|c| crate::prop(&c.props, "IsEnabled"));
+        if stale && enabled == Some(true) {
+            stale = false;
             log::info!("accessibility bus restarted; making the adapters again");
-            std::thread::sleep(REJOIN_AFTER);
+            async_io::Timer::after(REJOIN_AFTER).await;
             restarted();
         }
-    }
-    Ok(())
-}
-
-/// The launcher behind `org.a11y.Bus`, followed through its signals.
-#[derive(Debug, Default)]
-struct Launcher {
-    /// The unique name the adapters last joined.
-    owner: Option<String>,
-    /// Another launcher took the name since.
-    stale: bool,
-}
-
-impl Launcher {
-    fn new(owner: Option<String>) -> Launcher {
-        Launcher { owner, stale: false }
-    }
-
-    /// For a PropertiesChanged on `org.a11y.Status`, `enabled` being a changed IsEnabled. True when
-    /// the adapters are to be made again: a reader turned on a newer launcher than they joined.
-    fn heard(&mut self, sender: &str, enabled: Option<bool>) -> bool {
-        if self.owner.as_deref() != Some(sender) {
-            self.stale |= self.owner.is_some();
-            self.owner = Some(sender.to_string());
-        }
-        if enabled == Some(true) && self.stale {
-            self.stale = false;
-            return true;
-        }
-        false
     }
 }
 
@@ -222,13 +163,7 @@ pub fn retry_after(attempt: u32) -> Option<Duration> {
 fn status(session: &zbus::Connection) -> zbus::Result<()> {
     zbus::block_on(async {
         session
-            .call_method(
-                Some("org.a11y.Bus"),
-                "/org/a11y/bus",
-                Some("org.freedesktop.DBus.Properties"),
-                "GetAll",
-                &("org.a11y.Status",),
-            )
+            .call_method(Some(LAUNCHER), STATUS_PATH, Some(crate::PROPERTIES), "GetAll", &(STATUS,))
             .await?;
         a11y_bus(session)
             .await?
@@ -383,8 +318,11 @@ pub async fn address(session: &zbus::Connection) -> zbus::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Signal;
     use crate::testbus::{Bus, CEILING, bus_with_no_services, connect, serve};
+    use std::collections::HashMap;
     use std::sync::mpsc::{Receiver, Sender, channel};
+    use zbus::{Message, Variant};
 
     struct FakeStatus;
 
@@ -475,7 +413,9 @@ mod tests {
     fn start_wait_past_first_read(session: &str) -> Waiting {
         let told = crate::testbus::told_no_owner(session);
         let wait = start_wait(session);
-        told.recv_timeout(CEILING).expect("the wait's first read finds no launcher");
+        for look in ["the subscription", "the first read"] {
+            told.recv_timeout(CEILING).unwrap_or_else(|e| panic!("{look} finds no launcher: {e}"));
+        }
         wait
     }
 
@@ -670,21 +610,33 @@ mod tests {
 
     #[test]
     fn a_reader_turning_on_a_restarted_launcher_remakes_the_adapters_once() {
-        let mut l = Launcher::new(Some(":1.5".into()));
-        assert!(!l.heard(":1.5", Some(false)), "the same launcher off");
-        assert!(!l.heard(":1.5", Some(true)), "the same launcher on again");
-        assert!(!l.heard(":1.9", Some(false)), "a new launcher, still off");
-        assert!(l.heard(":1.9", Some(true)), "a reader turns the new one on");
-        assert!(!l.heard(":1.9", Some(true)), "made again only once");
-        assert!(l.heard(":1.12", Some(true)), "a second restart");
-    }
-
-    #[test]
-    fn the_first_launcher_heard_without_a_known_owner_remakes_nothing() {
-        let mut l = Launcher::new(None);
-        assert!(!l.heard(":1.5", Some(true)));
-        assert!(!l.heard(":1.5", None));
-        assert!(l.heard(":1.7", Some(true)), "a later launcher");
+        use std::cell::{Cell, RefCell};
+        let enabled = |on: bool| {
+            let changed = HashMap::from([("IsEnabled", Variant::from(on))]);
+            let m = Message::signal(STATUS_PATH, crate::PROPERTIES, "PropertiesChanged");
+            Signal::Message(m.build(&(STATUS, changed, Vec::<&str>::new())).unwrap())
+        };
+        let steps = [
+            (enabled(false), "the same launcher off"),
+            (enabled(true), "the same launcher on again"),
+            (Signal::OwnerChanged, "the launcher left"),
+            (Signal::OwnerChanged, "a new launcher"),
+            (enabled(false), "still off"),
+            (enabled(true), "a reader turns the new one on"),
+            (enabled(true), "on again"),
+            (Signal::OwnerChanged, "a second restart"),
+            (enabled(true), "on after the second restart"),
+        ];
+        let (at, remade) = (Cell::new(""), RefCell::new(Vec::new()));
+        let signals = futures_util::stream::iter(steps).map(|(signal, step)| {
+            at.set(step);
+            signal
+        });
+        crate::wait(follow_launcher(signals, &|| remade.borrow_mut().push(at.get())));
+        assert_eq!(
+            remade.into_inner(),
+            ["a reader turns the new one on", "on after the second restart"]
+        );
     }
 
     #[test]
