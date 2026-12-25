@@ -423,15 +423,13 @@ impl Sheet {
                 if !self.dirty() {
                     return Outcome::Redraw;
                 }
-                let profile = self.accept();
-                Outcome::Apply(self.applied.clone(), profile)
+                Outcome::Apply(self.pending.clone(), self.profile.take())
             }
             propsheet::Event::Ok => {
                 if !self.dirty() {
                     return Outcome::Close;
                 }
-                let profile = self.accept();
-                Outcome::ApplyAndClose(self.applied.clone(), profile)
+                Outcome::ApplyAndClose(self.pending.clone(), self.profile.take())
             }
             propsheet::Event::Cancel => {
                 self.pending = self.applied.clone();
@@ -455,22 +453,9 @@ impl Sheet {
         Outcome::Charge { device: limit.device.clone(), on }
     }
 
-    /// The picked profile, if any, is taken as on and handed back for the host to switch to.
-    fn accept(&mut self) -> Option<String> {
+    /// The host wrote the values that Apply gave it; [`Self::refresh_settings`] shows them.
+    pub fn accept(&mut self) {
         self.applied = self.pending.clone();
-        let profile = self.profile.take();
-        if let Some(p) = &profile {
-            self.profiles.active = p.clone();
-        }
-        self.write();
-        profile
-    }
-
-    /// The host could not write what `accept` took: `applied` is the baseline again and the user's
-    /// values stay pending.
-    pub fn unapplied(&mut self, applied: &Settings) {
-        self.applied = applied.clone();
-        self.write();
     }
 
     fn read(&mut self, id: &'static str) {
@@ -1257,6 +1242,7 @@ mod tests {
             Outcome::Apply(Settings::default(), Some("power-saver".into()))
         );
         assert!(!s.dirty());
+        s.refresh_profiles(&profiles("power-saver"));
         assert_eq!(profile_combo(&s).selected, 0);
         s.sheet.pages[TAB_SCHEMES].set_combo("profile", 0);
         changed(&mut s, "profile");
@@ -1506,7 +1492,6 @@ mod tests {
             Outcome::Apply(w, None) => assert_eq!(w.screen_off_after, 300),
             other => panic!("{other:?}"),
         }
-        assert!(!s.dirty());
     }
 
     #[test]
@@ -1589,23 +1574,6 @@ mod tests {
             Outcome::ApplyAndClose(w, None) => assert!(w.always_show_icon),
             other => panic!("{other:?}"),
         }
-    }
-
-    #[test]
-    fn a_failed_apply_leaves_the_values_pending() {
-        let mut s = sheet();
-        s.open_tab(TAB_ADVANCED);
-        s.sheet.pages[TAB_ADVANCED].set_check("show_icon", true);
-        changed(&mut s, "show_icon");
-        let before = s.applied.clone();
-        assert!(matches!(s.event(propsheet::Event::Apply), Outcome::Apply(..)));
-        assert!(!s.dirty());
-        assert!(!apply_on(&s));
-        s.unapplied(&before);
-        assert!(s.dirty(), "the edit is still pending");
-        assert!(apply_on(&s));
-        assert!(s.pending.always_show_icon, "and it kept its value");
-        assert_eq!(s.applied, before);
     }
 
     #[test]
