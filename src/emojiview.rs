@@ -2,7 +2,7 @@
 //! code point, then the seat's own keymap and modifiers come back; the clipboard is left alone.
 
 use reprisekit::controls::emojipicker::{self, EmojiPicker, Event, Hit, Key, RECENT};
-use reprisekit::emoji::{EmojiFont, Entry};
+use reprisekit::emoji::{self, EmojiFont};
 use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
@@ -20,7 +20,7 @@ use crate::raster::{Rect, Target};
 #[derive(Default)]
 pub struct Emoji {
     font: Option<Option<Rc<EmojiFont>>>,
-    catalog: Vec<Entry>,
+    catalog: Vec<&'static emoji::Emoji>,
     recent: Vec<&'static str>,
 }
 
@@ -35,7 +35,7 @@ impl Emoji {
             if font.is_none() {
                 log::warn!("no colour emoji font found; the picker draws emoji as text");
             }
-            self.catalog = reprisekit::emoji::catalog(font.as_deref());
+            self.catalog = emoji::catalog(font.as_deref());
             self.font = Some(font);
         }
     }
@@ -134,7 +134,7 @@ impl State {
         let out = self.picker_output(anchor);
         let target = self.target_at(out.as_ref());
         let emoji = &self.panels.emoji;
-        let recent = emoji.recent.iter().filter_map(|e| Entry::get(e)).collect();
+        let recent = emoji.recent.iter().filter_map(|e| emoji::get(e)).collect();
         let model = EmojiPicker::new(recent, emoji.catalog.clone());
         let cm = self.config.theme.controls();
         let size = (emojipicker::width(&cm), emojipicker::layout(&cm).height);
@@ -435,7 +435,7 @@ mod tests {
         e.used("😀");
         assert_eq!(e.recent, ["😀", "👍"]);
         let many: Vec<&'static str> =
-            reprisekit::emoji::catalog(None).iter().take(RECENT + 5).map(|e| e.emoji).collect();
+            emoji::catalog(None).iter().take(RECENT + 5).map(|e| e.as_str()).collect();
         for m in &many {
             e.used(m);
         }

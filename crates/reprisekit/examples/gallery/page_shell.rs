@@ -174,9 +174,9 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
 
     {
         use reprisekit::controls::emojipicker::{self, EmojiPicker, Key};
-        use reprisekit::emoji::{EmojiFont, Entry, catalog};
+        use reprisekit::emoji::{self, EmojiFont, catalog};
         let font = EmojiFont::load();
-        let recent = ["👍", "🎉"].into_iter().filter_map(Entry::get).collect();
+        let recent = ["👍", "🎉"].into_iter().filter_map(emoji::get).collect();
         let mut m = EmojiPicker::new(recent, catalog(font.as_ref()));
         m.key(Key::Down);
         let panel = emojipicker::draw(theme, text, font.as_ref(), &m, true, None);
