@@ -867,11 +867,11 @@ fn attrs_to(path: &Path, moves: &AttrMoves, tree: bool, left: &mut Unchanged) {
 }
 
 /// Where each item is now, the renames Hidden made (old path, new path, the item's
-/// [`crate::undo::file_id`]), and the first failure.
+/// [`crate::undo::item_id`]), and the first failure.
 #[derive(Clone, Debug, Default)]
 pub struct SetWrite {
     pub now: Vec<PathBuf>,
-    pub renames: Vec<(PathBuf, PathBuf, Option<crate::undo::FileId>)>,
+    pub renames: Vec<(PathBuf, PathBuf, Option<crate::undo::ItemId>)>,
     pub failed: Vec<(PathBuf, String)>,
     /// The Undo of the rights it gave or took.
     pub allowed: Vec<crate::undo::Undoable>,
@@ -923,7 +923,7 @@ pub fn write_set(
                 let to = path.with_file_name(w);
                 match crate::hidden::rename(&path, &to) {
                     Ok(()) => {
-                        let id = crate::undo::file_id(&to);
+                        let id = crate::undo::item_id(&to);
                         out.renames.push((path, to.clone(), id));
                         out.now.push(to);
                     }

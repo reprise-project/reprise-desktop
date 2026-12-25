@@ -23,7 +23,7 @@ use super::{Trashed, bin_root, deletion_date, info_name, item_name, original_pat
 use crate::bincap;
 use crate::bindir::{BinDir, open_beneath, with_owner_write};
 use crate::ops::at::{c_name, c_path, cwd, open_dir, rename_free, stat_at};
-use crate::undo::{Changed, MergeStep, MergedFrom, Since, Undoable, Walk};
+use crate::undo::{Changed, ItemId, MergeStep, MergedFrom, Since, Undoable, Walk};
 
 #[cfg(test)]
 thread_local! {
@@ -156,13 +156,13 @@ pub(crate) fn unmerge(
         }
         MergeStep::Came { landed: Some(l), .. } => *l,
     };
-    match stat_at(folder.as_fd(), &leaf) {
-        Ok(st) if (st.st_dev, st.st_ino) == landed.id => {}
-        Ok(_) => {
-            return stays(Stays::Changed(Changed::error(&at, since, false)), held_stays);
-        }
+    let id = match stat_at(folder.as_fd(), &leaf) {
+        Ok(st) => (st.st_dev, st.st_ino),
         Err(e) if e.raw_os_error() == Some(libc::ENOENT) => return stays(Stays::Gone, held_stays),
         Err(e) => return Err(e),
+    };
+    if !ItemId::from(landed.id).still(&id.into(), &at) {
+        return stays(Stays::Changed(Changed::error(&at, since, false)), held_stays);
     }
     let now = match crate::undo::contents_at(folder.as_fd(), &leaf, Walk::UntilCancel) {
         Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
@@ -209,7 +209,7 @@ pub(crate) fn unmerge(
         };
     }
     // An item swapped in between the check and the rename goes back out.
-    if !stat_at(into.as_fd(), &leaf).is_ok_and(|st| (st.st_dev, st.st_ino) == landed.id) {
+    if !stat_at(into.as_fd(), &leaf).is_ok_and(|st| (st.st_dev, st.st_ino) == id) {
         if let Err(e) = out() {
             log::warn!("trash: an item that took {} stays in the bin: {e}", at.display());
         }

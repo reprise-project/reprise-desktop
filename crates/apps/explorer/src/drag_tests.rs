@@ -987,7 +987,7 @@ fn undo_after_a_dropped_picture_and_link_takes_them_and_not_the_move_before() {
     ex.undos.push(Undoable::Rename {
         from: dir.path().join("a.txt"),
         to: moved.clone(),
-        id: file_id(&moved),
+        id: item_id(&moved),
     });
     let bg = background(&ex, &ctx);
     ex.drag_landed(bg.0, bg.1, DropId(0), &ctx);
@@ -1064,7 +1064,7 @@ fn a_dropped_web_link_is_a_trusted_link() {
     let file = dir.path().join("Example Page.desktop");
     let (made, result) = write_links(&links, dir.path());
     assert_eq!(result, Ok(()));
-    assert_eq!(made, [(file.clone(), file_id(&file))]);
+    assert_eq!(made, [(file.clone(), item_id(&file))]);
     let meta = std::fs::metadata(&file).expect("written");
     match reprisefs::apps::shortcut_at(&file, &meta) {
         Some(reprisefs::apps::Shortcut::Link(l)) => assert_eq!(l.url, "https://example.org/page"),

@@ -252,6 +252,13 @@ impl Ident {
         let same = (self.dev, self.ino, self.kind) == (now.dev, now.ino, now.kind);
         same && (self.kind == libc::S_IFDIR || (self.size, self.mtime) == (now.size, now.mtime))
     }
+
+    /// [`Ident::matches`] of the item at `path`, which may have another inode number by `now`
+    /// ([`super::unfit::renumbers`]).
+    pub(super) fn still(&self, now: &Ident, path: &Path) -> bool {
+        self.matches(now)
+            || (Ident { ino: now.ino, ..*self }).matches(now) && super::unfit::renumbers(path)
+    }
 }
 
 /// [`copy_dir_until`] built straight at `to`, which a failure removes whole. Each folder is private

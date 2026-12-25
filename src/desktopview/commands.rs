@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use reprisefs::appimage::OpenIn;
 use reprisefs::apps::AppEntry;
 use reprisefs::program::{Asked, Confirm, LauncherAsk, Program, Question, ScriptOpen, Shown};
-use reprisefs::undo::{SharedUndo, Undoable, file_id};
+use reprisefs::undo::{SharedUndo, Undoable, item_id};
 use reprisefs::{apps, ops, udisks};
 use reprisekit::tr;
 
@@ -1143,7 +1143,7 @@ impl State {
 
 fn record_new(history: &Option<SharedUndo>, path: &Path) {
     if let Some(h) = history {
-        h.push(Undoable::New(path.to_path_buf(), file_id(path)));
+        h.push(Undoable::New(path.to_path_buf(), item_id(path)));
     }
 }
 

@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use reprisefs::apps::AppEntry;
-use reprisefs::undo::{SharedUndo, Undoable, file_id};
+use reprisefs::undo::{SharedUndo, Undoable, item_id};
 use reprisekit::taskbar::{TaskbarHit, TaskbarLayout};
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::output::Output;
@@ -1216,7 +1216,7 @@ impl State {
                     Ok(dest) => {
                         let file = dest.file_name().unwrap_or_default();
                         landed.push((file.to_string_lossy().into_owned(), cell));
-                        let id = file_id(&dest);
+                        let id = item_id(&dest);
                         news.push(Undoable::New(dest, id));
                     }
                     Err(e) => {

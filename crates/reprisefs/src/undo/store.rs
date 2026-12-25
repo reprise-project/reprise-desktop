@@ -23,7 +23,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::{
-    Dates, EntryId, FileId, Label, Landed, MergeStep, MergedFrom, Redo, Replaced, Reversed,
+    Dates, EntryId, FileId, ItemId, Label, Landed, MergeStep, MergedFrom, Redo, Replaced, Reversed,
     Rewrote, Undo, UndoStack, Undoable, ZipFile,
 };
 use crate::bincap::Room;
@@ -50,7 +50,7 @@ const LOOK: Duration = Duration::from_millis(if cfg!(test) { 30_000 } else { 50 
 /// For `.putting`, held alone only while a history is read.
 const PUT_PATIENCE: Duration = Duration::from_secs(5);
 
-const MAGIC: &[u8] = b"reprise-undo 10";
+const MAGIC: &[u8] = b"reprise-undo 11";
 
 /// Change these only with [`MAGIC`]: an older or newer process reads the same file.
 fn label_field(label: Label) -> &'static [u8] {
@@ -1103,6 +1103,11 @@ impl Out {
         self.opt(id.map(|(dev, ino)| format!("{dev}:{ino}")))
     }
 
+    fn item_id(&mut self, id: Option<ItemId>) {
+        self.id(id.map(|id| id.file));
+        self.opt(id.and_then(|id| id.born));
+    }
+
     fn zip_file(&mut self, z: ZipFile) {
         let (secs, nsec) = z.mtime;
         self.field(format!("{}:{}:{}:{secs}:{nsec}", z.dev, z.ino, z.len).as_bytes());
@@ -1151,7 +1156,7 @@ impl Out {
                 self.path(from);
                 self.path(to);
                 self.num(u8::from(*listed));
-                self.id(*id);
+                self.item_id(*id);
                 match link {
                     _ if left.is_some() => self.id(*left),
                     Some(link) => self.field(link.as_os_str().as_bytes()),
@@ -1162,7 +1167,7 @@ impl Out {
                 self.field(b"rename");
                 self.path(from);
                 self.path(to);
-                self.id(*id);
+                self.item_id(*id);
             }
             Undoable::Trash(t) => {
                 self.field(b"trash");
@@ -1221,7 +1226,7 @@ impl Out {
             Undoable::New(p, id) => {
                 self.field(b"new");
                 self.path(p);
-                self.id(*id);
+                self.item_id(*id);
             }
             Undoable::Folder(p, id) => {
                 self.field(b"folder");
@@ -1321,7 +1326,7 @@ impl<'b> In<'_, 'b> {
         self.inside().filter(|p| !p.as_os_str().is_empty())
     }
 
-    /// [`Fields::inner`], or empty for the folder itself, written as `.`.
+    /// [`In::inner`], or empty for the folder itself, written as `.`.
     fn inside(&mut self) -> Option<PathBuf> {
         let p = match self.field()? {
             b"." => PathBuf::new(),
@@ -1348,6 +1353,11 @@ impl<'b> In<'_, 'b> {
                 Some(Some((dev.parse().ok()?, ino.parse().ok()?)))
             }
         }
+    }
+
+    fn item_id(&mut self) -> Option<Option<ItemId>> {
+        let (id, born) = (self.id()?, self.opt()?);
+        Some(id.map(|file| ItemId { file, born }))
     }
 
     fn rewrote(&mut self) -> Option<Rewrote> {
@@ -1437,7 +1447,7 @@ impl<'b> In<'_, 'b> {
                 from: self.path()?,
                 to: self.path()?,
                 listed: self.num::<u8>()? == 1,
-                id: self.id()?,
+                id: self.item_id()?,
                 left: None,
                 link: None,
             },
@@ -1445,7 +1455,7 @@ impl<'b> In<'_, 'b> {
                 from: self.path()?,
                 to: self.path()?,
                 listed: self.num::<u8>()? == 1,
-                id: self.id()?,
+                id: self.item_id()?,
                 left: None,
                 link: Some(OsString::from_vec(self.field()?.to_vec()).into()),
             },
@@ -1453,11 +1463,13 @@ impl<'b> In<'_, 'b> {
                 from: self.path()?,
                 to: self.path()?,
                 listed: self.num::<u8>()? == 1,
-                id: self.id()?,
+                id: self.item_id()?,
                 left: Some(self.id()??),
                 link: None,
             },
-            b"rename" => Undoable::Rename { from: self.path()?, to: self.path()?, id: self.id()? },
+            b"rename" => {
+                Undoable::Rename { from: self.path()?, to: self.path()?, id: self.item_id()? }
+            }
             b"trash" => Undoable::Trash(self.trashed()?),
             b"held" => Undoable::Binned { old: self.trashed()?, at: self.path()? },
             b"merged" => {
@@ -1480,7 +1492,7 @@ impl<'b> In<'_, 'b> {
             b"copied" => Undoable::Copied(self.path()?, self.landed()?),
             b"extracted" => Undoable::Extracted(self.path()?, self.landed()??),
             b"restored" => Undoable::Restored(self.path()?, self.landed()?),
-            b"new" => Undoable::New(self.path()?, self.id()?),
+            b"new" => Undoable::New(self.path()?, self.item_id()?),
             b"folder" => Undoable::Folder(self.path()?, self.id()??),
             b"turned" => Undoable::Turned {
                 path: self.path()?,
@@ -1663,7 +1675,7 @@ mod tests {
                 from: "/a/x".into(),
                 to: odd.clone(),
                 listed: true,
-                id: Some((8, u64::MAX)),
+                id: Some(ItemId { file: (8, u64::MAX), born: Some(u64::MAX) }),
                 left: Some((8, 9)),
                 link: None,
             },
@@ -1671,7 +1683,7 @@ mod tests {
                 from: "/a/ln".into(),
                 to: "/b/ln".into(),
                 listed: false,
-                id: Some((8, 10)),
+                id: Some((8, 10).into()),
                 left: None,
                 link: Some("../caf\u{e9}/x".into()),
             },
@@ -1805,7 +1817,7 @@ mod tests {
         let (t, a, _) = two_windows();
         let entry = |files: &str| {
             let fields = [
-                "reprise-undo 10",
+                magic(),
                 "Undo Delete",
                 "0:1",
                 "-",
@@ -1836,12 +1848,11 @@ mod tests {
     fn a_history_nested_or_grown_past_what_reprise_writes_is_unreadable() {
         let (t, a, _) = two_windows();
         let nested = |depth: usize| {
-            let mut fields =
-                ["reprise-undo 10", "Undo New", "0:1", "-", "-", "0", "1", "0", "0", "1", "1"]
-                    .map(String::from)
-                    .to_vec();
+            let mut fields = [magic(), "Undo New", "0:1", "-", "-", "0", "1", "0", "0", "1", "1"]
+                .map(String::from)
+                .to_vec();
             fields.extend((0..depth).flat_map(|_| ["batch".into(), "1".into()]));
-            fields.extend(["new", "/a/x", "-", "0"].map(String::from));
+            fields.extend(["new", "/a/x", "-", "-", "0"].map(String::from));
             fields.iter().map(|f| format!("{f}\0")).collect::<String>()
         };
         let file = t.path().join("reprise-undo");
@@ -1855,6 +1866,10 @@ mod tests {
         std::fs::write(&file, big).unwrap();
         assert!(!readable(&a));
         assert_eq!(a.label(), Some(crate::undo::Label::New), "the label reads the head alone");
+    }
+
+    fn magic() -> &'static str {
+        std::str::from_utf8(MAGIC).unwrap()
     }
 
     fn readable(u: &SharedUndo) -> bool {
@@ -2060,7 +2075,7 @@ mod tests {
         a.push(Undoable::Rename {
             from: from.clone(),
             to: to.clone(),
-            id: super::super::file_id(&to),
+            id: super::super::item_id(&to),
         });
         let (undo, running) = a.take().unwrap();
         let (done, error, reversed) = undo.reverse(None, false);

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::ops::on_a_line;
+use crate::ops::{on_a_line, unfit::renumbers};
 use crate::trash::{self, Trashed};
 use crate::zipwrite::ZipUndo;
 
@@ -30,7 +30,7 @@ pub enum Undoable {
     /// A move into another folder. `listed` when `from`'s folder's
     /// `.hidden` named the item and let go of it with the move
     /// ([`crate::jobs::PutEvent::Landed`]'s `unlisted`): undoing it lists
-    /// the item there again. `id` is the moved item's [`file_id`] at `to`. `left` is the
+    /// the item there again. `id` is the moved item's [`item_id`] at `to`. `left` is the
     /// [`file_id`] of the folder a move to another drive left at `from`, holding what it did not
     /// move ([`crate::ops::Stayed::Part`]): undoing it puts the entries at `to` back into that
     /// folder.
@@ -38,18 +38,18 @@ pub enum Undoable {
         from: PathBuf,
         to: PathBuf,
         listed: bool,
-        id: Option<FileId>,
+        id: Option<ItemId>,
         left: Option<FileId>,
         /// What a link at `to` said at `from`, when the move gave it a new text: undoing it gives
         /// the old one back.
         link: Option<PathBuf>,
     },
-    /// A rename, with the [`file_id`] of the item at `to` after it: undoing it refuses a different
+    /// A rename, with the [`item_id`] of the item at `to` after it: undoing it refuses a different
     /// item that took the name since.
     Rename {
         from: PathBuf,
         to: PathBuf,
-        id: Option<FileId>,
+        id: Option<ItemId>,
     },
     Trash(Trashed),
     /// The file that held the name `at` (as shown) until another took it, now in the bin. Undoing it
@@ -79,10 +79,10 @@ pub enum Undoable {
     /// An item a Restore put back from the Recycle Bin, as it landed. Undoing it sends it to the
     /// bin again, and refuses one changed since or one whose landing could not be read (`None`).
     Restored(PathBuf, Option<Landed>),
-    /// A New Folder or New Text Document, with its [`file_id`] when it was made. Undoing it
+    /// A New Folder or New Text Document, with its [`item_id`] when it was made. Undoing it
     /// trashes a file and removes a folder only while it is empty, and refuses a different item
     /// that took the path since.
-    New(PathBuf, Option<FileId>),
+    New(PathBuf, Option<ItemId>),
     /// A folder a move made for what it put there, with its [`file_id`] then. Undoing it removes
     /// it when it is empty by then, and leaves it otherwise.
     Folder(PathBuf, FileId),
@@ -192,7 +192,7 @@ impl Undoable {
         (src, moved): (&Path, bool),
         dest: PathBuf,
         unlisted: bool,
-        id: Option<FileId>,
+        id: Option<ItemId>,
         copied: Option<Landed>,
         stayed: crate::ops::Stayed,
         link: Option<PathBuf>,
@@ -528,7 +528,7 @@ impl Undoable {
                 if let Some(left) = left
                     && std::fs::symlink_metadata(from).is_ok()
                 {
-                    same_item(from, Some(*left))?;
+                    same_item(from, Some((*left).into()))?;
                     let stayed = crate::ops::merge_back(to, from, stop).map_err(named)?;
                     // The folder at `from` now holds more than the move took, so there is
                     // nothing to redo.
@@ -567,7 +567,7 @@ impl Undoable {
                     from: to.clone(),
                     to: from.clone(),
                     listed: unlisted,
-                    id: file_id(from),
+                    id: item_id(from),
                     left: None,
                     link: said,
                 });
@@ -592,7 +592,7 @@ impl Undoable {
                 out.inverses.push(Undoable::Rename {
                     from: to.clone(),
                     to: from.clone(),
-                    id: file_id(from),
+                    id: item_id(from),
                 });
                 Ok(())
             }
@@ -682,7 +682,7 @@ impl Undoable {
                 }
             }
             Undoable::Folder(path, id) => {
-                if file_id(path) != Some(*id) {
+                if same_item(path, Some((*id).into())).is_err() {
                     return Ok(());
                 }
                 match std::fs::remove_dir(path) {
@@ -827,7 +827,7 @@ impl Undoable {
             (Undoable::Copied(p, Some(l)), Some(Label::Extract)) => Undoable::Extracted(p, l),
             (Undoable::Copied(p, l), Some(Label::Restore)) => Undoable::Restored(p, l),
             (Undoable::Copied(p, _), Some(Label::New)) => {
-                let id = file_id(&p);
+                let id = item_id(&p);
                 Undoable::New(p, id)
             }
             (u, _) => u,
@@ -850,7 +850,7 @@ impl Undoable {
     fn explained(&mut self, (at, r): (&Path, Rewrote)) -> bool {
         match self {
             Undoable::InZip { zip, wrote: ZipUndo::Deleted(kept), .. }
-                if zip == at && kept.zip == r.read && kept.zip != r.left =>
+                if zip == at && kept.zip.still(&r.read, at) && kept.zip != r.left =>
             {
                 kept.zip = r.left;
                 true
@@ -872,9 +872,11 @@ impl Undoable {
             Undoable::Move { to, id, .. }
             | Undoable::Rename { to, id, .. }
             | Undoable::New(to, id) => {
-                if r.left.id != r.read.id && *id == Some(r.left.id) && *to == t.at {
+                let names = |it: ItemId| id.is_some_and(|id| id.file == it.file);
+                let still = || id.is_some_and(|id| id.still(&r.read.id, to));
+                if r.left.id.file != r.read.id.file && names(r.left.id) && *to == t.at {
                     *id = Some(NO_FILE);
-                } else if *id == Some(r.read.id) {
+                } else if names(r.read.id) || *to == t.at && still() {
                     *id = Some(r.left.id);
                 }
             }
@@ -1029,7 +1031,7 @@ impl Step {
         let (_, shown) = crate::ops::try_numbered(dir, name, folder, rename)
             .inspect_err(|e| log::warn!("reprisefs: {} keeps its hidden name: {e}", to.display()))
             .ok()?;
-        let id = file_id(&shown);
+        let id = item_id(&shown);
         // A Redo goes back through the hidden name.
         out.inverses.push(Undoable::Rename { from: to.clone(), to: shown.clone(), id });
         Some(Undoable::Rename { from: from.clone(), to: shown, id })
@@ -1432,6 +1434,11 @@ impl ZipFile {
     pub fn of(m: &std::fs::Metadata) -> Self {
         ZipFile { dev: m.dev(), ino: m.ino(), len: m.len(), mtime: (m.mtime(), m.mtime_nsec()) }
     }
+
+    /// Whether it is the file that the path `zip` holds as `now`.
+    pub(crate) fn still(&self, now: &ZipFile, zip: &Path) -> bool {
+        *self == *now || (ZipFile { ino: now.ino, ..*self }) == *now && renumbers(zip)
+    }
 }
 
 /// A rewrite of a zip: the file at its path it read, and the one it left there.
@@ -1460,7 +1467,7 @@ pub struct Replaced {
 /// What [`contents`] reads of a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stamp {
-    pub id: FileId,
+    pub id: ItemId,
     mode: u32,
     size: u64,
     pub(crate) mtime: (i64, i64),
@@ -1469,7 +1476,7 @@ pub struct Stamp {
 impl Stamp {
     pub fn of(m: &std::fs::Metadata) -> Stamp {
         Stamp {
-            id: (m.dev(), m.ino()),
+            id: ItemId::of(m),
             mode: m.mode(),
             size: m.size(),
             mtime: (m.mtime(), m.mtime_nsec()),
@@ -1479,7 +1486,7 @@ impl Stamp {
     /// Its share of the [`contents`] of an item it is at `rel` in.
     fn share(&self, rel: &Path) -> u64 {
         let file = (self.size, self.mtime.0, self.mtime.1);
-        entry_sum(rel, self.id.1, self.mode, Some(file))
+        entry_sum(rel, self.mode, Some(file))
     }
 }
 
@@ -1600,20 +1607,20 @@ fn still_binned(t: &Trashed) -> io::Result<Trashed> {
 
 /// `path`'s own metadata, unless the item is gone or `id` names another item than the one there
 /// now: it was moved, deleted or replaced since, so reversing it would act on the wrong file.
-fn same_item(path: &Path, id: Option<FileId>) -> io::Result<std::fs::Metadata> {
+fn same_item(path: &Path, id: Option<ItemId>) -> io::Result<std::fs::Metadata> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => {
             let label = crate::bincap::label(path);
             let gone = io::Error::new(e.kind(), tr!("undo-item-gone", name = label));
             let there = match id {
-                Some((dev, _)) => on_drive(path, dev),
+                Some(id) => on_drive(path, id.file.0),
                 None => folder_there(path),
             };
             lost_if(gone, there)
         }
         _ => e,
     })?;
-    if id.is_some_and(|id| id != (meta.dev(), meta.ino())) {
+    if id.is_some_and(|id| !id.still(&ItemId::of(&meta), path)) {
         return Err(replaced(path));
     }
     Ok(meta)
@@ -1756,10 +1763,10 @@ impl Landed {
     /// refuses, when that was changed since.
     fn follow_turn(&mut self, r: &Replaced, rel: &Path) -> bool {
         if rel.as_os_str().is_empty() {
-            if self.id != r.read.id {
+            if !ItemId::from(self.id).still(&r.read.id, &r.path) {
                 return false;
             }
-            self.id = r.left.id;
+            self.id = r.left.id.file;
         }
         let rest = self.contents.wrapping_sub(r.read.share(rel));
         self.contents = rest.wrapping_add(r.left.share(rel));
@@ -1793,7 +1800,7 @@ impl Traced {
 /// Refuses `path` unless it is the item that landed as `l` and nothing in it changed since it
 /// landed (`since`).
 fn unchanged(path: &Path, l: &Landed, since: Since) -> io::Result<()> {
-    same_item(path, Some(l.id))?;
+    same_item(path, Some(l.id.into()))?;
     if contents(path, Walk::UntilCancel)? != l.contents {
         return Err(Changed::error(path, since, false));
     }
@@ -1874,7 +1881,7 @@ impl Walk {
     }
 }
 
-/// A fingerprint of `path` and everything in it: each entry's path under `path`, inode and type,
+/// A fingerprint of `path` and everything in it: each entry's path under `path` and type,
 /// and a file's or link's size and modification time. Change times and folder times stay out,
 /// since a rename and its undo move them without changing anything in the copy.
 pub(crate) fn contents(path: &Path, walk: Walk) -> io::Result<u64> {
@@ -1903,13 +1910,13 @@ pub(crate) fn contents_at(
         let st = stat_at(parent.as_fd(), &name)?;
         if st.st_mode & libc::S_IFMT != libc::S_IFDIR {
             let file = Some((st.st_size as u64, st.st_mtime, st.st_mtime_nsec));
-            sum = sum.wrapping_add(entry_sum(&rel, st.st_ino, st.st_mode, file));
+            sum = sum.wrapping_add(entry_sum(&rel, st.st_mode, file));
             continue;
         }
         // The folder's id is read off the folder opened, whose entries are the ones summed.
         let fd = Rc::new(open_dir(parent.as_fd(), &name, false)?);
         let st = stat_fd(fd.as_fd())?;
-        sum = sum.wrapping_add(entry_sum(&rel, st.st_ino, st.st_mode, None));
+        sum = sum.wrapping_add(entry_sum(&rel, st.st_mode, None));
         for (child, _) in crate::ops::entries_at(fd.as_fd())? {
             let child_rel = rel.join(std::ffi::OsStr::from_bytes(child.to_bytes()));
             todo.push((child_rel, fd.clone(), child));
@@ -1918,14 +1925,13 @@ pub(crate) fn contents_at(
     Ok(sum)
 }
 
-/// One entry's share of [`contents`]: its path under the top, inode and type, and for a file or
+/// One entry's share of [`contents`]: its path under the top and type, and for a file or
 /// link its size and modification time. A sum, so the order a folder lists in does not count.
-fn entry_sum(rel: &Path, ino: u64, mode: u32, file: Option<(u64, i64, i64)>) -> u64 {
+fn entry_sum(rel: &Path, mode: u32, file: Option<(u64, i64, i64)>) -> u64 {
     use std::os::unix::ffi::OsStrExt;
     let mut h = Fnv::default();
     h.write(rel.as_os_str().as_bytes());
     h.write(&[0]);
-    h.write(&ino.to_le_bytes());
     h.write(&mode.to_le_bytes());
     if let Some((size, mtime, nsec)) = file {
         h.write(&size.to_le_bytes());
@@ -1954,12 +1960,47 @@ impl Fnv {
 }
 
 /// No file's id: an entry that names it refuses every item, where one that names none checks none.
-const NO_FILE: FileId = (u64::MAX, u64::MAX);
+const NO_FILE: ItemId = ItemId { file: (u64::MAX, u64::MAX), born: None };
 
 /// `path`'s own [`FileId`], a link's rather than its target's.
-pub fn file_id(path: &Path) -> Option<FileId> {
+pub(crate) fn file_id(path: &Path) -> Option<FileId> {
     let meta = std::fs::symlink_metadata(path).ok()?;
     Some((meta.dev(), meta.ino()))
+}
+
+/// An item as a step knows it again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemId {
+    pub file: FileId,
+    /// Its birth in nanoseconds: what tells a file from one made anew at its path on a drive that
+    /// numbers files anew.
+    born: Option<u64>,
+}
+
+impl ItemId {
+    fn of(m: &std::fs::Metadata) -> ItemId {
+        let born = m.created().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+        ItemId { file: (m.dev(), m.ino()), born: born.map(|t| t.as_nanos() as u64) }
+    }
+
+    /// Whether it is the item that `path` holds as `now`.
+    pub(crate) fn still(&self, now: &ItemId, path: &Path) -> bool {
+        self.file == now.file
+            || self.file.0 == now.file.0
+                && (self.born.is_none() || self.born == now.born)
+                && renumbers(path)
+    }
+}
+
+impl From<FileId> for ItemId {
+    fn from(file: FileId) -> ItemId {
+        ItemId { file, born: None }
+    }
+}
+
+/// `path`'s own [`ItemId`], a link's rather than its target's.
+pub fn item_id(path: &Path) -> Option<ItemId> {
+    std::fs::symlink_metadata(path).ok().map(|m| ItemId::of(&m))
 }
 
 /// One entry of an [`UndoStack`], the same while what an undo left of it is put back: a question
@@ -2413,7 +2454,7 @@ mod tests {
         fs::write(t.path().join(".hidden"), "new.txt\n").unwrap();
 
         let mut u = UndoStack::default();
-        u.push(Undoable::Rename { from: from.clone(), to: to.clone(), id: file_id(&to) });
+        u.push(Undoable::Rename { from: from.clone(), to: to.clone(), id: item_id(&to) });
         assert_eq!(u.label(), Some(Label::Rename));
 
         u.undo().unwrap().unwrap();
@@ -2562,7 +2603,7 @@ mod tests {
                 [("a.jpg", ".T-0"), ("b.jpg", ".T-1"), (".T-0", "b.jpg"), (".T-1", "a.jpg")];
             let renamed = steps.map(|(from, to)| {
                 fs::rename(p(from), p(to)).unwrap();
-                Undoable::Rename { from: p(from), to: p(to), id: file_id(&p(to)) }
+                Undoable::Rename { from: p(from), to: p(to), id: item_id(&p(to)) }
             });
             let mut u = UndoStack::default();
             u.push_all(renamed.into());
@@ -2599,7 +2640,7 @@ mod tests {
         fs::write(p("b"), "B").unwrap();
         let renamed = steps.map(|(from, to)| {
             fs::rename(p(from), p(to)).unwrap();
-            Undoable::Rename { from: p(from), to: p(to), id: file_id(&p(to)) }
+            Undoable::Rename { from: p(from), to: p(to), id: item_id(&p(to)) }
         });
         let mut u = UndoStack::default();
         u.push_all(renamed.into());
@@ -2630,7 +2671,7 @@ mod tests {
             if n == "b" {
                 fails(&old.info);
             }
-            let id = file_id(&at);
+            let id = item_id(&at);
             batch.push(Undoable::Binned { old, at: at.clone() });
             batch.push(Undoable::Move { from, to: at, listed: false, id, left: None, link: None });
         }
@@ -2724,7 +2765,7 @@ mod tests {
                         from: t.path().join("src").join(n),
                         to: at.clone(),
                         listed: false,
-                        id: file_id(&at),
+                        id: item_id(&at),
                         left: None,
                         link: None,
                     },
@@ -2800,11 +2841,11 @@ mod tests {
         fs::create_dir(p("Proj2")).unwrap();
         fs::write(p("Proj2/b"), "b").unwrap();
         let mut u = UndoStack::default();
-        u.push(Undoable::Rename { from: p("Proj"), to: p("Proj2"), id: file_id(&p("Proj2")) });
+        u.push(Undoable::Rename { from: p("Proj"), to: p("Proj2"), id: item_id(&p("Proj2")) });
         u.push(Undoable::Rename {
             from: p("Proj2/a"),
             to: p("Proj2/b"),
-            id: file_id(&p("Proj2/b")),
+            id: item_id(&p("Proj2/b")),
         });
         u.undo().unwrap().unwrap();
         u.undo().unwrap().unwrap();
@@ -2854,7 +2895,7 @@ mod tests {
         let mut u = UndoStack::default();
         for (from, to) in [("a", "b"), ("c", "d"), ("e", "f")] {
             fs::write(p(to), to).unwrap();
-            u.push(Undoable::Rename { from: p(from), to: p(to), id: file_id(&p(to)) });
+            u.push(Undoable::Rename { from: p(from), to: p(to), id: item_id(&p(to)) });
         }
         for _ in 0..3 {
             u.undo().unwrap().unwrap();
@@ -2925,7 +2966,7 @@ mod tests {
             from: from.clone(),
             to: to.clone(),
             listed: false,
-            id: file_id(&to),
+            id: item_id(&to),
             left: file_id(&from),
             link: None,
         };
@@ -2993,7 +3034,7 @@ mod tests {
             from: t.path().join("back"),
             to: to.clone(),
             listed: false,
-            id: file_id(&to),
+            id: item_id(&to),
             left: None,
             link: None,
         };
@@ -3093,7 +3134,7 @@ mod tests {
             from: from.clone(),
             to: to.clone(),
             listed: false,
-            id: file_id(&to),
+            id: item_id(&to),
             left: None,
             link: None,
         };
@@ -3206,7 +3247,7 @@ mod tests {
         fs::write(&from, "new file landed here").unwrap();
 
         let mut u = UndoStack::default();
-        u.push(Undoable::Rename { from: from.clone(), to: to.clone(), id: file_id(&to) });
+        u.push(Undoable::Rename { from: from.clone(), to: to.clone(), id: item_id(&to) });
 
         let err = u.undo().unwrap().unwrap_err();
 
@@ -3223,7 +3264,7 @@ mod tests {
         fs::write(&from, "renamed").unwrap();
         fs::rename(&from, &to).unwrap();
         let mut u = UndoStack::default();
-        u.push(Undoable::Rename { from: from.clone(), to: to.clone(), id: file_id(&to) });
+        u.push(Undoable::Rename { from: from.clone(), to: to.clone(), id: item_id(&to) });
         fs::rename(&to, t.path().join("c.txt")).unwrap();
         fs::write(&to, "saved by another program").unwrap();
 
@@ -3233,6 +3274,71 @@ mod tests {
         assert!(!from.exists(), "nothing took the old name");
         assert_eq!(fs::read_to_string(&to).unwrap(), "saved by another program");
         assert_eq!(u.label(), None, "the entry is dropped");
+    }
+
+    #[test]
+    fn a_drive_that_numbers_files_anew_keeps_their_undos_but_not_those_of_files_made_anew() {
+        let renumbered = |mut u: Undoable| {
+            match &mut u {
+                Undoable::Move { id, .. } | Undoable::Rename { id, .. } | Undoable::New(_, id) => {
+                    id.as_mut().unwrap().file.1 ^= 1 << 40
+                }
+                Undoable::Copied(_, l) => l.as_mut().unwrap().id.1 ^= 1 << 40,
+                u => panic!("{u:?}"),
+            }
+            u
+        };
+        for (fs, known) in [(0x4d44, true), (0x2011_bab0, true), (0xef53, false)] {
+            let t = tempfile::tempdir().unwrap();
+            let bins = trash::Bins::new(t.path().join("Trash"), Vec::new());
+            let p = |n: &str| t.path().join(n);
+            fs::create_dir(p("copied")).unwrap();
+            for n in ["copied/a", "copy", "moved", "renamed", "new"] {
+                fs::write(p(n), n).unwrap();
+            }
+            let steps = [
+                Undoable::Copied(p("copied"), landed(&p("copied"))),
+                Undoable::Copied(p("copy"), landed(&p("copy"))),
+                Undoable::Move {
+                    from: p("m"),
+                    to: p("moved"),
+                    listed: false,
+                    id: item_id(&p("moved")),
+                    left: None,
+                    link: None,
+                },
+                Undoable::Rename { from: p("r"), to: p("renamed"), id: item_id(&p("renamed")) },
+                Undoable::New(p("new"), item_id(&p("new"))),
+            ];
+            let undone = |step: Undoable| {
+                let mut u = UndoStack::default();
+                u.push(step);
+                crate::ops::FS_TYPE.set(Some(fs));
+                let undone = u.undo_in(Some(&bins), false).unwrap();
+                crate::ops::FS_TYPE.set(None);
+                undone
+            };
+            for step in steps.clone() {
+                let undone = undone(renumbered(step.clone()));
+                assert_eq!(undone.is_ok(), known, "{fs:x} {step:?}: {undone:?}");
+            }
+            let born = |n: &str| item_id(&p(n)).unwrap().born.unwrap();
+            fs::write(p("tick"), "").unwrap();
+            let last = steps.iter().filter_map(|s| match s {
+                Undoable::New(_, id) => id.unwrap().born,
+                _ => None,
+            });
+            let last = last.max().unwrap();
+            while born("tick") == last {
+                fs::remove_file(p("tick")).unwrap();
+                fs::write(p("tick"), "").unwrap();
+            }
+            for step in steps.into_iter().filter(|_| known) {
+                fs::write(step.path(), "made anew").unwrap();
+                undone(renumbered(step.clone())).expect_err("another file");
+                assert_eq!(fs::read_to_string(step.path()).unwrap(), "made anew", "{step:?}");
+            }
+        }
     }
 
     #[test]
@@ -3443,7 +3549,7 @@ mod tests {
         let file = t.path().join("New Text Document.txt");
         fs::write(&file, "").unwrap();
         let mut u = UndoStack::default();
-        u.push(Undoable::New(file.clone(), file_id(&file)));
+        u.push(Undoable::New(file.clone(), item_id(&file)));
         fs::rename(&file, t.path().join("Notes.txt")).unwrap();
         fs::write(&file, "saved by another program").unwrap();
 
@@ -3580,7 +3686,7 @@ mod tests {
                 left: None,
                 link: None,
             },
-            Undoable::Rename { from: from.clone(), to: to.clone(), id: file_id(&to) },
+            Undoable::Rename { from: from.clone(), to: to.clone(), id: item_id(&to) },
         ]);
 
         u.undo().unwrap().unwrap();
@@ -3607,7 +3713,7 @@ mod tests {
             fs::write(&to, n).unwrap();
             steps.push(Undoable::Move {
                 from: p(n),
-                id: file_id(&to),
+                id: item_id(&to),
                 to,
                 listed: false,
                 left: None,
@@ -3683,7 +3789,7 @@ mod tests {
             u.push(Undoable::Rename {
                 from: p("old.txt"),
                 to: p("new.txt"),
-                id: file_id(&p("new.txt")),
+                id: item_id(&p("new.txt")),
             });
             let copies = ["a.txt", "b.txt", "c.txt"].map(|n| {
                 fs::write(p(n), n).unwrap();
@@ -3713,7 +3819,7 @@ mod tests {
             u.push(Undoable::Rename {
                 from: p("old.txt"),
                 to: p("new.txt"),
-                id: file_id(&p("new.txt")),
+                id: item_id(&p("new.txt")),
             });
             let binned = ["a.txt", "b.txt", "c.txt"].map(|n| {
                 fs::write(p(n), n).unwrap();
@@ -3741,7 +3847,7 @@ mod tests {
         fs::write(p("b2.txt"), "b").unwrap();
         let mut u = UndoStack::default();
         u.push_all(vec![
-            Undoable::Rename { from: p("a.txt"), to: p("a2.txt"), id: file_id(&p("a2.txt")) },
+            Undoable::Rename { from: p("a.txt"), to: p("a2.txt"), id: item_id(&p("a2.txt")) },
             Undoable::Rename { from: p("b.txt"), to: p("b2.txt"), id: None },
         ]);
         fs::remove_file(p("b2.txt")).unwrap();
@@ -3761,7 +3867,7 @@ mod tests {
         fs::remove_file(&to).unwrap();
         let rename = |to: PathBuf, id| Undoable::Rename { from: t.path().join("a.txt"), to, id };
         let steps = [
-            rename(to, Some((dev.wrapping_add(1), ino))),
+            rename(to, Some((dev.wrapping_add(1), ino).into())),
             rename(t.path().join("away/b.txt"), None),
         ];
         for step in steps {
@@ -4027,7 +4133,7 @@ mod tests {
         fs::create_dir_all(to.parent().unwrap()).unwrap();
         fs::write(&to, "hi").unwrap();
         let mut u = UndoStack::default();
-        let id = file_id(&to);
+        let id = item_id(&to);
         u.push(Undoable::Move {
             from: from.clone(),
             to: to.clone(),
@@ -4066,7 +4172,7 @@ mod tests {
         for (entry, label) in [
             (Undoable::Trash(trashed), Label::Delete),
             (Undoable::Copied(copied.clone(), landed(&copied)), Label::Copy),
-            (Undoable::New(made.clone(), file_id(&made)), Label::New),
+            (Undoable::New(made.clone(), item_id(&made)), Label::New),
         ] {
             u.push(entry);
             u.undo_in(Some(&bins), false).unwrap().unwrap();
@@ -4125,7 +4231,7 @@ mod tests {
         fs::write(&a, "x").unwrap();
         let rename = |from: &Path, to: &Path| {
             fs::rename(from, to).unwrap();
-            Undoable::Rename { from: from.to_path_buf(), to: to.to_path_buf(), id: file_id(to) }
+            Undoable::Rename { from: from.to_path_buf(), to: to.to_path_buf(), id: item_id(to) }
         };
         let mut u = UndoStack::default();
         u.push_all(vec![rename(&a, &b), rename(&b, &c)]);
@@ -4143,7 +4249,7 @@ mod tests {
         let (a, b) = (t.path().join("a"), t.path().join("b"));
         let renamed = || {
             fs::rename(&a, &b).unwrap();
-            Undoable::Rename { from: a.clone(), to: b.clone(), id: file_id(&b) }
+            Undoable::Rename { from: a.clone(), to: b.clone(), id: item_id(&b) }
         };
         fs::write(&a, "x").unwrap();
         let mut u = UndoStack::default();
@@ -4160,7 +4266,7 @@ mod tests {
         assert_eq!(redo_label(&u), Some(Label::Rename), "an empty push is no action");
         let folder = t.path().join("New Folder");
         fs::create_dir(&folder).unwrap();
-        u.add(Undoable::New(folder.clone(), file_id(&folder)));
+        u.add(Undoable::New(folder.clone(), item_id(&folder)));
         u.undo().unwrap().unwrap();
         assert!(!folder.exists());
         assert_eq!(redo_label(&u), None, "a removed folder leaves nothing to redo");

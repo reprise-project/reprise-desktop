@@ -1035,7 +1035,7 @@ fn rewrite_watched(
             ..edits::Edit::default()
         },
         Writes::Delete { roots, .. } => edits::deleting(zip, roots, (&old, &held), &left_out)?,
-        Writes::Back(kept) => edits::putting_back((kept, read), &held, &left_out, m)?,
+        Writes::Back(kept) => edits::putting_back((kept, zip, read), &held, &left_out, m)?,
         Writes::Rename { from, to, now } => {
             edits::renaming(zip, (from, to, now), &held, &left_out)?
         }
@@ -1336,7 +1336,7 @@ fn rewrite_watched(
         }
     };
     let unchanged = |now: &std::fs::Metadata| {
-        if !now.is_file() || ZipFile::of(now) != read {
+        if !now.is_file() || !read.still(&ZipFile::of(now), zip) {
             return Err(tr!("archive-update-changed"));
         }
         // A name made for the zip meanwhile would keep the old file.
@@ -3663,8 +3663,8 @@ mod tests {
             let undo = crate::undo::SharedUndo::at(t.path().join("reprise-undo"));
             let older = t.path().join("older");
             std::fs::create_dir(&older).expect("mkdir");
-            let id = crate::undo::landed(&older).expect("an id").id;
-            undo.push(crate::undo::Undoable::New(older, Some(id)));
+            let id = crate::undo::item_id(&older);
+            undo.push(crate::undo::Undoable::New(older, id));
             delete_kept(&zip, "a.txt", &undo);
             let copy = top_copy(&undo);
             spoil(&zip, &copy, &t.path().join("made"));
@@ -3694,6 +3694,24 @@ mod tests {
             "a name taken since keeps the step to try again"
         );
         assert!(copy.exists());
+    }
+
+    #[test]
+    fn undo_of_a_delete_in_a_zip_on_fat_knows_the_zip_by_another_inode_number() {
+        for (fs, known) in [(0x4d44, true), (0xef53, false)] {
+            let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[("c.txt", "c")]);
+            let undo = crate::undo::SharedUndo::at(t.path().join("reprise-undo"));
+            delete_kept(&zip, "a.txt", &undo);
+            crate::ops::FS_TYPE.set(Some(fs));
+            crate::testfs::renumber(&zip);
+            let (_, rewrote) = pasting(&zip, &["c.txt"]).expect("c.txt goes in");
+            undo.explain(&[(zip.clone(), rewrote)]);
+            crate::testfs::renumber(&zip);
+            let undone = undo_top(&undo);
+            crate::ops::FS_TYPE.set(None);
+            assert_eq!(undone.is_ok(), known, "{fs:x}: {undone:?}");
+            assert_eq!(held(&zip).contains(&"a.txt".into()), known);
+        }
     }
 
     #[test]

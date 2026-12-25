@@ -522,7 +522,7 @@ fn undo_during_a_rotate_waits_for_it_and_takes_it_back() {
     ex.undos.push(reprisefs::undo::Undoable::Rename {
         from: old.clone(),
         to: a.clone(),
-        id: reprisefs::undo::file_id(&a),
+        id: reprisefs::undo::item_id(&a),
     });
     ex.sync_undo();
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename));
@@ -559,7 +559,7 @@ fn renamed_picture(dir: &Path, ctx: &mut Ctx) -> Explorer {
     }
     ex.undos.push(reprisefs::undo::Undoable::Rename {
         from: old,
-        id: reprisefs::undo::file_id(&a),
+        id: reprisefs::undo::item_id(&a),
         to: a,
     });
     ex.sync_undo();

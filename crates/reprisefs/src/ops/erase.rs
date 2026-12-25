@@ -1,4 +1,4 @@
-use super::at::{open_at, open_dir, stat_at, stat_fd};
+use super::at::{open_at, open_dir, proc_path, stat_at, stat_fd};
 use super::copy::{Ident, Made, in_tree};
 use super::left::{LeftOut, Stayed, Why};
 use super::{refuse_holding_mount, refuse_mount_point};
@@ -35,7 +35,7 @@ pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<LeftOut> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(LeftOut::default()),
         meta => meta?,
     };
-    if !made.id().matches(&Ident::of(&meta)) {
+    if !made.id().still(&Ident::of(&meta), path) {
         return Ok(LeftOut::whole(Why::Changed));
     }
     refuse_holding_mount(path)?;
@@ -408,7 +408,7 @@ fn level<'m>(
     let mut kept = false;
     let mut changed = Some(Vec::new());
     if let Some(made) = made {
-        if !made.id().matches(&Ident::of_stat(&st)) {
+        if !made.id().still(&Ident::of_stat(&st), &proc_path(at).join(os(name))) {
             left.clear();
             kept = true;
             changed = None;
@@ -459,13 +459,13 @@ fn open_built(at: BorrowedFd, name: &CStr, dev: Mount, id: Option<FileId>) -> io
 }
 
 fn changed(dir: BorrowedFd, name: &CStr, id: &Ident) -> bool {
-    differs(stat_at(dir, name), id)
+    differs(stat_at(dir, name), id, &proc_path(dir).join(os(name)))
 }
 
 /// One whose stat failed counts as changed, so nothing unverified is removed, unless it is gone.
-fn differs(now: io::Result<libc::stat>, id: &Ident) -> bool {
+fn differs(now: io::Result<libc::stat>, id: &Ident, path: &Path) -> bool {
     match now {
-        Ok(st) => !id.matches(&Ident::of_stat(&st)),
+        Ok(st) => !id.still(&Ident::of_stat(&st), path),
         Err(e) => e.kind() != io::ErrorKind::NotFound,
     }
 }
@@ -621,12 +621,12 @@ mod tests {
         let id = Ident::of(&std::fs::symlink_metadata(&file).unwrap());
         let dir = std::fs::File::open(t.path()).unwrap();
         let st = || stat_at(dir.as_fd(), c"a.txt");
-        assert!(!differs(st(), &id), "unchanged");
-        assert!(differs(Err(io::Error::from_raw_os_error(libc::EIO)), &id));
-        assert!(differs(Err(io::Error::from_raw_os_error(libc::ESTALE)), &id));
-        assert!(!differs(Err(io::Error::from(io::ErrorKind::NotFound)), &id));
+        assert!(!differs(st(), &id, &file), "unchanged");
+        assert!(differs(Err(io::Error::from_raw_os_error(libc::EIO)), &id, &file));
+        assert!(differs(Err(io::Error::from_raw_os_error(libc::ESTALE)), &id, &file));
+        assert!(!differs(Err(io::Error::from(io::ErrorKind::NotFound)), &id, &file));
         std::fs::write(&file, "resaved").unwrap();
-        assert!(differs(st(), &id), "resaved");
+        assert!(differs(st(), &id, &file), "resaved");
     }
 
     /// `top` in `dir` with folders named `d` nested `depth` deep in it, past what a path can name.

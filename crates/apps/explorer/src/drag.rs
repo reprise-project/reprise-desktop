@@ -14,7 +14,7 @@ use repriseapp::{Reply, fielddrop};
 use reprisefs::deadline::Gate;
 use reprisefs::extract::ArchiveEvent;
 use reprisefs::ops::DropOp;
-use reprisefs::undo::{FileId, Undoable, file_id};
+use reprisefs::undo::{ItemId, Undoable, item_id};
 use reprisekit::controls::addressbar;
 use reprisekit::controls::breadcrumb;
 use reprisekit::controls::iconview::{self, Ghost};
@@ -239,7 +239,7 @@ pub fn split_drop(data: Dropped) -> (Vec<PathBuf>, Vec<Uri>) {
 }
 
 /// The files [`write_links`] made, each with its id, and the first error.
-type Written = (Vec<(PathBuf, Option<FileId>)>, Result<(), String>);
+type Written = (Vec<(PathBuf, Option<ItemId>)>, Result<(), String>);
 
 /// Writes a link file for each web link of `links` and a file for each picture into `dir`, none
 /// over a file there. A failure leaves the rest to be written.
@@ -263,7 +263,7 @@ pub fn write_links(links: &[Uri], dir: &Path) -> Written {
         };
         match made {
             Ok(path) => {
-                let id = file_id(&path);
+                let id = item_id(&path);
                 files.push((path, id));
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {

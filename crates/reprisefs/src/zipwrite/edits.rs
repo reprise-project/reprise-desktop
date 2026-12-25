@@ -235,19 +235,18 @@ pub(super) fn renaming(
     Ok(Edit { renaming: Some((from.to_path_buf(), to.to_path_buf(), before)), ..Edit::default() })
 }
 
-/// An Undo of the Delete that left `kept`, on the zip `zip` (by device and inode) listed as
-/// `old`: refused when another file took the zip's place, when its copy no longer holds exactly
+/// An Undo of the Delete that left `kept`, on the zip `zip` at `at`, listed as `held`: refused when another file took the zip's place, when its copy no longer holds exactly
 /// what the Delete took out, or when anything in the zip took the place of a root, at it, below
 /// it, or as a file or link on the way to it.
 pub(super) fn putting_back(
-    (kept, zip): (&Kept, crate::undo::ZipFile),
+    (kept, at, zip): (&Kept, &Path, crate::undo::ZipFile),
     held: &HashMap<&Path, Kind>,
     left_out: &HashSet<PathBuf>,
     m: &crate::progress::Meter,
 ) -> Result<Edit, String> {
     let roots = &kept.entries.roots;
     let first = roots.first().map(|r| name_of(r)).unwrap_or_default();
-    if kept.zip != zip {
+    if !kept.zip.still(&zip, at) {
         return Err(tr!("archive-undo-other-zip", name = &*first));
     }
     let changed = || tr!("archive-undo-copy-changed", name = &*first);
@@ -295,7 +294,7 @@ fn holds(stored: &[Stored], taken: &Entries) -> bool {
 pub(crate) fn never_back(zip: &Path, kept: &Kept) -> bool {
     use std::os::unix::fs::MetadataExt;
     let zip_gone = match std::fs::symlink_metadata(zip) {
-        Ok(m) => !m.is_file() || kept.zip != crate::undo::ZipFile::of(&m),
+        Ok(m) => !m.is_file() || !kept.zip.still(&crate::undo::ZipFile::of(&m), zip),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (zip.parent())
             .and_then(|d| std::fs::metadata(d).ok())
             .is_some_and(|d| d.dev() == kept.zip.dev),

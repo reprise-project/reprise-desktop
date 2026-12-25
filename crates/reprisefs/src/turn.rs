@@ -430,7 +430,7 @@ mod tests {
         Undoable::Rename {
             from: from.to_path_buf(),
             to: to.to_path_buf(),
-            id: crate::undo::file_id(to),
+            id: crate::undo::item_id(to),
         }
     }
 
@@ -444,7 +444,7 @@ mod tests {
         let turned = turn_all(std::slice::from_ref(&b), true);
         let ids = &turned.replaced[0];
         assert_ne!(ids.read.id, ids.left.id, "the turn puts a new file at the name");
-        assert_eq!(crate::undo::file_id(&b), Some(ids.left.id));
+        assert_eq!(crate::undo::item_id(&b), Some(ids.left.id));
         undos.push_turned(turned.undos, &turned.replaced);
         undos.push(rename(&b, &c));
         for _ in 0..2 {
@@ -470,7 +470,7 @@ mod tests {
             let (from, to) = (t.path().join(n), into.join(n));
             std::fs::write(&from, jpeg()).unwrap();
             std::fs::rename(&from, &to).unwrap();
-            let id = crate::undo::file_id(&to);
+            let id = crate::undo::item_id(&to);
             Undoable::Move { from, to, listed: false, id, left: None, link: None }
         });
         undos.push_all(moves.into());
@@ -512,7 +512,7 @@ mod tests {
         undos.push(Undoable::Rename {
             from: a.clone(),
             to: b.clone(),
-            id: Some(turned.replaced[0].left.id),
+            id: Some(turned.replaced[0].left.id.file.into()),
         });
         undos.push_turned(turned.undos, &turned.replaced);
         assert_eq!(step(&undos, false), None, "the turn");

@@ -740,14 +740,14 @@ fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
 /// An open menu's Undo row takes the entry it named, not one another window pushed since.
 #[test]
 fn the_undo_row_takes_only_the_entry_it_named() {
-    use reprisefs::undo::{Undoable, file_id};
+    use reprisefs::undo::{Undoable, item_id};
     let home = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(home.path().to_path_buf()), &mut ctx);
     let [named, later] = ["named", "later"].map(|n| home.path().join(n));
     let push = |ex: &Explorer, p: &std::path::Path| {
         std::fs::create_dir(p).expect("mkdir");
-        ex.undos.push(Undoable::New(p.to_path_buf(), file_id(p)));
+        ex.undos.push(Undoable::New(p.to_path_buf(), item_id(p)));
     };
     push(&ex, &named);
     ex.sync_undo();
@@ -1018,7 +1018,7 @@ fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
         std::fs::write(&to, n).expect("write");
         Undoable::Move {
             from: home.path().join("gone").join(n),
-            id: reprisefs::undo::file_id(&to),
+            id: reprisefs::undo::item_id(&to),
             to,
             listed: false,
             left: None,

@@ -827,12 +827,12 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     std::fs::write(dir.join("b.txt"), "b").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    use reprisefs::undo::{Undoable, file_id, landed};
+    use reprisefs::undo::{Undoable, item_id, landed};
     ex.undos.push(Undoable::Copied(copy.clone(), landed(&copy)));
     ex.undos.push(Undoable::Rename {
         from: dir.join("a.txt"),
         to: dir.join("b.txt"),
-        id: file_id(&dir.join("b.txt")),
+        id: item_id(&dir.join("b.txt")),
     });
 
     ex.delete_now(std::slice::from_ref(&copy), &[true], &mut ctx);
@@ -980,7 +980,7 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
 
 #[test]
 fn undos_erase_answer_erases_only_the_item_it_asked_about() {
-    use reprisefs::undo::{Undoable, file_id};
+    use reprisefs::undo::{Undoable, item_id};
     use reprisekit::controls::form;
     let _guard = lock(&TRASH_ENV);
     let home = tempfile::tempdir().expect("a temp dir");
@@ -994,7 +994,7 @@ fn undos_erase_answer_erases_only_the_item_it_asked_about() {
     }
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    ex.undos.push(Undoable::New(asked.clone(), file_id(&asked)));
+    ex.undos.push(Undoable::New(asked.clone(), item_id(&asked)));
 
     ex.sync_undo();
     ex.run(Command::Undo, &mut ctx);
@@ -1028,7 +1028,7 @@ fn until_undo_runs(ex: &mut Explorer, ctx: &mut Ctx) {
 
 #[test]
 fn undos_erase_question_counts_the_entry_it_asks_about() {
-    use reprisefs::undo::{Undoable, file_id};
+    use reprisefs::undo::{Undoable, item_id};
     let _guard = lock(&TRASH_ENV);
     let home = tempfile::tempdir().expect("a temp dir");
     let data_home = DataHome::set(home.path());
@@ -1039,7 +1039,7 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
     std::fs::write(&asked, "1").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    ex.undos.push(Undoable::New(asked.clone(), file_id(&asked)));
+    ex.undos.push(Undoable::New(asked.clone(), item_id(&asked)));
     ex.sync_undo();
 
     ex.run(Command::Undo, &mut ctx);

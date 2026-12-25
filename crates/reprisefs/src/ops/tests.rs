@@ -5434,7 +5434,7 @@ impl Binned {
 
     /// The history of `landing`, a put of `src/NAME` by `op`.
     fn history(&self, name: &str, op: DropOp, landing: Landing) -> crate::undo::UndoStack {
-        use crate::undo::{Undoable, file_id, landed};
+        use crate::undo::{Undoable, item_id, landed};
         let (merge, mut steps) = (landing.over.merge, landing.over.steps);
         let at = self.p("dest").join(&landing.name);
         if !merge {
@@ -5442,7 +5442,7 @@ impl Binned {
                 (&self.p("src").join(name), op == DropOp::Move),
                 at.clone(),
                 false,
-                file_id(&at),
+                item_id(&at),
                 landed(&at),
                 landing.left.stayed,
                 None,

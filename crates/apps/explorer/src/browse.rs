@@ -71,14 +71,14 @@ pub enum Making {
 pub enum Renamed {
     Kept,
     Refused(String),
-    /// The new path, the id of the folder there ([`reprisefs::undo::file_id`]), and the children of
+    /// The new path, the id of the folder there ([`reprisefs::undo::item_id`]), and the children of
     /// the folder holding it.
-    Done(PathBuf, Option<reprisefs::undo::FileId>, Kids),
+    Done(PathBuf, Option<reprisefs::undo::ItemId>, Kids),
 }
 
-/// A folder Make New Folder made: its path, its id ([`reprisefs::undo::file_id`]) and the
+/// A folder Make New Folder made: its path, its id ([`reprisefs::undo::item_id`]) and the
 /// children of the folder holding it.
-type Made = (PathBuf, Option<reprisefs::undo::FileId>, Kids);
+type Made = (PathBuf, Option<reprisefs::undo::ItemId>, Kids);
 
 impl Browse {
     fn picked(&self) -> Option<Place> {
@@ -154,11 +154,11 @@ pub fn rename_target(from: &Path, typed: &str) -> Option<Result<PathBuf, String>
     }
 }
 
-/// A new folder in `dir`, with its [`reprisefs::undo::file_id`] read right after it was made.
-pub fn make_new_folder(dir: &Path) -> std::io::Result<(PathBuf, Option<reprisefs::undo::FileId>)> {
+/// A new folder in `dir`, with its [`reprisefs::undo::item_id`] read right after it was made.
+pub fn make_new_folder(dir: &Path) -> std::io::Result<(PathBuf, Option<reprisefs::undo::ItemId>)> {
     let path = reprisefs::ops::unique_path(dir, tr!("new-folder-name"));
     std::fs::create_dir(&path).map_err(|e| reprisefs::netshare::met(dir, e))?;
-    let id = reprisefs::undo::file_id(&path);
+    let id = reprisefs::undo::item_id(&path);
     Ok((path, id))
 }
 
@@ -394,7 +394,7 @@ impl Explorer {
                         Some(Err(why)) => Renamed::Refused(why),
                         Some(Ok(to)) => match reprisefs::hidden::rename(&at, &to) {
                             Ok(()) => {
-                                let id = reprisefs::undo::file_id(&to);
+                                let id = reprisefs::undo::item_id(&to);
                                 Renamed::Done(to, id, kids())
                             }
                             Err(e) => {
@@ -504,7 +504,7 @@ impl Explorer {
         &mut self,
         under: &Place,
         made: PathBuf,
-        id: Option<reprisefs::undo::FileId>,
+        id: Option<reprisefs::undo::ItemId>,
         ctx: &mut Ctx,
     ) {
         self.refill_tree_node(under, ctx);

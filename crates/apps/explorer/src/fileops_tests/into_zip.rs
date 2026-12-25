@@ -513,7 +513,7 @@ fn a_compressed_folder_of_a_read_only_zip_or_a_tar_takes_nothing() {
 /// `ex` with New of the folder `made` on top of its undo history, as an earlier action left it.
 fn with_earlier(ex: &mut Explorer, ctx: &mut repriseapp::Ctx, made: &Path) {
     std::fs::create_dir(made).expect("mkdir");
-    let entry = reprisefs::undo::Undoable::New(made.to_path_buf(), reprisefs::undo::file_id(made));
+    let entry = reprisefs::undo::Undoable::New(made.to_path_buf(), reprisefs::undo::item_id(made));
     ex.record_undos(ctx, move |u| u.push(entry));
     crate::tests::wake_until(ex, ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
 }

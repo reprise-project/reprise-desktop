@@ -488,7 +488,7 @@ fn a_merged_extract_here_leaves_undo_nothing_from_before_it_to_reach() {
     std::fs::create_dir(&made).expect("mkdir");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let entry = reprisefs::undo::Undoable::New(made.clone(), reprisefs::undo::file_id(&made));
+    let entry = reprisefs::undo::Undoable::New(made.clone(), reprisefs::undo::item_id(&made));
     ex.record_undos(&ctx, move |u| u.push(entry));
     wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
 
@@ -1427,7 +1427,7 @@ fn remove_password_asks_until_the_old_one_opens_the_zip_then_writes_it_plain() {
 fn a_password_added_or_removed_leaves_undo_nothing_from_before_it_to_reach() {
     fn with_new(ex: &mut Explorer, ctx: &mut Ctx, made: &std::path::Path) {
         std::fs::create_dir(made).expect("mkdir");
-        let entry = reprisefs::undo::Undoable::New(made.into(), reprisefs::undo::file_id(made));
+        let entry = reprisefs::undo::Undoable::New(made.into(), reprisefs::undo::item_id(made));
         ex.record_undos(ctx, move |u| u.push(entry));
         wake_until(ex, ctx, |ex| ex.undo == Some(reprisefs::undo::Label::New));
     }

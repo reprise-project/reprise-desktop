@@ -1380,10 +1380,10 @@ pub(crate) mod tests {
         ex.start_put(pending, items, &ctx);
         std::fs::create_dir(&sub).unwrap();
         std::fs::write(sub.join("late.jpg"), "late").unwrap();
-        let id = |p: &Path| reprisefs::undo::file_id(p);
+        let id = |p: &Path| reprisefs::undo::item_id(p);
         let events = vec![
             PutEvent::Finished,
-            PutEvent::Made { sub: "2022".into(), id: id(&sub).unwrap() },
+            PutEvent::Made { sub: "2022".into(), id: id(&sub).unwrap().file },
             PutEvent::Landed {
                 index: 0,
                 landed: "2022/late.jpg".into(),
