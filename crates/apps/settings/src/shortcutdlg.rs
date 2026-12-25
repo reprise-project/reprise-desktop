@@ -12,7 +12,7 @@ use reprisekit::tr;
 
 pub const CLIENT: (i32, i32) = (330, 160);
 
-const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
+const ROWS: Rows = Rows { client: CLIENT };
 const ROW_Y: [i32; 3] = [MARGIN, MARGIN + 28, MARGIN + 56];
 const NOTE_Y: i32 = ROW_Y[2] + 28;
 const CLEAR_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;

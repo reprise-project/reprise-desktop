@@ -14,7 +14,7 @@ pub const CLIENT: (i32, i32) = (340, 319);
 
 const GENERIC_ICON: &str = "application-x-executable";
 
-const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
+const ROWS: Rows = Rows { client: CLIENT };
 const LIST: Rect = Rect::new(MARGIN, 30, ROWS.inner_w(), 10 * listbox::ROW_H + 4);
 const ROW_Y: [i32; 2] = [LIST.y + LIST.height + 14, LIST.y + LIST.height + 42];
 

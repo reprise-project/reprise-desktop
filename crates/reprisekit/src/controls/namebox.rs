@@ -6,7 +6,7 @@ use crate::textedit::TextEdit;
 
 pub const CLIENT: (i32, i32) = (320, 79);
 
-const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
+const ROWS: Rows = Rows { client: CLIENT };
 
 const NAME: &str = "name";
 
