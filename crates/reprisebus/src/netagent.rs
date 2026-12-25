@@ -186,8 +186,9 @@ mod tests {
         let mut compositor = std::process::Command::new("sleep");
         let mut compositor = compositor.arg("60").env("XDG_SESSION_ID", "41").spawn().unwrap();
         let pid = compositor.id();
-        let started = || crate::pidfd::started_with(pid, "XDG_SESSION_ID").is_some();
-        crate::testbus::until("the kernel shows its environment", started);
+        // Until its exec it shows the environment of the test.
+        let ours = || crate::pidfd::started_with(pid, "XDG_SESSION_ID").as_deref() == Some("41");
+        crate::testbus::until("the kernel shows its environment", ours);
         let session = super::session(Some(pid));
         compositor.kill().and_then(|()| compositor.wait()).unwrap();
         assert_eq!(session, super::served_session(&crate::logind::own_cgroup(), "41"));
