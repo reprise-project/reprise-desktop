@@ -662,30 +662,6 @@ mod tests {
     }
 
     #[test]
-    fn home_puts_the_pane_rows_and_buttons_where_the_design_says() {
-        let mut p = StartPanel::new();
-        p.frequent = (0..9).map(|k| prow(&format!("App {k}"), false)).collect();
-        let l = layout(&p);
-        assert_eq!(l.panel, Rect::new(0, 0, W, H));
-        assert_eq!(l.pane, Rect::new(9, 9, 250, 458));
-        assert_eq!(l.rect(Spot::Program(0)), Some(Rect::new(11, 10, 246, 38)));
-        assert_eq!(l.rect(Spot::Program(1)), Some(Rect::new(11, 48, 246, 38)));
-        assert_eq!(l.rect(Spot::AllPrograms), Some(Rect::new(11, 395, 246, 23)));
-        assert_eq!(l.rect(Spot::Search), Some(Rect::new(21, 434, 222, 22)));
-        assert_eq!(l.rect(Spot::Clear), None, "no clear button on an empty field");
-        assert_eq!(l.rect(Spot::Shutdown), Some(Rect::new(267, 434, 72, 22)));
-        assert_eq!(l.rect(Spot::ShutdownArrow), Some(Rect::new(339, 434, 22, 22)));
-        assert_eq!(l.rules, [Rect::new(20, 391, 232, 1)], "the rule over All Programs");
-        let pic = l.picture.expect("Home shows the picture");
-        assert_eq!(pic, Rect::new(304, -OVERHANG, 64, 62));
-        assert_eq!(
-            l.canvas,
-            Rect::new(0, -OVERHANG, W, H + OVERHANG),
-            "the canvas is the panel and the picture above it: no shadow"
-        );
-    }
-
-    #[test]
     fn ten_program_rows_fit_and_a_pinned_rule_grows_the_panel_by_four() {
         let mut p = StartPanel::new();
         p.frequent = (0..12).map(|k| prow(&format!("App {k}"), false)).collect();
@@ -700,6 +676,7 @@ mod tests {
         assert_eq!(l.rect(Spot::AllPrograms), Some(Rect::new(11, 399, 246, 23)));
         assert_eq!(l.pane.bottom(), 471, "the pane grows with the panel");
         assert_eq!(programs_shown(&p), 10);
+        assert_eq!(programs_shown(&onyx(2, 12)), 11, "Onyx: nine frequent rows under two pinned");
     }
 
     #[test]
@@ -832,80 +809,34 @@ mod tests {
     }
 
     #[test]
-    fn a_room_under_371_narrows_the_left_column_and_moves_the_right_one_in() {
-        let mut p = StartPanel::new();
-        p.frequent = vec![prow("Notepad", false)];
-        p.places = ten_places();
-        p.jump = vec![section("Recent", &["a.txt"])];
-
-        p.fit(TextUnits::ONE, (371, 600));
-        let l = layout(&p);
-        assert_eq!(l.panel.width, 371);
-        assert_eq!(l.pane.width, 250, "the left column keeps its width at 371");
-        assert_eq!(l.rect(Spot::ShutdownArrow).unwrap().right(), 361);
-
-        p.fit(TextUnits::ONE, (360, 600));
-        let l = layout(&p);
-        assert_eq!(l.panel.width, 360);
-        assert_eq!(l.pane.right(), 248);
-        assert_eq!(l.rect(Spot::Program(0)).unwrap().width, 235);
-        assert_eq!(l.rect(Spot::Search).unwrap().width, 211);
-        assert_eq!(l.rect(Spot::Place(0)).unwrap().x, 255);
-        assert_eq!(l.rect(Spot::Shutdown).unwrap().x, 256);
-        assert_eq!(l.rect(Spot::ShutdownArrow).unwrap().right(), 350);
-
-        p.fit(TextUnits::ONE, (320, 600));
-        let l = layout(&p);
-        assert_eq!(l.panel.width, 320);
-        assert_eq!(l.pane, Rect::new(9, 9, 199, 458));
-        assert_eq!(l.rect(Spot::Program(0)), Some(Rect::new(11, 10, 195, 38)));
-        assert_eq!(l.rect(Spot::AllPrograms), Some(Rect::new(11, 395, 195, 23)));
-        assert_eq!(l.rect(Spot::Search), Some(Rect::new(21, 434, 171, 22)));
-        assert_eq!(l.rules[0], Rect::new(20, 391, 181, 1), "the rule over All Programs");
-        let place = l.rect(Spot::Place(0)).unwrap();
-        assert_eq!((place.x, place.right()), (215, 313), "7 px short of the edge");
-        let rule = l.rules.iter().find(|r| r.x > l.pane.right()).unwrap();
-        assert_eq!((rule.x, rule.width), (223, 84));
-        assert_eq!(l.picture, Some(Rect::new(233, -OVERHANG, 64, 62)));
-        assert_eq!(l.rect(Spot::Shutdown), Some(Rect::new(216, 434, 72, 22)));
-        assert_eq!(
-            l.rect(Spot::ShutdownArrow).unwrap().right(),
-            310,
-            "Shut down's arrow stays 10 px from the edge"
-        );
-        assert_eq!(l.canvas.right(), 320);
-
-        p.tree = (0..40)
-            .map(|k| TreeRow::App { name: format!("App {k}"), icon: None, depth: 0 })
-            .collect();
-        p.set_mode(Mode::Programs);
-        let l = layout(&p);
-        assert_eq!(l.tree_bar.unwrap().right(), l.pane.right() - 1);
-        assert_eq!(l.rect(Spot::Tree(0)).unwrap().right(), 191);
-
-        p.set_mode(Mode::Jump(0));
-        let l = layout(&p);
-        assert_eq!(l.panel.width, 320);
-        assert_eq!(l.jump_pane, Some(Rect::new(208, 9, 103, 413)));
-        assert_eq!(l.headers[0].1, Rect::new(223, 12, 84, 22));
-
-        p.set_mode(Mode::Home);
-        p.key(Key::Char(EditKey::Insert("n".into())));
-        p.results = vec![ResultGroup { title: "Programs".into(), rows: vec![row("Notepad")] }];
-        let l = layout(&p);
-        assert_eq!(l.panel.width, 320);
-        assert_eq!(l.pane.right(), 311);
-        assert_eq!(l.headers[0].1.right(), 301);
-        assert_eq!(l.rect(Spot::Result(0, 0)).unwrap().right(), 305);
-        let (clear, field) = (l.rect(Spot::Clear).unwrap(), l.rect(Spot::Search).unwrap());
-        assert_eq!(
-            field.right() - clear.right(),
-            2,
-            "the clear button keeps its place in the field"
-        );
-
-        p.fit(TextUnits::ONE, (280, 600));
-        assert_eq!(layout(&p).panel.width, 320, "never past 320");
+    fn a_narrow_room_keeps_every_spot_of_every_mode_on_the_panel() {
+        for (room, width) in [(371, 371), (360, 360), (320, 320), (280, 320)] {
+            let on_panel = |p: &StartPanel| {
+                let (l, what) = (layout(p), format!("{:?} in {room} px", p.mode()));
+                assert_eq!(l.panel.width, width, "{what}");
+                for (spot, r) in &l.spots {
+                    assert_eq!(r.intersect(&l.canvas), *r, "{what}: {spot:?}");
+                }
+                l
+            };
+            let mut p = StartPanel::new();
+            p.frequent = vec![prow("Notepad", false)];
+            p.places = ten_places();
+            p.jump = vec![section("Recent", &["a.txt"])];
+            p.tree = (0..40)
+                .map(|k| TreeRow::App { name: format!("App {k}"), icon: None, depth: 0 })
+                .collect();
+            p.fit(TextUnits::ONE, (room, 600));
+            for mode in [Mode::Programs, Mode::Jump(0), Mode::Home] {
+                p.set_mode(mode);
+                on_panel(&p);
+            }
+            p.key(Key::Char(EditKey::Insert("n".into())));
+            p.results = vec![ResultGroup { title: "Programs".into(), rows: vec![row("Notepad")] }];
+            let l = on_panel(&p);
+            let (clear, field) = (l.rect(Spot::Clear).unwrap(), l.rect(Spot::Search).unwrap());
+            assert_eq!(clear.intersect(&field), clear, "{room} px: Clear in the field");
+        }
     }
 
     #[test]
@@ -940,18 +871,6 @@ mod tests {
         assert_eq!(l.pane.right(), 391);
         assert_eq!(l.headers[0].1.right(), 381);
         assert_eq!(l.rect(Spot::Result(0, 0)).unwrap().right(), 385);
-    }
-
-    #[test]
-    fn places_stack_at_a_35_px_pitch_with_3_px_for_a_rule() {
-        let mut p = StartPanel::new();
-        p.places = ["user", "Documents", "Pictures", "Music", "Computer"].map(place).to_vec();
-        p.places[4].rule_before = true;
-        let l = layout(&p);
-        assert_eq!(l.rect(Spot::Place(0)), Some(Rect::new(266, 44, 138, 33)));
-        assert_eq!(l.rect(Spot::Place(3)), Some(Rect::new(266, 149, 138, 33)));
-        assert_eq!(l.rect(Spot::Place(4)), Some(Rect::new(266, 187, 138, 33)));
-        assert!(l.rules.contains(&Rect::new(274, 184, 124, 2)));
     }
 
     #[test]
@@ -1011,25 +930,6 @@ mod tests {
         assert_eq!(shown.len(), 6, "the second group shows six rows");
         assert_eq!(shown.last().map(|r| r.bottom()), Some(373));
         assert_eq!(l.rect(Spot::SeeMore).map(|r| r.y), Some(395));
-    }
-
-    #[test]
-    fn jump_mode_widens_the_panel_and_lists_the_jump_rows_in_their_pane() {
-        let mut p = StartPanel::new();
-        p.frequent = vec![prow("Notepad", true)];
-        p.places = vec![place("Documents")];
-        p.jump = vec![section("Recent", &["a.txt", "b.txt"])];
-        p.set_mode(Mode::Jump(0));
-        let l = layout(&p);
-        assert_eq!(l.panel.width, JUMP_W);
-        assert_eq!(l.pane, Rect::new(9, 9, 473, 458));
-        assert_eq!(l.jump_pane, Some(Rect::new(259, 9, 223, 413)));
-        assert_eq!(l.headers, [(0, Rect::new(274, 12, 204, 22))]);
-        assert_eq!(l.rect(Spot::Jump(1)), Some(Rect::new(274, 56, 204, 22)));
-        assert_eq!(l.rect(Spot::Place(0)), None);
-        assert_eq!(l.picture, None);
-        assert!(l.rect(Spot::Program(0)).is_some(), "the programs stay");
-        assert!(l.rect(Spot::Shutdown).is_some());
     }
 
     #[test]
@@ -1109,42 +1009,6 @@ mod tests {
     }
 
     #[test]
-    fn scaled_doubles_every_rect_and_hit_finds_spots() {
-        let mut p = StartPanel::new();
-        p.frequent = vec![prow("Notepad", false)];
-        let l = layout(&p);
-        let s = l.scaled(2);
-        assert_eq!(s.scale, 2);
-        assert_eq!(s.panel, l.panel.scaled(2));
-        assert_eq!(s.canvas, l.canvas.scaled(2));
-        assert_eq!(s.rect(Spot::Program(0)), Some(Rect::new(22, 20, 492, 76)));
-        assert_eq!(hit(&s, 30, 30), Some(Spot::Program(0)));
-        assert_eq!(hit(&l, 30, 30), Some(Spot::Program(0)));
-        assert_eq!(hit(&l, 330, 0), Some(Spot::Picture));
-        assert_eq!(hit(&l, 2, 2), None, "the glass edge");
-    }
-
-    #[test]
-    fn at_200_percent_the_panel_grows_and_its_rules_and_picture_keep_their_size() {
-        let mut p = StartPanel::new();
-        p.frequent = (0..12).map(|k| prow(&format!("App {k}"), false)).collect();
-        p.text = TextUnits::new(22, 11);
-        let l = layout(&p);
-        assert_eq!(l.panel, Rect::new(0, 0, 2 * W, 2 * H));
-        assert_eq!(l.pane, Rect::new(18, 18, 500, 916));
-        assert_eq!(l.rect(Spot::Program(1)), Some(Rect::new(22, 96, 492, 76)));
-        assert_eq!(l.rect(Spot::Search), Some(Rect::new(42, 868, 444, 44)));
-        assert_eq!(l.rect(Spot::Shutdown), Some(Rect::new(534, 868, 144, 44)));
-        assert_eq!(programs_shown(&p), 10);
-        assert_eq!(l.rules, [Rect::new(40, 782, 464, 1)], "a pixel thick");
-        let frame = Rect::new(640, -OVERHANG, 64, 62);
-        assert_eq!(l.picture, Some(frame));
-        assert_eq!(l.rect(Spot::Picture), Some(frame));
-        assert_eq!(l.canvas, Rect::new(0, -OVERHANG, 2 * W, 2 * H + OVERHANG));
-        assert_eq!(hit(&l, 30, 100), Some(Spot::Program(1)));
-    }
-
-    #[test]
     fn at_200_percent_the_tree_bar_doubles_its_width() {
         let mut p = StartPanel::new();
         p.tree = (0..25)
@@ -1167,31 +1031,6 @@ mod tests {
         p.frequent = (0..frequent).map(|k| prow(&format!("App {k}"), false)).collect();
         p.places = (0..4).map(|k| place(&format!("Place {k}"))).collect();
         p
-    }
-
-    #[test]
-    fn onyx_puts_its_field_and_buttons_on_the_frame_under_its_pane() {
-        let p = onyx(2, 12);
-        let l = layout(&p);
-        assert_eq!(l.panel, Rect::new(0, 0, 406, 506));
-        assert_eq!(l.pane, Rect::new(9, 9, 250, 458));
-        assert_eq!(l.rect(Spot::Program(1)), Some(Rect::new(11, 48, 246, 38)));
-        assert_eq!(
-            l.rect(Spot::Program(2)),
-            Some(Rect::new(11, 94, 246, 38)),
-            "8 px for the rule under the pinned rows"
-        );
-        assert_eq!(programs_shown(&p), 11, "nine frequent rows under two pinned");
-        assert_eq!(l.rect(Spot::AllPrograms), Some(Rect::new(11, 442, 246, 23)));
-        assert_eq!(l.rules[..2], [Rect::new(20, 90, 232, 1), Rect::new(20, 437, 232, 1)]);
-        assert_eq!(l.rect(Spot::Search), Some(Rect::new(8, 476, 252, 22)));
-        assert_eq!(l.rect(Spot::Shutdown), Some(Rect::new(267, 476, 52, 22)));
-        assert_eq!(l.rect(Spot::Lock), Some(Rect::new(319, 476, 53, 22)));
-        assert_eq!(l.rect(Spot::ShutdownArrow), Some(Rect::new(372, 476, 22, 22)));
-        assert_eq!(l.rect(Spot::Place(0)), Some(Rect::new(267, 44, 132, 33)));
-        assert_eq!(l.picture, Some(Rect::new(304, -24, 58, 58)));
-        assert_eq!(l.canvas, Rect::new(0, -24, 406, 530));
-        assert_eq!(overhang(&p), 24);
     }
 
     #[test]

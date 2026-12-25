@@ -350,7 +350,6 @@ fn every_interface_spans_its_rows_with_its_bands_show_desktop_and_start() {
 }
 
 fn drawn_rows(theme: &Theme, rows: i32, s: i32) -> crate::raster::Canvas {
-    use crate::text::TextRenderer;
     let c = TaskbarCounts {
         quick: 3,
         tasks: 8,
@@ -359,8 +358,6 @@ fn drawn_rows(theme: &Theme, rows: i32, s: i32) -> crate::raster::Canvas {
         ..TaskbarCounts::default()
     };
     let l = bar_of(theme, rows, c, true).scaled(s);
-    let theme = theme.scaled(s);
-    let text = TextRenderer::load(&theme.fonts);
     let st = TaskbarState {
         tasks: (1..=8)
             .map(|k| TaskEntry {
@@ -375,12 +372,10 @@ fn drawn_rows(theme: &Theme, rows: i32, s: i32) -> crate::raster::Canvas {
         clock: clock_for(&l),
         ..TaskbarState::default()
     };
-    let mut canvas = crate::raster::Canvas::new(l.width as u32, l.height as u32);
-    crate::look::draw_taskbar(&mut canvas, &theme, &text, &text, &l, &st);
-    canvas
+    painted(&theme.scaled(s), &l, &st)
 }
 
-fn clock_for(l: &TaskbarLayout) -> String {
+pub(super) fn clock_for(l: &TaskbarLayout) -> String {
     match l.clock_lines {
         Some(c) if c.weekday.is_some() => "10:58\nTuesday\n12/8/2026".into(),
         Some(_) => "10:58\n12/8/2026".into(),

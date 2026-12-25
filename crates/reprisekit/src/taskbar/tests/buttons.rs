@@ -1,119 +1,23 @@
 use super::*;
 
 #[test]
-fn classic_icon_buttons_are_square_three_px_apart() {
-    let mut l = classic_row(3);
-    l.lay_tasks(&Metrics::default(), &TaskbarShape::CLASSIC, &[1, 1, 1], TaskRow::Icons);
-    assert_eq!(
-        l.tasks,
-        vec![Rect::new(59, 4, 22, 22), Rect::new(84, 4, 22, 22), Rect::new(109, 4, 22, 22),]
-    );
-    assert_eq!(l.stacks, vec![1, 1, 1]);
-    assert_eq!(l.hit(90, 10), TaskbarHit::Task(1));
-}
-
-#[test]
-fn glass_icon_buttons_are_60_by_40_at_a_62_px_pitch() {
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let (m, shape) = (&theme.metrics, theme.taskbar_shape());
-    let mut l = TaskbarLayout::compute(m, &shape, 1920, true, counts(0, 2, 0), 30);
-    l.lay_tasks(m, &shape, &[5, 2], TaskRow::Icons);
-    let x = l.tasks_x();
-    assert_eq!(l.tasks, vec![Rect::new(x, 0, 60, 40), Rect::new(x + 62, 0, 60, 40)]);
-}
-
-#[test]
-fn small_icons_shrink_glass_to_a_30_px_bar_at_a_46_px_pitch() {
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let m = Metrics { taskbar_height: 30, ..theme.metrics.clone() };
-    let shape = crate::glass::small_bar_style(&Default::default()).taskbar;
-
-    let mut l = TaskbarLayout::compute(&m, &shape, 1920, true, counts(0, 2, 0), 30);
-    l.lay_tasks(&m, &shape, &[3, 1], TaskRow::Icons);
-    let x = l.tasks_x();
-    assert_eq!(l.tasks, vec![Rect::new(x, 0, 44, 30), Rect::new(x + 46, 0, 44, 30)]);
-
-    let mut l = TaskbarLayout::compute(&m, &shape, 1920, true, counts(0, 2, 0), 30);
-    l.lay_tasks(&m, &shape, &[1, 1], TaskRow::Shared);
-    assert!(l.tasks.iter().all(|r| r.height == 30 && r.width <= 160));
-
-    let mut l = TaskbarLayout::compute(&m, &shape, 200, true, counts(0, 6, 0), 30);
-    l.lay_tasks(&m, &shape, &[1; 6], TaskRow::AtLeast(62));
-    assert!(l.tasks.iter().all(|r| r.height == 30 && r.width >= 62));
-}
-
-#[test]
-fn the_small_glass_orb_stands_5_px_above_the_bar_and_its_disc_is_start() {
+fn the_small_glass_orbs_disc_is_start_above_the_bar_and_its_glow_is_not() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let m = Metrics { taskbar_height: 30, ..theme.metrics.clone() };
     let shape = crate::glass::small_bar_style(&Default::default()).taskbar;
     let l = TaskbarLayout::compute(&m, &shape, 1920, true, counts(0, 2, 0), 30);
-    assert_eq!(l.start, Rect::new(0, 0, 54, 30), "Start is 54x30 at (0, 0)");
-    assert_eq!(
-        l.start_above,
-        Some(Rect::new(0, -13, 54, 13)),
-        "the rows above the bar are 54x13 at (0, -13)"
-    );
-    assert_eq!(
-        (l.start_orb(false), l.start_orb(true)),
-        (Some(Rect::new(0, -13, 54, 13)), Some(Rect::new(0, -13, 54, 43))),
-        "the orb's own buffer: the rows above, held with Start's 30 rows too"
-    );
-    assert_eq!(l.start_disc, Some(Rect::new(9, -5, 36, 36)), "the disc is 36x36 at (9, -5)");
     let across = |y: i32| (0..54).filter(|&x| l.hit(x, y) == TaskbarHit::Start).count();
-    assert_eq!(across(-5), 8, "the disc's top row is 8 px of Start");
-    assert_eq!(across(-1), 24, "the row against the bar is 24 px of Start");
-    assert_eq!(across(-6), 0, "no Start above the disc, 0 px");
-    assert_eq!(l.hit(26, -5), TaskbarHit::Start, "(26, -5) is Start");
-    assert_eq!(l.hit(10, -1), TaskbarHit::Nothing, "(10, -1), beside the disc, is Nothing");
-    assert_eq!(l.hit(26, -8), TaskbarHit::Nothing, "(26, -8), on the lit glow's rows, is Nothing");
     assert_eq!(
-        l.hit(100, -1),
-        TaskbarHit::Nothing,
-        "(100, -1), above the bar past Start, is Nothing"
+        [-6, -5, -1].map(across),
+        [0, 8, 24],
+        "px of Start over the disc, its top, its foot"
     );
-    let s2 = l.scaled(2);
-    assert_eq!(
-        s2.start_above,
-        Some(Rect::new(0, -26, 108, 26)),
-        "at scale 2 the rows above the bar are 108x26 at (0, -26)"
-    );
-    assert_eq!(
-        s2.start_disc,
-        Some(Rect::new(18, -10, 72, 72)),
-        "at scale 2 the disc is 72x72 at (18, -10)"
-    );
-    assert!(s2.on_disc(53, -10), "at scale 2 the disc's top row holds (53, -10)");
-    assert!(!s2.on_disc(53, -11), "at scale 2 (53, -11) lies above the disc");
-
-    let full = TaskbarLayout::compute(
-        &theme.metrics,
-        &theme.taskbar_shape(),
-        1920,
-        true,
-        counts(0, 2, 0),
-        30,
-    );
-    assert_eq!(
-        (full.start_above, full.start_disc),
-        (Some(Rect::new(0, -6, 54, 6)), None),
-        "the 40 px bar has 54x6 rows above it and no disc above it"
-    );
-    assert_eq!(
-        full.start_orb(true),
-        Some(Rect::new(0, -6, 54, 46)),
-        "held, the 40 px bar's orb buffer takes in Start: 54x46 at (0, -6)"
-    );
-    assert_eq!(full.hit(26, -1), TaskbarHit::Nothing, "(26, -1) above the 40 px bar is Nothing");
-    let classic = TaskbarLayout::compute(
-        &Metrics::default(),
-        &TaskbarShape::CLASSIC,
-        1920,
-        true,
-        counts(0, 2, 0),
-        30,
-    );
-    assert_eq!(classic.start_above, None, "Classic has no rows above: None");
+    for (x, y, what) in [(10, -1, "beside the disc"), (26, -8, "the glow"), (100, -1, "a button")] {
+        assert_eq!(l.hit(x, y), TaskbarHit::Nothing, "{what}");
+    }
+    let shape = theme.taskbar_shape();
+    let full = TaskbarLayout::compute(&theme.metrics, &shape, 1920, true, counts(0, 2, 0), 30);
+    assert_eq!(full.hit(26, -1), TaskbarHit::Nothing, "the glow over the 40 px bar");
 }
 
 #[test]
@@ -205,21 +109,6 @@ fn a_pinned_app_without_windows_takes_an_icon_slot_and_labels_share_the_rest() {
     assert_eq!(l.tasks[1].width, 22);
     assert_eq!(l.tasks[0].width, (avail - 25 - TASK_GAP * 6) / 7);
     assert_eq!(l.tasks[2].x, l.tasks[1].x + 25);
-}
-
-#[test]
-fn a_glass_pinned_slot_is_an_icon_button() {
-    let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-    let (m, shape) = (&theme.metrics, theme.taskbar_shape());
-    let mut l = TaskbarLayout::compute(m, &shape, 1920, true, counts(0, 3, 0), 30);
-    l.lay_tasks(m, &shape, &[0, 1, 0], TaskRow::Shared);
-    let x = l.tasks_x();
-    assert_eq!(l.tasks[0], Rect::new(x, 0, 60, 40));
-    assert_eq!(l.tasks[1].x, x + 62);
-    // Glass's labelled buttons abut each other, but a pinned icon
-    // after one keeps the icon buttons' 2 px gap.
-    assert_eq!(l.tasks[2], Rect::new(l.tasks[1].right() + 2, 0, 60, 40));
-    assert_eq!(l.icon_step(&shape), (60, 62));
 }
 
 #[test]

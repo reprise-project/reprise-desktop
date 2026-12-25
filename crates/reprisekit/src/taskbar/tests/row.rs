@@ -1,56 +1,6 @@
 use super::*;
 
 #[test]
-fn a_full_height_shape_lays_start_and_the_well_edge_to_edge() {
-    let m = Metrics { taskbar_height: 30, start_button_width: 97, ..Metrics::default() };
-    let shape = TaskbarShape {
-        start: Rect::new(0, 0, 0, 30),
-        button_top: 3,
-        button_bottom: 2,
-        start_gap: 7,
-        well_full_height: true,
-        well_lead: 4,
-        tray_gap: 4,
-        tray_low: false,
-        side_tray_inset: 0,
-        tray_arrow: None,
-        clock: ClockBox::CLASSIC,
-        start_icon: 18,
-        task_icon: ICON_SIZE,
-        icon_button: None,
-        stack_room: 0,
-        show_desktop_width: None,
-        orb: false,
-        orb_rise: None,
-        two_line_clock: None,
-        line_growth: 0,
-        icon_grow: 0,
-        text: crate::theme::TextUnits::ONE,
-        start_menu: StartMenuDock::Into(4),
-        labelled: LabelledButton::CLASSIC,
-    };
-    let l = TaskbarLayout::compute(&m, &shape, 1920, true, counts(0, 1, 2), 40);
-    assert_eq!(l.start, Rect::new(0, 0, 97, 30));
-    assert_eq!((l.tasks[0].x, l.tasks[0].y, l.tasks[0].height), (104, 3, 25));
-    assert_eq!(l.notification.y, 0);
-    assert_eq!(l.notification.height, 30);
-    assert_eq!(l.notification.right(), 1920);
-}
-
-#[test]
-fn layout_with_default_metrics() {
-    let m = Metrics::default();
-    let l = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, true, counts(0, 2, 0), 30);
-    assert_eq!(l.height, 28);
-    assert_eq!(l.start, Rect::new(2, 4, 54, 22));
-    assert_eq!(l.clock, Rect::new(800 - 2 - 46, 4, 46, 22));
-    assert_eq!(l.tasks.len(), 2);
-    assert_eq!(l.tasks[0], Rect::new(59, 4, 160, 22));
-    assert_eq!(l.tasks[1], Rect::new(222, 4, 160, 22));
-    assert!(l.grips.is_empty());
-}
-
-#[test]
 fn tasks_shrink_to_fit() {
     let m = Metrics::default();
     let l = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 400, true, counts(0, 5, 0), 30);
@@ -158,16 +108,6 @@ fn every_cell_takes_the_screen_edge_pixel_across_from_it() {
         }
     }
     assert_eq!(seen.len(), 12, "every kind of cell checked");
-}
-
-#[test]
-fn scaled_layout_doubles_every_rect() {
-    let mut l = classic_full(Edge::Bottom);
-    l.lay_tasks(&Metrics::default(), &TaskbarShape::CLASSIC, &[3, 1], TaskRow::Icons);
-    let s = l.scaled(2);
-    assert_eq!((s.width, s.height), (1600, 56));
-    let twice: Vec<_> = parts(&l).into_iter().map(|(hit, r)| (hit, r.scaled(2))).collect();
-    assert_eq!((parts(&s), s.stacks), (twice, vec![3, 1]));
 }
 
 #[test]

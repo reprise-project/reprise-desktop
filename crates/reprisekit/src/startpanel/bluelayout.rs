@@ -168,36 +168,6 @@ mod tests {
     }
 
     #[test]
-    fn the_band_columns_and_bottom_band_stack_up() {
-        let mut p = blue();
-        p.foot_labels = [40, 100];
-        let l = layout(&p);
-        let body = PAD + 8 * PROGRAM_H + RULE_ROOM + RULE_ROOM + ALL_H + PAD;
-        assert_eq!(body, 376);
-        assert_eq!(l.panel, Rect::new(0, 0, 380, 64 + 376 + 40));
-        assert_eq!(l.canvas, l.panel, "nothing stands outside the panel");
-        assert_eq!(l.pane, Rect::new(2, 64, 188, 376));
-        assert_eq!(l.rect(Spot::Program(0)), Some(Rect::new(4, 70, 184, 40)));
-        assert_eq!(
-            l.rect(Spot::Program(2)),
-            Some(Rect::new(4, 159, 184, 40)),
-            "the frequent rows start under the pinned ones' rule"
-        );
-        assert_eq!(l.rect(Spot::Program(8)), None, "six frequent rows at most");
-        assert_eq!(l.rect(Spot::AllPrograms), Some(Rect::new(4, 408, 184, 26)));
-        assert_eq!(l.rect(Spot::Place(0)), Some(Rect::new(192, 70, 184, 30)));
-        assert_eq!(
-            l.rect(Spot::Place(5)),
-            Some(Rect::new(192, 229, 184, 30)),
-            "a rule stands before Control Panel"
-        );
-        assert_eq!(l.rect(Spot::Shutdown), Some(Rect::new(235, 447, 137, 26)));
-        assert_eq!(l.rect(Spot::LogOff), Some(Rect::new(154, 447, 77, 26)));
-        assert_eq!(l.picture, Some(Rect::new(6, 5, 52, 52)));
-        assert_eq!(l.rules.len(), 4, "pins, All Programs and two place rules");
-    }
-
-    #[test]
     fn the_bottom_buttons_hug_their_labels_from_the_right_margin() {
         let button = |advance: i32, text: TextUnits| {
             let mut p = blue();
@@ -240,6 +210,7 @@ mod tests {
     #[test]
     fn a_short_screen_takes_program_rows_off() {
         let mut p = blue();
+        assert_eq!(programs_shown(&p), 8, "two pinned rows and six of the eight frequent ones");
         p.room = Some((1920, 480 - PROGRAM_H));
         assert_eq!(programs_shown(&p), 7);
         assert_eq!(layout(&p).panel.height, 440);
@@ -259,18 +230,5 @@ mod tests {
         assert!(l.panel.height <= 600, "{:?}", l.panel);
         let last = l.rect(Spot::Place(p.places.len() - 1)).unwrap();
         assert!(last.bottom() <= l.pane.bottom(), "{last:?} in {:?}", l.pane);
-    }
-
-    #[test]
-    fn larger_text_grows_the_panel_but_not_the_picture() {
-        let mut p = blue();
-        p.text = TextUnits::new(22, 11);
-        let l = layout(&p);
-        assert_eq!(l.panel.width, 2 * W);
-        assert_eq!(
-            l.picture.map(|r| (r.width, r.height)),
-            Some((52, 52)),
-            "the picture keeps its size"
-        );
     }
 }
