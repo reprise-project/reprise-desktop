@@ -30,7 +30,7 @@ use std::sync::mpsc::Receiver;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
-use repriseapp::keys::{form_clipboard, form_input, sheet_input};
+use repriseapp::keys::{dialog_input, sheet_dialog_input};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
     App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reply, WinId,
@@ -39,7 +39,7 @@ use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{DlgMode, Fields as FileFields, FileDlg};
 use reprisekit::controls::hosted::Hosted;
 
-use reprisekit::controls::{form, listview, propsheet, wizard};
+use reprisekit::controls::{listview, propsheet, wizard};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
@@ -832,19 +832,9 @@ impl PrintersApp {
         let Some(p) = self.props.get_mut(win) else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => props::Outcome::Close,
-            Event::Blink => {
-                p.sheet.open_mut().blink(ctx.caret_on);
-                return Reply::redraw();
-            }
-            ev => match sheet_input(&mut p.sheet, &ev, ctx) {
-                Some(e) => p.event(e, &self.snapshot),
-                None => return Reply::none(),
-            },
-        };
         let printer = p.printer.clone();
-        match out {
+        let e = sheet_dialog_input(&mut p.sheet, &ev, ctx);
+        match p.event(e, &self.snapshot) {
             props::Outcome::None => Reply::none(),
             props::Outcome::Redraw => Reply::redraw(),
             props::Outcome::TestPage => {
@@ -902,15 +892,12 @@ impl PrintersApp {
             return Reply::none();
         };
         let out = match ev {
+            // Cancel is dead while the printer is added.
             Event::CloseRequest => addwiz::Outcome::Close,
-            Event::Blink => {
-                w.page.form.blink(ctx.caret_on);
-                return Reply::redraw();
+            ev => {
+                let e = dialog_input(&mut w.page.form, ev, ctx);
+                w.event(e, s)
             }
-            ev => match form_input(&mut w.page.form, ev, ctx) {
-                Some(e) => w.event(e, s),
-                None => addwiz::Outcome::None,
-            },
         };
         match out {
             addwiz::Outcome::None => Reply::none(),
@@ -992,13 +979,6 @@ impl PrintersApp {
                 }
                 Reply::redraw_all()
             }
-        }
-    }
-
-    fn focused_edit(&self, win: WinId) -> Option<form::FocusedEdit<'_>> {
-        match win {
-            WIZARD => self.wizard.as_ref()?.page.form.focused_edit(),
-            _ => self.props.get(win)?.sheet.open().focused_edit(),
         }
     }
 }
@@ -1091,7 +1071,6 @@ impl App for PrintersApp {
                 q.refresh(&self.snapshot);
             }
         }
-        let clip = form_clipboard(self.focused_edit(win), &ev);
         let reply = match win {
             _ if self.queues.get(win).is_some() => self.queue_event(win, ev, ctx),
             _ if self.props.get(win).is_some() => self.props_event(win, ev, ctx),
@@ -1102,7 +1081,7 @@ impl App for PrintersApp {
             _ => self.main_event(ev, ctx),
         };
         self.withdraw_orphans();
-        reply.with_clipboard(clip)
+        reply
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
@@ -1270,6 +1249,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 mod tests {
     use super::*;
     use repriseapp::Extended;
+    use reprisekit::controls::form;
 
     pub(crate) fn test_ctx(size: (i32, i32)) -> Ctx {
         Ctx::new(
