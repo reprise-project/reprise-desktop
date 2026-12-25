@@ -271,7 +271,6 @@ pub struct TaskButtonFaces {
     pub hot: Face,
     pub checked: Face,
     pub checked_hot: Face,
-    pub pressed: Face,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -444,7 +443,7 @@ pub struct Scheme {
     pub trackbar_track: GreyedFaces,
     pub trackbar_thumb: LitGreyedFaces,
     pub trackbar_track_v: GreyedFaces,
-    pub trackbar_thumb_v: LitGreyedFaces,
+    pub trackbar_thumb_v: LitFaces,
     pub spin_up: LitGreyedFaces,
     pub spin_down: LitGreyedFaces,
     pub help_button: HelpButtonFaces,
@@ -466,7 +465,8 @@ pub struct Scheme {
     /// `mark` is the chevron.
     pub task_expand: RestFaces,
     pub explorer_bar_header: RestFaces,
-    pub explorer_bar_close: LitFaces,
+    pub explorer_bar_close_hot: Face,
+    pub explorer_bar_close_pressed: Face,
     pub places_bar: RestFaces,
     pub tray_arrow: ArrowRecipe,
     pub start_menu: StartMenu,

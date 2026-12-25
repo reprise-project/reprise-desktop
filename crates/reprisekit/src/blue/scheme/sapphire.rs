@@ -418,17 +418,6 @@ pub const SAPPHIRE: Scheme = Scheme {
                 0.9038: 0x244B9B, 0.9423: 0x072F79, 0.9808: 0x5896DF],
             mark: None,
         },
-        pressed: Face {
-            rim: Color::rgb(0x83, 0xC2, 0xED),
-            inner: Color::rgb(0x03, 0x03, 0x37),
-            halo: None,
-            down: stops![0.02: 0x83C2ED, 0.06: 0x030337, 0.1: 0x375281, 0.14: 0x5174A8,
-                0.3: 0x2B5D9F, 0.38: 0x215195, 0.46: 0x215195, 0.5: 0x1D4B8F, 0.54: 0x10367A,
-                0.86: 0x0C337B, 0.94: 0x204283, 0.98: 0x99A7BB],
-            across: stops![0.0192: 0x5895DF, 0.0577: 0x062868, 0.0962: 0x1D4184, 0.1346: 0x204B83,
-                0.8654: 0x204B83, 0.9038: 0x1D4184, 0.9423: 0x062868, 0.9808: 0x5896DF],
-            mark: None,
-        },
     },
     tray_area: RestFaces {
         normal: Face {
@@ -1344,7 +1333,7 @@ pub const SAPPHIRE: Scheme = Scheme {
             mark: None,
         },
     },
-    trackbar_thumb_v: LitGreyedFaces {
+    trackbar_thumb_v: LitFaces {
         normal: Face {
             rim: Color::rgb(0xB5, 0xC4, 0xCD),
             inner: Color::rgb(0xD4, 0xD3, 0xE1),
@@ -1376,17 +1365,6 @@ pub const SAPPHIRE: Scheme = Scheme {
                 0.9545: 0x778892],
             across: stops![ramps::TRACKBAR_THUMB_V_PRESSED_ACROSS; 0xB5C4CD, 0x66B65C, 0x48A73B,
                 0xD4D3E0, 0xD4D3E0, 0x1F8710, 0x1C7A0F, 0x778892],
-            mark: None,
-        },
-        disabled: Face {
-            rim: Color::rgb(0xB5, 0xC4, 0xCD),
-            inner: Color::rgb(0xD4, 0xD3, 0xE1),
-            halo: None,
-            down: stops![0.0455: 0xB5C4CD, 0.1364: 0xD4D3E1, 0.2273: 0xFFFFFF, 0.5: 0xD4D3E1,
-                0.5909: 0xD4D4E0, 0.6818: 0xC6C6D2, 0.7727: 0xC6C6D2, 0.8636: 0xB7B6C4,
-                0.9545: 0x778892],
-            across: stops![ramps::TRACKBAR_THUMB_V_DISABLED_ACROSS; 0xB5C4CD, 0x66D366, 0x48CB46,
-                0xD4D3E0, 0xD4D3E0, 0x1FAE1D, 0x1C9A1A, 0x778892],
             mark: None,
         },
     },
@@ -1797,33 +1775,23 @@ pub const SAPPHIRE: Scheme = Scheme {
             mark: None,
         },
     },
-    explorer_bar_close: LitFaces {
-        normal: Face {
-            rim: Color::rgb(0x00, 0x00, 0x00),
-            inner: Color::rgb(0x00, 0x00, 0x00),
-            halo: None,
-            down: stops![ramps::EXPLORER_BAR_CLOSE_NORMAL_DOWN; 0x000000],
-            across: stops![ramps::EXPLORER_BAR_CLOSE_NORMAL_ACROSS; 0x000000],
-            mark: None,
-        },
-        hot: Face {
-            rim: Color::rgb(0xCD, 0xCC, 0xD0),
-            inner: Color::rgb(0xFE, 0xFE, 0xFF),
-            halo: None,
-            down: stops![0.0294: 0xCDCCD0, 0.0882: 0xFEFEFF, 0.7353: 0xF0EFF3, 0.9706: 0xCDCCD0],
-            across: stops![0.025: 0xCDCCD0, 0.075: 0xF3F2F6, 0.825: 0xF1F0F4, 0.925: 0xE4E3E7,
-                0.975: 0xCDCCD0],
-            mark: Some(Color::rgb(0x00, 0x00, 0x00)),
-        },
-        pressed: Face {
-            rim: Color::rgb(0x9C, 0x9B, 0x9F),
-            inner: Color::rgb(0xDA, 0xD9, 0xDD),
-            halo: None,
-            down: stops![0.0294: 0x9C9B9F, 0.0882: 0xDAD9DD, 0.1471: 0xE1E0E4, 0.7353: 0xDEDDE1,
-                0.9118: 0xEAE9ED, 0.9706: 0x9C9B9F],
-            across: stops![0.025: 0x9C9B9F, 0.075: 0xDCDBDF, 0.925: 0xE3E2E6, 0.975: 0x9C9B9F],
-            mark: Some(Color::rgb(0x00, 0x00, 0x00)),
-        },
+    explorer_bar_close_hot: Face {
+        rim: Color::rgb(0xCD, 0xCC, 0xD0),
+        inner: Color::rgb(0xFE, 0xFE, 0xFF),
+        halo: None,
+        down: stops![0.0294: 0xCDCCD0, 0.0882: 0xFEFEFF, 0.7353: 0xF0EFF3, 0.9706: 0xCDCCD0],
+        across: stops![0.025: 0xCDCCD0, 0.075: 0xF3F2F6, 0.825: 0xF1F0F4, 0.925: 0xE4E3E7,
+            0.975: 0xCDCCD0],
+        mark: Some(Color::rgb(0x00, 0x00, 0x00)),
+    },
+    explorer_bar_close_pressed: Face {
+        rim: Color::rgb(0x9C, 0x9B, 0x9F),
+        inner: Color::rgb(0xDA, 0xD9, 0xDD),
+        halo: None,
+        down: stops![0.0294: 0x9C9B9F, 0.0882: 0xDAD9DD, 0.1471: 0xE1E0E4, 0.7353: 0xDEDDE1,
+            0.9118: 0xEAE9ED, 0.9706: 0x9C9B9F],
+        across: stops![0.025: 0x9C9B9F, 0.075: 0xDCDBDF, 0.925: 0xE3E2E6, 0.975: 0x9C9B9F],
+        mark: Some(Color::rgb(0x00, 0x00, 0x00)),
     },
     places_bar: RestFaces {
         normal: Face {
