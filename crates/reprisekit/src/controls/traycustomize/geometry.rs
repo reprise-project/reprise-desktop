@@ -31,7 +31,6 @@ pub(super) struct Geometry {
     pub(super) highlight_h: i32,
     pub(super) icon_dy: i32,
     pub(super) text_dy: i32,
-    pub(super) check: Option<(i32, i32)>,
     /// The way to the system icons.
     pub(super) system: Rect,
     pub(super) restore: Rect,
@@ -53,7 +52,6 @@ pub(super) const CLASSIC: Geometry = Geometry {
     highlight_h: 17,
     icon_dy: 0,
     text_dy: 1,
-    check: None,
     system: Rect::new(9, 307, 93, 23),
     restore: Rect::new(246, 307, 93, 23),
     ok: Rect::new(183, 359, 75, 23),
@@ -72,7 +70,6 @@ impl Geometry {
             intro: Rect { height: self.intro.height + dy, ..self.intro },
             prompt: down(self.prompt),
             list: down(self.list),
-            check: self.check.map(|(x, y)| (x, y + dy)),
             system: down(self.system),
             restore: down(self.restore),
             ok: down(self.ok),
@@ -110,7 +107,6 @@ impl Geometry {
             row_h,
             highlight_h: u.len(self.highlight_h),
             icon_dy: self.icon_dy + (row_h - self.row_h - (list_icon_px(u) - ICON_PX)) / 2,
-            check: self.check.map(|(x, y)| (u.len(x), u.len(y))),
             system: u.rect(self.system),
             restore: u.rect(self.restore),
             ok: u.rect(self.ok),
@@ -136,7 +132,6 @@ pub(super) const GLASS: Geometry = Geometry {
     highlight_h: 0,
     icon_dy: 5,
     text_dy: 0,
-    check: Some((92, 534)),
     system: Rect::new(92, 481, 0, 20),
     restore: Rect::new(92, 503, 0, 20),
     ok: Rect::new(934, 569, 76, 23),
@@ -163,6 +158,9 @@ pub(super) const PAGE_ICON_X: i32 = 41;
 pub(super) const PAGE_NAME: Rect = Rect::new(67, 4, 400, 18);
 
 pub(super) const PAGE_TIP: Rect = Rect::new(67, 19, 400, 18);
+
+/// From the page's top.
+const PAGE_CHECK_Y: i32 = 534;
 
 /// The check box's label, from the box's left edge.
 pub(super) const PAGE_CHECK_LABEL: i32 = 19;
@@ -336,8 +334,7 @@ impl PageGeo {
 
     /// `check` is the box's size at 100%.
     pub(super) fn check(&self, check: i32) -> Rect {
-        let (_, y) = GLASS.check.unwrap_or_default();
-        Rect::new(self.margin(), y + self.dy, check, check)
+        Rect::new(self.margin(), PAGE_CHECK_Y + self.dy, check, check)
     }
 
     pub(super) fn band(&self) -> Rect {
@@ -409,8 +406,6 @@ impl TrayCustomize {
     /// narrower one wraps its heading and intro onto more lines, and one taller than the room keeps
     /// its band at the client's foot and scrolls the rest. Idempotent.
     pub fn fit(&mut self, text: &TextRenderer, px: u32) {
-        self.intro.clear();
-        self.heading.clear();
         self.restore_w = None;
         self.system_w = None;
         self.behaviour_w = None;
@@ -436,13 +431,8 @@ impl TrayCustomize {
         let g = self.page_geo();
         let width = g.u.len(g.list_w());
         let heading_px = px * HEADING_SCALE.0 / HEADING_SCALE.1;
-        if text.measure(&w.heading(), false, heading_px) > width {
-            self.heading = text::wrap(text, &w.heading(), width, heading_px);
-        }
-        let intro = &w.intro();
-        if text.measure(intro, false, px) > width {
-            self.intro = text::wrap(text, intro, width, px);
-        }
+        self.heading = text::wrap(text, &w.heading(), width, heading_px);
+        self.intro = text::wrap(text, &w.intro(), width, px);
         let g = self.page_geo();
         let full = g.content_h() + PAGE_BAND_H;
         let room = self.room.map_or(full, |r| g.u.within(r.1));

@@ -879,6 +879,7 @@ fn preview() {
         let px = theme.fonts.size_px;
         let mut t = sample(w);
         t.select(1);
+        t.fit(&text, px);
         let l = t.layout(&text, px, (0, 0));
         let (cw, ch) = t.client();
         let mut c = Canvas::new(cw as u32, ch as u32);
@@ -887,7 +888,8 @@ fn preview() {
     }
     let theme = glass_theme();
     let px = theme.fonts.size_px;
-    let draw = |t: &TrayCustomize, name: &str| {
+    let draw = |t: &mut TrayCustomize, name: &str| {
+        t.fit(&text, px);
         let l = t.layout(&text, px, (0, 0));
         let (cw, ch) = t.client();
         let mut c = Canvas::new(cw as u32, ch as u32);
@@ -897,12 +899,12 @@ fn preview() {
     let mut t = sample(Wording::Glass);
     t.motion(Some(Hit::Row(2)));
     t.pointer.motion(Some(Focus::Restore));
-    draw(&t, "hot");
+    draw(&mut t, "hot");
     t.click(Some(Hit::Row(0)));
-    draw(&t, "open");
+    draw(&mut t, "open");
     let mut t = sample(Wording::Glass);
     t.all_icons = Some(true);
-    draw(&t, "greyed");
+    draw(&mut t, "greyed");
     let theme = glass_theme().with_text_size(200);
     let px = theme.fonts.size_px;
     let mut t = sample(Wording::Glass);
@@ -956,7 +958,8 @@ fn the_intro_and_the_check_label_keep_their_descenders_at_every_text_size() {
             let theme = theme.with_text_size(pct);
             let px = theme.fonts.size_px;
             let e = entry("mail", "Mail", false, Behaviour::Show);
-            let t = TrayCustomize::new(w, vec![e], Vec::new(), None, theme.controls());
+            let mut t = TrayCustomize::new(w, vec![e], Vec::new(), None, theme.controls());
+            t.fit(&text, px);
             let l = t.layout(&text, px, (0, 0));
             let (cw, ch) = t.client();
             let mut c = Canvas::new(cw as u32, ch as u32);

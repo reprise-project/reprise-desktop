@@ -2,12 +2,11 @@ use crate::access::{
     self, Tree,
     accesskit::{Action, NodeId, Role},
 };
-use crate::controls::combo::{self, Combo};
+use crate::controls::combo;
 use crate::raster::Rect;
 use crate::text::TextRenderer;
 
 use super::layout::Layout;
-use super::refs;
 use super::{Focus, TrayCustomize, all_icons};
 
 impl TrayCustomize {
@@ -73,13 +72,12 @@ impl TrayCustomize {
             }
         }
         if self.is_page() && live {
-            let labels: Vec<String> = w.choices().iter().map(|&b| w.label(b)).collect();
             for &(i, field) in &lay.fields {
                 if lay.combo.as_ref().is_some_and(|(j, _)| *j == i) {
                     continue;
                 }
                 let e = &self.entries[i];
-                let row = Combo::new(&refs(&labels), w.index(e.behaviour, e.passive), labels.len());
+                let row = self.combo_of(e);
                 let cl = combo::layout(&row, field, &self.metrics);
                 combo::access(&row, &cl, text, px, tree, list, ("combo", i), None);
                 Self::name_combo(tree, list, row_ids[i], &e.name, i);
