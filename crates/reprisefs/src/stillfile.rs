@@ -9,7 +9,7 @@ use std::time::Duration;
 use image::ImageEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 pub use reprise_encode::Jxl;
-use reprise_encode::{BadReply, Channels, Format, Limits, Reply, Request};
+use reprise_encode::{BadReply, Channels, Limits, Reply, Request};
 use repriseconfine::helper::{self, signal_name};
 
 reprisexdg::names! {
@@ -275,7 +275,7 @@ fn jxl_encode(
         w,
         h,
         channels: px.channels(),
-        format: Format::Jxl(jxl),
+        jxl,
         profile: u32::try_from(profile.len()).unwrap_or(u32::MAX),
     };
     let limits = Limits { budget: budget as u64, deadline: JXL_DEADLINE };
@@ -643,7 +643,7 @@ mod tests {
         w: 2,
         h: 1,
         channels: Channels::Rgb,
-        format: Format::Jxl(Jxl { lossless: true, quality: 90, effort: 7 }),
+        jxl: Jxl { lossless: true, quality: 90, effort: 7 },
         profile: 0,
     };
 

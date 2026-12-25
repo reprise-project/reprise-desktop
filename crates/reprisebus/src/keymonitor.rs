@@ -115,11 +115,6 @@ pub struct Grabs {
     hidden: HashSet<u32>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum Refused {
-    TooManyGrabs,
-}
-
 impl Grabs {
     fn client(&mut self, name: &str) -> &mut Client {
         let i = match self.clients.iter().position(|c| c.name == name) {
@@ -140,15 +135,15 @@ impl Grabs {
         self.client(name).grab_all = on;
     }
 
-    /// Drops modifiers outside [`READER_KEYS`].
+    /// Drops modifiers outside [`READER_KEYS`]. The error is the bus reply's text.
     pub fn set_key_grabs(
         &mut self,
         name: &str,
         mut modifiers: Vec<u32>,
         keystrokes: Vec<(u32, u32)>,
-    ) -> Result<(), Refused> {
+    ) -> Result<(), &'static str> {
         if modifiers.len() > MAX_MODIFIERS || keystrokes.len() > MAX_KEYSTROKES {
-            return Err(Refused::TooManyGrabs);
+            return Err("TooManyGrabs");
         }
         modifiers.retain(|m| READER_KEYS.contains(m));
         let c = self.client(name);
@@ -461,11 +456,11 @@ impl Monitor {
         &self,
         hdr: &Header<'_>,
         conn: &Connection,
-        f: impl FnOnce(&mut Grabs, &str) -> Result<(), Refused>,
+        f: impl FnOnce(&mut Grabs, &str) -> Result<(), &'static str>,
     ) -> zbus::fdo::Result<()> {
         let sender = self.admit(hdr, conn).await?;
         f(&mut lock(&self.grabs), &sender)
-            .map_err(|r| zbus::fdo::Error::LimitsExceeded(format!("{r:?}")))?;
+            .map_err(|why| zbus::fdo::Error::LimitsExceeded(why.into()))?;
         if crate::name_owner(conn, TRUSTED).await.as_deref() != Some(sender.as_str()) {
             lock(&self.grabs).forget(&sender);
         }
@@ -749,7 +744,7 @@ mod tests {
     fn grabs_are_capped() {
         let mut g = Grabs::default();
         let many = vec![(S, 0); MAX_KEYSTROKES + 1];
-        assert_eq!(g.set_key_grabs(":1.1", vec![], many), Err(Refused::TooManyGrabs));
+        assert_eq!(g.set_key_grabs(":1.1", vec![], many), Err("TooManyGrabs"));
     }
 
     mod bus {
