@@ -782,10 +782,10 @@ mod tests {
         assert_eq!(code, std::process::ExitCode::SUCCESS, "SIGTERM still stops it");
     }
 
-    /// The exit statuses `unit` (under data/systemd) does not restart on.
+    /// The exit statuses `unit` (under data/systemd/user) does not restart on.
     fn restart_prevented(unit: &str) -> Vec<u8> {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../data/systemd")
+            .join("../../../data/systemd/user")
             .join(unit);
         let text = std::fs::read_to_string(path).unwrap();
         (text.lines())

@@ -1313,7 +1313,7 @@ mod tests {
 
     /// The ports systemd binds for the socket at boot: the shipped unit's, then the drop-in's.
     fn boot_ports(drop_in: &Path) -> Vec<u16> {
-        let unit = include_str!("../../../../data/systemd/reprise-login-rdp.socket");
+        let unit = include_str!("../../../../data/systemd/system/reprise-login-rdp.socket");
         let drop_in = std::fs::read_to_string(drop_in).unwrap_or_default();
         let mut ports = Vec::new();
         for line in unit.lines().chain(drop_in.lines()) {

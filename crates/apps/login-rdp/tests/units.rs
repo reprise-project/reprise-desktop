@@ -35,7 +35,7 @@ fn assert_has(unit: &str, name: &str, wanted: &[&str]) {
 
 #[test]
 fn the_front_unit_runs_unprivileged_and_sandboxed() {
-    let unit = data("systemd/reprise-login-rdp.service");
+    let unit = data("systemd/system/reprise-login-rdp.service");
     assert_is(
         &unit,
         "Unit",
@@ -100,7 +100,7 @@ fn the_front_unit_runs_unprivileged_and_sandboxed() {
 
 #[test]
 fn the_front_port_is_held_by_its_socket_from_boot() {
-    let socket = data("systemd/reprise-login-rdp.socket");
+    let socket = data("systemd/system/reprise-login-rdp.socket");
     assert_is(
         &socket,
         "Socket",
@@ -115,7 +115,7 @@ fn the_front_port_is_held_by_its_socket_from_boot() {
 
 #[test]
 fn the_handover_socket_is_owner_only() {
-    let socket = data("systemd/reprise-rdp-handover.socket");
+    let socket = data("systemd/user/reprise-rdp-handover.socket");
     assert_has(
         &socket,
         "Socket",
@@ -126,7 +126,7 @@ fn the_handover_socket_is_owner_only() {
 
 #[test]
 fn the_handover_service_starts_without_waiting_for_the_compositor() {
-    let service = data("systemd/reprise-rdp-handover.service");
+    let service = data("systemd/user/reprise-rdp-handover.service");
     assert_is(
         &service,
         "Service",
@@ -148,13 +148,13 @@ fn the_handover_service_starts_without_waiting_for_the_compositor() {
 
 #[test]
 fn the_handover_service_is_not_restarted_after_it_refuses_its_hand_overs() {
-    let service = data("systemd/reprise-rdp-handover.service");
+    let service = data("systemd/user/reprise-rdp-handover.service");
     assert_has(&service, "Service", &["RestartPreventExitStatus=75"]);
 }
 
 #[test]
 fn the_handover_service_has_no_start_limit() {
-    let service = data("systemd/reprise-rdp-handover.service");
+    let service = data("systemd/user/reprise-rdp-handover.service");
     assert_is(
         &service,
         "Unit",

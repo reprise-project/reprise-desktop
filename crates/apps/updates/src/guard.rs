@@ -531,15 +531,13 @@ mod tests {
     fn own_holds_every_name_the_packaging_installs_as() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../packaging");
         let mut found = BTreeSet::new();
-        for pkgbuild in ["arch/PKGBUILD", "arch/local/PKGBUILD"] {
-            let text = std::fs::read_to_string(root.join(pkgbuild)).expect("the PKGBUILD reads");
-            for line in text.lines() {
-                for key in ["pkgname=", "provides="] {
-                    if let Some(v) = line.strip_prefix(key) {
-                        let v = v.trim_matches(['(', ')']);
-                        found
-                            .extend(v.split_whitespace().map(|n| n.trim_matches('\'').to_string()));
-                    }
+        let pkgbuild =
+            std::fs::read_to_string(root.join("arch/PKGBUILD")).expect("the PKGBUILD reads");
+        for line in pkgbuild.lines().map(str::trim) {
+            for key in ["pkgname=", "provides="] {
+                if let Some(v) = line.strip_prefix(key) {
+                    let v = v.trim_matches(['(', ')']);
+                    found.extend(v.split_whitespace().map(|n| n.trim_matches('\'').to_string()));
                 }
             }
         }

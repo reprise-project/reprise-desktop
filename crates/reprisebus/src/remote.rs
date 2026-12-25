@@ -232,7 +232,7 @@ pub fn failed_notice(ended: &Ended, enabled: bool, session: bool) -> Option<Stri
     Some(format!("{why} The journal has the details."))
 }
 
-/// The `OnFailure=` handler of [`UNIT`] (data/systemd/reprise-rdp-failed.service): a notice
+/// The `OnFailure=` handler of [`UNIT`] (data/systemd/user/reprise-rdp-failed.service): a notice
 /// saying why the server is off, per [`failed_notice`]. The process's exit status.
 pub fn tell_failed() -> i32 {
     let ended = Ended::from_monitor(|k| std::env::var(k).ok());
