@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crate::art::{logo, userpic};
 use crate::blue::Tone;
 use crate::blue::powerpanel::{self, Glaze, Hue, Mark, RIM, TileState, glaze, title_text};
-use crate::blue::scheme::Scheme;
+use crate::blue::scheme::{LIT_INK, Scheme};
 use crate::cues::Cues;
 use crate::logon::{
     Change, Logon, LogonLayout, Notes, Part, Plan, Screen, Show, Slice, UserNote, Window,
@@ -646,7 +646,7 @@ fn draw_titled(
         title,
         px,
         name_px: theme.text.px(NAME_PX) * s as u32,
-        ink: sc.welcome_text,
+        ink: LIT_INK,
     };
     let backdrop = cached_backdrop(sc, o.width, o.height, s, !m.over_picture);
     if m.over_picture {
