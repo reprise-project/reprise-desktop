@@ -145,7 +145,7 @@ pub fn remove(files: &[PathBuf]) -> Result<(), String> {
     let mut trashing = reprisefs::trash::Trashing::begin();
     for f in files {
         match trashing.trash(f, None) {
-            Ok(_) => log::info!("moved {} to the Recycle Bin", f.display()),
+            Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && !f.exists() => {}
             Err(e) => drop(first.get_or_insert(e.to_string())),
         }

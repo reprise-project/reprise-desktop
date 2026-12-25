@@ -107,10 +107,7 @@ impl ImportApp {
         };
         let picked: Vec<_> = checked.iter().filter_map(|&i| plan.writes.get(i)).collect();
         let (line, wrote) = match import::write(&self.config, self.quick.as_deref(), &picked) {
-            Ok(()) => {
-                log::info!("imported {} {} settings", picked.len(), plan.name);
-                (tr!("imported", count = picked.len(), desktop = plan.name), true)
-            }
+            Ok(()) => (tr!("imported", count = picked.len(), desktop = plan.name), true),
             Err(e) => {
                 log::warn!("import from {}: {e}", plan.name);
                 (tr!("import-failed", error = e.to_string()), false)

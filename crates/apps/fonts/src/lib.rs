@@ -209,7 +209,6 @@ impl Viewer {
         self.job = None;
         self.install = match done {
             Done::Installed(Ok(at)) => {
-                log::info!("installed {}", at.display());
                 self.removed.retain(|f| *f != at);
                 self.added = Some(at);
                 Install::User

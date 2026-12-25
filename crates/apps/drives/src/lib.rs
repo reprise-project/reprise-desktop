@@ -324,7 +324,6 @@ impl DrivesApp {
         end_offers(self.tray.as_ref(), &mut self.space_asks, |r| round.over.contains(&r.dev));
         for r in round.warn {
             let (summary, body) = space::balloon(&r);
-            log::info!("{body}");
             let tag = self.tag();
             if let Some(t) = &self.tray {
                 let buttons = space::buttons(&r);
