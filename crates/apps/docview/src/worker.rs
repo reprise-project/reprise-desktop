@@ -15,7 +15,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use repriseapp::Poster;
 
-use crate::client::{Deadlines, OpenError, PageError, Program, Session};
+use crate::client::{Deadlines, OpenError, PageError, Program, Renderer};
 use crate::proto::{Ask, Glyph, Opened, Password};
 use crate::render::{Args, Limits};
 
@@ -103,7 +103,7 @@ impl<K: Clone + PartialEq + Send + 'static> Worker<K> {
         let theirs = shared.clone();
         std::thread::Builder::new()
             .name("docview-render".into())
-            .spawn(move || work(&theirs, &Renderer { program, deadlines }, &post))
+            .spawn(move || work(&theirs, &program, deadlines, &post))
             .expect("spawn the render thread");
         Worker { shared }
     }
@@ -192,27 +192,16 @@ enum Next<K> {
     Draw(u64, Want<K>, Arc<AtomicBool>),
 }
 
-struct Renderer {
-    program: Program,
-    deadlines: Deadlines,
-}
-
-#[derive(Default)]
-struct Held {
-    session: Option<Session>,
-    bytes: Option<Arc<Vec<u8>>>,
-    password: Password,
-}
-
 fn work<K: Clone + PartialEq>(
     shared: &(Mutex<State<K>>, Condvar),
-    renderer: &Renderer,
+    program: &Program,
+    deadlines: Deadlines,
     post: &Poster<Msg<K>>,
 ) {
     let (lock, wake) = shared;
-    let mut held = Held::default();
+    let mut held: Option<Renderer> = None;
     // The document before `held`, until the viewer shows `held` or opens past it.
-    let mut before: Option<Held> = None;
+    let mut before: Option<Renderer> = None;
     loop {
         let (next, shown, passed) = {
             let Ok(mut s) = lock.lock() else { return };
@@ -243,13 +232,13 @@ fn work<K: Clone + PartialEq>(
         if shown {
             before = None;
         } else if passed && let Some(b) = before.take() {
-            held = b;
+            held = Some(b);
         }
         match next {
             Next::Open(generation, path, key, stop) => {
                 // The old session lives on through the open, so a file that fails leaves it to
                 // draw the document before without parsing it again.
-                let (opened, read) = open(renderer, &path, &key, &stop);
+                let (opened, read) = open(program, deadlines, &path, key, &stop);
                 let Ok(mut s) = lock.lock() else { return };
                 s.opening = false;
                 let wanted = s.generation == generation;
@@ -257,20 +246,21 @@ fn work<K: Clone + PartialEq>(
                     s.committed = generation;
                 }
                 drop(s);
-                let doc = opened.map(|s| {
-                    let doc = s.doc.clone();
+                let doc = opened.map(|(doc, r)| {
                     // An open given up leaves the document before it to draw too.
                     if wanted {
-                        let new = Held { session: Some(s), bytes: read.clone(), password: key };
-                        before = Some(std::mem::replace(&mut held, new));
+                        before = held.replace(r);
                     }
                     doc
                 });
                 post.post(Msg::Opened { generation, doc, bytes: read });
             }
             Next::Draw(generation, want, stop) => {
-                let file = held.bytes.as_deref().map(|b| (b, &held.password));
-                let got = draw(renderer, &mut held.session, file, want.job, &stop);
+                let r = held.as_mut().expect("a want comes after its document");
+                let got = r.ask(&stop, |s| match want.job {
+                    Job::Draw(ask) => s.render_unless(&ask, &stop).map(Got::Pixels),
+                    Job::Text(page) => s.text_unless(page, &stop).map(Got::Glyphs),
+                });
                 let Ok(mut s) = lock.lock() else { return };
                 s.drawing = None;
                 if matches!(got, Err(PageError::Stopped)) {
@@ -296,14 +286,15 @@ pub fn args(file: u64) -> Args {
     }
 }
 
-/// A session on `path` with its `password`, given up once `stop` is set, and its bytes when they
+/// The document at `path` and its renderer, given up once `stop` is set, and its bytes when they
 /// could be read.
 fn open(
-    r: &Renderer,
+    program: &Program,
+    deadlines: Deadlines,
     path: &Path,
-    password: &Password,
+    password: Password,
     stop: &AtomicBool,
-) -> (Result<Session, OpenError>, Option<Arc<Vec<u8>>>) {
+) -> (Result<(Opened, Renderer), OpenError>, Option<Arc<Vec<u8>>>) {
     let bytes = match read(path) {
         Ok(b) => Arc::new(b),
         Err(e) => {
@@ -316,9 +307,10 @@ fn open(
             return (Err(why), None);
         }
     };
-    let args = args(bytes.len() as u64);
-    let s = Session::open_unless(&r.program, &args, &bytes, password, r.deadlines, stop);
-    (s, Some(bytes))
+    let program = program.clone();
+    let mut r = Renderer { program, deadlines, bytes: bytes.clone(), password, session: None };
+    let doc = r.started(stop).map(|s| s.doc.clone());
+    (doc.map(|doc| (doc, r)), Some(bytes))
 }
 
 /// The regular file at `path`, at most [`MAX_FILE`] bytes; a FIFO or a device is refused
@@ -326,53 +318,4 @@ fn open(
 fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     let file = reprisefs::ops::open_regular(path)?;
     repriseapp::decode::read_capped_from(file, MAX_FILE)
-}
-
-/// `job` done by the session, started again from `file`, its bytes and password, when the last
-/// one was lost, and once more when it is lost for a cause that is not the page's.
-fn draw(
-    r: &Renderer,
-    session: &mut Option<Session>,
-    file: Option<(&Vec<u8>, &Password)>,
-    job: Job,
-    stop: &AtomicBool,
-) -> Result<Got, PageError> {
-    let drawn = draw_once(r, session, file, job, stop);
-    match drawn {
-        Err(PageError::Spent(why)) => {
-            log::info!("the renderer starts again: {why}");
-            draw_once(r, session, file, job, stop)
-        }
-        drawn => drawn,
-    }
-}
-
-fn draw_once(
-    r: &Renderer,
-    session: &mut Option<Session>,
-    file: Option<(&Vec<u8>, &Password)>,
-    job: Job,
-    stop: &AtomicBool,
-) -> Result<Got, PageError> {
-    if session.is_none() {
-        let (b, key) = file.ok_or_else(|| PageError::Lost("no document".into()))?;
-        let args = args(b.len() as u64);
-        let s =
-            Session::open_unless(&r.program, &args, b, key, r.deadlines, stop).map_err(|e| {
-                match stop.load(Ordering::Relaxed) {
-                    true => PageError::Stopped,
-                    false => PageError::Spent(format!("the renderer did not start again: {e:?}")),
-                }
-            })?;
-        *session = Some(s);
-    }
-    let s = session.as_mut().expect("a session");
-    let drawn = match job {
-        Job::Draw(ask) => s.render_unless(&ask, stop).map(Got::Pixels),
-        Job::Text(page) => s.text_unless(page, stop).map(Got::Glyphs),
-    };
-    if matches!(drawn, Err(PageError::Lost(_) | PageError::Spent(_) | PageError::Stopped)) {
-        *session = None;
-    }
-    drawn
 }
