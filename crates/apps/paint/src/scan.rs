@@ -408,15 +408,15 @@ impl Paint {
         let (Some(scan), Some((_, f))) = (self.scan.as_mut(), self.dialog.as_mut()) else {
             return Reply::none();
         };
-        let out = match repriseapp::keys::form_input(f, &ev, ctx) {
-            Some(form::Event::Cancel | form::Event::Pressed(CANCEL)) => return self.close_dialog(),
-            Some(form::Event::Changed(DEVICE)) => {
+        let out = match repriseapp::keys::dialog_input(f, &ev, ctx) {
+            form::Event::Cancel | form::Event::Pressed(CANCEL) => return self.close_dialog(),
+            form::Event::Changed(DEVICE) => {
                 if let Some(i) = f.combo_selected(DEVICE) {
                     scan.pick_device(i);
                 }
                 Reply::redraw()
             }
-            Some(form::Event::Pressed(PREVIEW)) => {
+            form::Event::Pressed(PREVIEW) => {
                 let dpi = scan.caps.resolutions.preview();
                 if let Some(req) =
                     (scan.phase == Phase::Ready).then(|| scan.request(f, dpi)).flatten()
@@ -425,13 +425,13 @@ impl Paint {
                 }
                 Reply::redraw()
             }
-            Some(form::Event::Default | form::Event::Pressed(SCAN))
+            form::Event::Default | form::Event::Pressed(SCAN)
                 if scan.phase == Phase::Ready && scan.camera(f).is_some() =>
             {
                 scan.open_camera(f);
                 Reply::redraw()
             }
-            Some(form::Event::Default | form::Event::Pressed(SCAN)) => {
+            form::Event::Default | form::Event::Pressed(SCAN) => {
                 if let Some(req) =
                     (scan.phase == Phase::Ready).then(|| scan.request(f, None)).flatten()
                 {
@@ -439,8 +439,8 @@ impl Paint {
                 }
                 Reply::redraw()
             }
-            Some(form::Event::None) | None => return Reply::none(),
-            Some(_) => Reply::redraw(),
+            form::Event::None => return Reply::none(),
+            _ => Reply::redraw(),
         };
         scan.sync(f);
         out

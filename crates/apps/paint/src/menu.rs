@@ -271,7 +271,7 @@ impl Paint {
             }
             (title::HELP, row::ABOUT) => {
                 let title = tr!("menu-about").replace('&', "");
-                (self.about).open(title, &tr!("name"), self.app_icon.clone())
+                (self.about).open(title, &tr!("name"), repriseapp::program_icon("reprise-paint"))
             }
             _ => {}
         }

@@ -33,7 +33,7 @@ use repriseapp::decode::Decoders;
 use repriseapp::filedlg::Host;
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
-use repriseapp::oneshot::{self, MsgBox};
+use repriseapp::oneshot::MsgBox;
 use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
 use repriseapp::stamp::{Seen, Stamp};
@@ -50,11 +50,9 @@ use reprisekit::controls::sizehandles;
 use reprisekit::look::Paint as Look;
 use reprisekit::pointer::{DoubleClick, Interaction};
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 const PROMPT: WinId = WinId::named("prompt");
@@ -241,13 +239,6 @@ struct Paint {
     /// With the selection that Edit > Copy To writes.
     saveas: Option<(FileDlg, Option<Bitmap>)>,
     host: Host,
-    dialog_text: Rc<TextRenderer>,
-    forms: Theme,
-    app_icon: Option<Canvas>,
-    warn_icon: Option<Canvas>,
-    info_icon: Option<Canvas>,
-    /// The icon scale these three were fetched at.
-    icons_scale: i32,
     glyphs: view::Glyphs,
     /// Shown in place of the menu bar, tool box and colour box under a look with ribbon art.
     ribbon: reprisekit::controls::ribbon::Ribbon,
@@ -349,12 +340,6 @@ impl Paint {
             open: None,
             saveas: None,
             host: Host::default(),
-            dialog_text: repriseapp::start_text(),
-            forms: Theme::default(),
-            app_icon: None,
-            warn_icon: None,
-            info_icon: None,
-            icons_scale: 0,
             glyphs: view::Glyphs::default(),
             decoders: Decoders::default_set(),
             scan: None,
@@ -367,26 +352,8 @@ impl Paint {
         paint
     }
 
-    fn follow(&mut self, ctx: &Ctx) {
-        self.forms = ctx.forms();
-        self.screen = ctx.output_size;
-    }
-
     fn prime(&mut self, ctx: &mut Ctx) {
-        self.follow(ctx);
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.app_icon = ctx.icons.get("reprise-paint", 32);
-            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
-            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
-        }
-        for (b, what) in self.prompt.iter_mut() {
-            if b.fields.icon.is_none() {
-                b.fields.icon = match what {
-                    Prompt::Working => self.info_icon.clone(),
-                    _ => self.warn_icon.clone(),
-                };
-            }
-        }
+        self.screen = ctx.output_size;
         self.host.icons.prime(&mut ctx.icons);
         if ribbon::shown(&ctx.theme) {
             self.ribbon_icons.load(&mut ctx.icons);
@@ -414,10 +381,6 @@ impl Paint {
             [zipped, self.save_woke(), self.load_woke(ctx), self.effect_woke(), self.scan_woke()];
         landed.into_iter().flatten().fold(Reply { redraw_all, ..Reply::none() }, Reply::and)
     }
-
-    fn form_look(&self) -> Look<'_> {
-        self.forms.paint()
-    }
 }
 
 impl App for Paint {
@@ -439,8 +402,8 @@ impl App for Paint {
         "reprise.paint".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.forms.text.size(view::INITIAL_SIZE)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(view::INITIAL_SIZE)
     }
 
     fn start(&mut self, waker: Waker) -> Start {
@@ -463,14 +426,14 @@ impl App for Paint {
             kids.push(Child::sheet(
                 FONTS,
                 tr!("title-fonts"),
-                self.forms.text.size(dialogs::FONTS_CLIENT),
+                ctx.form_units().size(dialogs::FONTS_CLIENT),
             ));
         }
         if let Some((kind, _)) = &self.dialog {
-            kids.push(Child::modal(DIALOG, kind.title(), self.forms.text.size(kind.client())));
+            kids.push(Child::modal(DIALOG, kind.title(), ctx.form_units().size(kind.client())));
         }
         if let Some((d, _)) = &self.edit_colors {
-            kids.push(d.child(COLORS, self.forms.text));
+            kids.push(d.child(COLORS, ctx.form_units()));
         }
         kids.extend(self.about.child(ctx));
         for id in [OPEN, SAVEAS] {
@@ -502,7 +465,6 @@ impl App for Paint {
         if !hover {
             self.touched += 1;
         }
-        self.dialog_text = ctx.text.clone();
         if win == MAIN {
             self.main_size = ctx.size;
         }
@@ -533,10 +495,10 @@ impl App for Paint {
         let reply = match win {
             _ if self.zip_save.owns(win) => self.zip_save.event(&ev, ctx),
             _ if self.printing.owns(win) => self.print_event(win, ev, ctx),
-            _ if self.prompt.owns(win) => self.prompt_event(win, ev),
+            _ if self.prompt.owns(win) => self.prompt_event(win, ev, ctx),
             DIALOG => self.dialog_event(ev, ctx),
             FONTS => self.fonts_event(ev, ctx),
-            w if self.about.owns(w) => self.about.event(&ev, &self.dialog_text, &self.forms),
+            w if self.about.owns(w) => self.about.event(&ev, &ctx.text, &ctx.forms()),
             COLORS => self.colors_event(ev, ctx),
             OPEN => self.open_event(ev, ctx),
             SAVEAS => self.saveas_event(ev, ctx),
@@ -552,36 +514,18 @@ impl App for Paint {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.dialog_text = ctx.text.clone();
-        self.follow(ctx);
-        let cs = &ctx.theme.colors;
-        let px = self.forms.fonts.size_px;
         match win {
             _ if self.zip_save.owns(win) => self.zip_save.draw(c, ctx),
             _ if self.printing.owns(win) => self.printing.draw(win, c, ctx),
-            _ if self.prompt.owns(win) => self.prompt.draw(c, &self.forms, &self.dialog_text),
-            DIALOG | FONTS => {
-                c.fill_rect(c.bounds(), cs.button_face);
-                let f = match win {
-                    DIALOG => self.dialog.as_ref().map(|(_, f)| f),
-                    _ => self.fonts.as_ref(),
-                };
-                if let Some(f) = f {
-                    form::draw(c, &self.dialog_text, &self.form_look(), f, true, px);
-                }
-            }
+            _ if self.prompt.owns(win) => self.prompt.draw(c, &ctx.forms(), &ctx.text),
+            DIALOG | FONTS => repriseapp::draw_form_of(self, win, c, ctx),
             COLORS => {
                 if let Some((d, _)) = &self.edit_colors {
-                    d.draw(c, &self.dialog_text, &self.form_look(), px);
+                    let forms = ctx.forms();
+                    d.draw(c, &ctx.text, &forms.paint(), forms.fonts.size_px);
                 }
             }
-            w if self.about.owns(w) => self.about.draw(c, &self.forms, &self.dialog_text),
-            OPEN | SAVEAS => {
-                if let Some(d) = self.file_dlg(win) {
-                    let r = Rect::new(0, 0, d.client().0, d.client().1);
-                    d.draw(c, &self.dialog_text, &self.form_look(), r, px);
-                }
-            }
+            w if self.about.owns(w) => self.about.draw(c, &ctx.forms(), &ctx.text),
             _ => {
                 if ribbon::shown(&ctx.theme) {
                     self.sync_ribbon(ctx, Some(c.scale()));
@@ -699,13 +643,12 @@ impl Extended for Paint {
     }
 
     fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
-        let px = Some(self.forms.fonts.size_px);
         let form = match win {
             DIALOG => self.dialog.as_mut().map(|(_, f)| f)?,
             FONTS => self.fonts.as_mut()?,
             _ => return self.printing.drop_form(win),
         };
-        Some(DropForm { form, px })
+        Some(DropForm { form, px: None })
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
@@ -718,33 +661,17 @@ impl Extended for Paint {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        self.follow(ctx);
-        let (dt, fpx) = (&self.dialog_text, self.forms.fonts.size_px);
         match win {
             _ if self.zip_save.owns(win) => self.zip_save.access(tree, ctx),
             _ if self.printing.owns(win) => self.printing.access(win, tree, ctx),
-            _ if self.prompt.owns(win) => self.prompt.access(tree, dt, &self.forms),
-            DIALOG => {
-                if let Some((_, f)) = &self.dialog {
-                    oneshot::access_form(f, tree, dt, fpx);
-                }
-            }
-            FONTS => {
-                if let Some(f) = &self.fonts {
-                    oneshot::access_form(f, tree, dt, fpx);
-                }
-            }
+            _ if self.prompt.owns(win) => self.prompt.access(tree, &ctx.text, &ctx.forms()),
+            DIALOG | FONTS => repriseapp::access_form_of(self, win, tree, ctx),
             COLORS => {
                 if let Some((d, _)) = &self.edit_colors {
-                    d.access(tree, dt, fpx);
+                    d.access(tree, &ctx.text, ctx.form_units().px(ctx.base_px()));
                 }
             }
-            w if self.about.owns(w) => self.about.access(tree, dt, &self.forms),
-            OPEN | SAVEAS => {
-                if let Some(d) = self.file_dlg(win) {
-                    d.access(tree, Rect::new(0, 0, d.client().0, d.client().1), dt, fpx);
-                }
-            }
+            w if self.about.owns(w) => self.about.access(tree, &ctx.text, &ctx.forms()),
             _ => self.access_main(tree, ctx),
         }
     }
@@ -756,7 +683,6 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let path = args.into_iter().next().map(PathBuf::from);
     let mut paint = Paint::new(path);
-    paint.forms = repriseapp::start_forms();
     paint.state_path = Some(state::path());
     paint.restore();
     paint.rescue_dir = reprisefs::recovery::dir("paint");
