@@ -4,9 +4,11 @@ use crate::takeback::GivesWay;
 use reprisebus::mutex::lock;
 use reprisebus::units::SESSION_TARGET;
 use reprisefs::apps::AppId;
+use reprisexdg::worker::Worker;
 use std::collections::{BTreeSet, HashSet};
 use std::os::unix::process::CommandExt;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex};
 
 /// Still to be reaped, by pid and log name. No `SIGCHLD`/`SIG_IGN` disposition instead: it survives
 /// exec, and Xwayland waits on `xkbcomp`, which fails with `ECHILD` when children are auto-reaped.
@@ -285,7 +287,6 @@ impl SessionEnv {
         SessionEnv {
             locale: session_locale(get),
             wayland_display,
-            x11: None,
             desktop: std::env::var("XDG_CURRENT_DESKTOP")
                 .ok()
                 .filter(|v| !v.is_empty())
@@ -300,13 +301,9 @@ impl SessionEnv {
             icons: icons.into(),
             cursor,
             qt_platform_theme: crate::config::TOOLKIT_AUTO.into(),
-            qt_generated: None,
             qt_inherited: get("QT_QPA_PLATFORMTHEME").is_some(),
             text_size: 100,
             qt_font_dpi_inherited: get(QT_FONT_DPI).is_some(),
-            x11_scaled: false,
-            renderer: "",
-            gl_renderer: String::new(),
             config: reprisefs::configfile::path()
                 .into_os_string()
                 .into_string()
@@ -322,12 +319,10 @@ impl SessionEnv {
                 reprisebus::logind::session_record,
             ),
             reprise_login: get(repriselogin::SOCKET_ENV).is_some(),
-            refuses_programs: false,
             session_id: reprisefs::scope::launch_session(),
-            defers_user_units: false,
             proxy_owed: proxy.is_none(),
             proxy: proxy.unwrap_or_default(),
-            proxy_gone: Vec::new(),
+            ..SessionEnv::default()
         }
     }
 
@@ -671,7 +666,8 @@ pub fn theme_portal_gtk(env: &SessionEnv, theme: &str) {
 }
 
 /// One at a time, so a burst of look changes ends with one restart that reads the last drop-in.
-static PORTAL_GTK_RESTART: Rerun = Rerun::new(|| run_to_end(&portal_gtk_restart()));
+static PORTAL_GTK_RESTART: LazyLock<Rerun> =
+    LazyLock::new(|| Rerun::new("GTK portal", || run_to_end(&portal_gtk_restart())));
 
 /// `reset-failed` clears the unit's start limit (5 starts in 10 s by default), which back-to-back
 /// restarts would trip.
@@ -685,42 +681,31 @@ fn portal_gtk_restart() -> Vec<String> {
     ]
 }
 
-/// Runs on a thread of its own, one at a time; requests during a run make one more run after it.
+/// Runs off the loop, one at a time; requests during a run make one more run after it.
 struct Rerun {
+    worker: Worker,
+    /// Asked for and not begun.
+    queued: AtomicBool,
     job: fn(),
-    state: Mutex<RerunState>,
-}
-
-struct RerunState {
-    running: bool,
-    again: bool,
 }
 
 impl Rerun {
-    const fn new(job: fn()) -> Self {
-        Self { job, state: Mutex::new(RerunState { running: false, again: false }) }
+    fn new(name: &'static str, job: fn()) -> Rerun {
+        Rerun { worker: Worker::new(name), queued: AtomicBool::new(false), job }
     }
 
-    /// Returns the thread when one started.
-    fn request(&'static self) -> Option<std::thread::JoinHandle<()>> {
-        {
-            let mut s = lock(&self.state);
-            if s.running {
-                s.again = true;
-                return None;
-            }
-            s.running = true;
+    fn request(&'static self) {
+        if self.queued.swap(true, Ordering::AcqRel) {
+            return;
         }
-        Some(std::thread::spawn(move || {
-            loop {
-                (self.job)();
-                let mut s = lock(&self.state);
-                if !std::mem::take(&mut s.again) {
-                    s.running = false;
-                    return;
-                }
-            }
-        }))
+        let run = self.worker.send(|| {
+            self.queued.store(false, Ordering::Release);
+            (self.job)();
+        });
+        // A run that found no thread is dropped and takes no flag down.
+        if run.finished() {
+            self.queued.store(false, Ordering::Release);
+        }
     }
 }
 
@@ -2421,32 +2406,14 @@ mod tests {
             desktop: "reprise".into(),
             colors: "k=v".into(),
             interface: reprisekit::interface::Interface::Classic,
-            blue_variant: reprisekit::blue::Variant::Blue,
-            mode: Default::default(),
-            glass_material: Default::default(),
-            glass_style: Default::default(),
-            opaque_max: false,
             icons: "retro-icons".into(),
             cursor: ("default".into(), 24),
             qt_platform_theme: "auto".into(),
-            qt_generated: None,
-            qt_inherited: false,
             text_size: 100,
-            qt_font_dpi_inherited: false,
-            x11_scaled: false,
             renderer: "vulkan",
-            gl_renderer: String::new(),
             config: "/srv/test/config.toml".into(),
             login: vec![("XDG_SEAT", "seat0".into())],
-            locale: Vec::new(),
-            logind_session: None,
-            reprise_login: false,
-            refuses_programs: false,
-            session_id: None,
-            defers_user_units: false,
-            proxy: Vec::new(),
-            proxy_gone: Vec::new(),
-            proxy_owed: false,
+            ..SessionEnv::default()
         }
     }
 
@@ -3961,13 +3928,7 @@ mod tests {
 
     #[test]
     fn command_exports_token_when_given() {
-        let launch = Launch {
-            token: Some("tok-1".into()),
-            by_key: false,
-            turns: 0,
-            output: None,
-            tells: None,
-        };
+        let launch = Launch { token: Some("tok-1".into()), ..Launch::bare(0) };
         let c = command("true", &env(None), Some(&launch)).unwrap();
         assert_eq!(env_of(&c, "XDG_ACTIVATION_TOKEN"), Some(Some("tok-1".into())));
         assert_eq!(env_of(&c, "DESKTOP_STARTUP_ID"), Some(Some("tok-1".into())));
@@ -4007,8 +3968,7 @@ mod tests {
     #[test]
     fn command_marks_only_a_start_by_key() {
         let key = |by_key| {
-            let launch =
-                Launch { token: Some("t".into()), by_key, turns: 0, output: None, tells: None };
+            let launch = Launch { token: Some("t".into()), by_key, ..Launch::bare(0) };
             env_of(
                 &command("true", &env(None), Some(&launch)).unwrap(),
                 reprisebus::instance::KEYBOARD_LAUNCH_ENV,
@@ -4199,20 +4159,26 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static RUNS: AtomicUsize = AtomicUsize::new(0);
         static HOLD: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        static RERUN: super::Rerun = super::Rerun::new(|| {
-            RUNS.fetch_add(1, Ordering::SeqCst);
-            drop(super::lock(&HOLD));
+        static RERUN: super::LazyLock<super::Rerun> = super::LazyLock::new(|| {
+            super::Rerun::new("test", || {
+                RUNS.fetch_add(1, Ordering::SeqCst);
+                drop(super::lock(&HOLD));
+            })
         });
+        let runs_after = || {
+            RERUN.worker.send(|| ()).wait(std::time::Duration::from_secs(5)).expect("the runs end");
+            RUNS.load(Ordering::SeqCst)
+        };
         let held = super::lock(&HOLD);
-        let first = RERUN.request().expect("an idle job starts a thread");
+        RERUN.request();
+        reprisebus::testbus::until("the first run", || RUNS.load(Ordering::SeqCst) == 1);
         for _ in 0..5 {
-            assert!(RERUN.request().is_none(), "a request during a run waits");
+            RERUN.request();
         }
         drop(held);
-        first.join().unwrap();
-        assert_eq!(RUNS.load(Ordering::SeqCst), 2);
-        RERUN.request().expect("idle again").join().unwrap();
-        assert_eq!(RUNS.load(Ordering::SeqCst), 3);
+        assert_eq!(runs_after(), 2);
+        RERUN.request();
+        assert_eq!(runs_after(), 3, "idle again");
     }
 
     #[test]
