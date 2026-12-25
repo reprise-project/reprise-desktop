@@ -1,35 +1,17 @@
-//! File search by name, for the launcher's file rows and the Glass Start
-//! menu. External tools do the work: `plocate` when its database exists and
-//! the folder is not one `updatedb` prunes, then `fd`, which walks the whole
-//! folder. Both match each word of the text as a
-//! substring of the file name, in any order, or, when the text holds `*` or
-//! `?`, the whole text as a glob over the whole name ([`name_matches`]),
-//! ignoring case and accents. A letter that may
-//! carry accents makes the words regexes ([`pattern`]). fd takes them, its
-//! walk costing what it did. plocate first answers the literal words from its
-//! index; a [`Query::scan`] search then also scans its whole database with the
-//! regexes for the accented names the index misses. With neither installed a search finds nothing. fd leaves out the network
-//! mounts below the folder, which may not answer; a search from inside one
-//! walks it.
+//! File search by name with external tools: `plocate` where its database covers the folder, then
+//! `fd`, which walks it. fd adds what plocate did not name, as `updatedb` skips its pruned paths and
+//! what it takes for a bind mount, which a btrfs `/home` subvolume is.
 //!
-//! The database is as old as the last `updatedb`, so a plocate hit counts
-//! only while its path still exists. It also misses whole trees below the
-//! folder: `updatedb` skips its pruned paths and what it takes for a bind
-//! mount, which a btrfs `/home` subvolume is. So `fd` adds what plocate did
-//! not name, as far as the budget and the limit let it: plocate's hits fill at
-//! most half of the limit before fd ran, and from a folder above home fd walks
-//! home first, as system files alone can fill either share.
-//!
-//! A [`Filter`] narrows hits by the date changed, size, kind and hidden entries. The first three
-//! cost one `stat` per hit, only when named; [`terms`] reads them from a search's text.
+//! plocate answers the literal words from its index; a [`Query::scan`] then goes over its whole
+//! database with regexes for the accented names the index misses ([`pattern`]). No tool enters a
+//! network mount below the folder, which may not answer; a search from inside one walks it.
 //!
 //! [`run`] blocks, so call it on a worker thread.
 
 use reprisekit::names::{fold, fold_char, own_letter_parts};
 use reprisekit::tr;
 use std::ffi::{OsStr, OsString};
-use std::io::Read;
-use std::os::fd::AsRawFd;
+use std::io::BufRead;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -40,7 +22,7 @@ use std::time::{Duration, Instant};
 const PLOCATE_DB: &str = "/var/lib/plocate/plocate.db";
 const UPDATEDB_CONF: &str = "/etc/updatedb.conf";
 /// Longest wait for output before the budget and cancel flag are rechecked.
-const SLICE_MS: i32 = 20;
+const SLICE: Duration = Duration::from_millis(20);
 
 pub mod terms;
 
@@ -454,9 +436,7 @@ fn fd_argv(bin: &Path, q: &Query, mounts: &[u8]) -> Vec<OsString> {
     v
 }
 
-/// Whether a path a tool printed belongs in the answer: the name holds the text, the
-/// path is below the root within the depth, and hidden components pass the filter. plocate
-/// matches whole paths, so this is needed.
+/// Whether a path a tool printed belongs in the answer: plocate matches whole paths.
 pub fn keep(q: &Query, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(&q.root) else {
         return false;
@@ -670,9 +650,8 @@ fn run_engines(
     found
 }
 
-/// The network mounts below the root whose own names match; the walks leave them out. A filter that
-/// reads metadata would have to ask the mount, so it finds none. A mount inside another
-/// is left out: its `.hidden` lists would be read off the outer mount, outside the watchdog.
+/// The network mounts below the root whose own names match, which the walks leave out. One inside
+/// another is no hit: its `.hidden` lists would be read off the outer mount, which may hang.
 fn network_hits<'a>(
     q: &'a Query,
     admit: &'a Admit,
@@ -721,8 +700,8 @@ fn collect_where(
     })
 }
 
-/// `check` decides each path that passes [`keep`], in order on its own thread, so one blocked on a
-/// stalled network mount cannot hold the search past the budget or `cancel`.
+/// The tool is read and each path checked on a thread, so a `check` blocked on a stalled network
+/// mount cannot hold the search past the budget or `cancel`.
 fn collect_with(
     mut cmd: Command,
     q: &Query,
@@ -741,23 +720,25 @@ fn collect_with(
             return Vec::new();
         }
     };
-    let Some(mut out) = child.stdout.take() else {
+    let Some(out) = child.stdout.take() else {
         return Vec::new();
     };
-    let fd = out.as_raw_fd();
     let over = Arc::new(AtomicBool::new(false));
-    let (to_check, checking) = mpsc::channel::<PathBuf>();
-    let (verdict, verdicts) = mpsc::channel::<(PathBuf, bool)>();
-    let stop = over.clone();
+    let (hit, hits) = mpsc::channel::<PathBuf>();
+    let (stop, query) = (over.clone(), q.clone());
     let spawned = std::thread::Builder::new().name("search-check".into()).spawn(move || {
-        for path in checking {
-            if stop.load(Ordering::Relaxed) {
+        let mut out = std::io::BufReader::new(out);
+        let mut line = Vec::new();
+        while out.read_until(0, &mut line).is_ok() && !stop.load(Ordering::Relaxed) {
+            // A last path without its NUL is cut short.
+            let Some(path) = line.strip_suffix(b"\0") else {
+                return;
+            };
+            let path = PathBuf::from(OsStr::from_bytes(without_end_slash(path)));
+            if keep(&query, &path) && check(&path) && hit.send(path).is_err() {
                 return;
             }
-            let ok = check(&path);
-            if verdict.send((path, ok)).is_err() {
-                return;
-            }
+            line.clear();
         }
     });
     if let Err(e) = spawned {
@@ -767,78 +748,19 @@ fn collect_with(
         return Vec::new();
     }
     let mut found = Vec::new();
-    let mut waiting = 0usize;
-    // True once the limit is reached.
-    let take = |found: &mut Vec<PathBuf>, waiting: &mut usize, (path, ok): (PathBuf, bool)| {
-        *waiting -= 1;
-        if ok {
-            found.push(path);
-        }
-        found.len() >= q.limit
-    };
-    let mut open = true;
-    let mut pending: Vec<u8> = Vec::new();
-    let mut buf = [0u8; 8192];
-    'read: loop {
-        // Read the end conditions before draining, so a verdict sent before the
+    loop {
+        // Read the end conditions before draining, so a hit sent before the
         // cancel or the budget's end is kept.
         let cancelled = cancel.load(Ordering::Acquire);
         let left = q.budget.saturating_sub(started.elapsed());
-        while let Ok(v) = verdicts.try_recv() {
-            if take(&mut found, &mut waiting, v) {
-                break 'read;
-            }
-        }
-        if cancelled || left.is_zero() {
+        found.extend(hits.try_iter().take(q.limit - found.len()));
+        if cancelled || left.is_zero() || found.len() >= q.limit {
             break;
         }
-        if !open {
-            if waiting == 0 {
-                break;
-            }
-            match verdicts.recv_timeout(left.min(Duration::from_millis(SLICE_MS as u64))) {
-                Ok(v) => {
-                    if take(&mut found, &mut waiting, v) {
-                        break;
-                    }
-                    continue;
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            }
-        }
-        let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-        let wait = (left.as_millis() as i32).clamp(1, SLICE_MS);
-        // SAFETY: `pfd` is one valid pollfd for the duration of the call.
-        let ready = unsafe { libc::poll(&mut pfd, 1, wait) };
-        if ready == 0 {
-            continue;
-        }
-        if ready < 0 {
-            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            break;
-        }
-        let n = match out.read(&mut buf) {
-            Ok(0) => {
-                open = false;
-                continue;
-            }
-            Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => {
-                open = false;
-                continue;
-            }
-        };
-        pending.extend_from_slice(&buf[..n]);
-        while let Some(end) = pending.iter().position(|&b| b == 0) {
-            let path: Vec<u8> = pending.drain(..=end).collect();
-            let path = PathBuf::from(OsStr::from_bytes(without_end_slash(&path[..end])));
-            if keep(q, &path) && to_check.send(path).is_ok() {
-                waiting += 1;
-            }
+        match hits.recv_timeout(left.min(SLICE)) {
+            Ok(path) => found.push(path),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
     over.store(true, Ordering::Relaxed);
