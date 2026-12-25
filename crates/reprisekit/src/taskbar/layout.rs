@@ -10,6 +10,8 @@ const QUICK_MORE_W: i32 = 14;
 /// At 100% text, growing with the icons.
 const TASK_MORE_W: i32 = 14;
 const PAGER_GAP: i32 = 4;
+/// Between the tray arrow and the first cell.
+const ARROW_GAP: i32 = 1;
 /// Room a shared task button keeps round its icon before the row or column overflows.
 const SHARED_PAD: i32 = 3;
 const SIDE_TRAY_MARGIN: i32 = 2;
@@ -360,9 +362,9 @@ impl TaskbarLayout {
             |from: i32, lead: i32| ((foot - from - lead - icon).div_euclid(pitch) + 1).max(0);
         let hidden = arrow.map_or(0, |a| {
             let room = if rows > 1 {
-                cols_to(floor, a.gap + a.size.0) * rows - shown_n
+                cols_to(floor, ARROW_GAP + a.size.0) * rows - shown_n
             } else {
-                (cell_x(shown_n - 1) - a.gap - a.size.0 - floor).max(0) / pitch
+                (cell_x(shown_n - 1) - ARROW_GAP - a.size.0 - floor).max(0) / pitch
             };
             counts_hidden.min(room.max(0) as usize)
         });
@@ -374,11 +376,11 @@ impl TaskbarLayout {
         if chevron || tray_count > 0 {
             match arrow {
                 Some(a) => {
-                    // The arrow sits `gap` before the first cell, but shut never past the row's foot.
+                    // The arrow sits before the first cell, but shut never past the row's foot.
                     let lead = cell_x(shown_n - 1);
                     let (w, h) = a.size;
                     let y = tray_y + (icon - h).div_euclid(2);
-                    let x = (lead - a.gap - w - open).min(foot - w);
+                    let x = (lead - ARROW_GAP - w - open).min(foot - w);
                     rects.push(Rect::new(x, y, w, h));
                     rects.extend((0..run).rev().map(|j| cell(lead - (j + 1) * pitch)));
                 }
@@ -388,7 +390,7 @@ impl TaskbarLayout {
             rects.extend((0..shown_n).rev().map(|k| cell(cell_x(k))));
         }
         let mut tray: Vec<Rect> = if rows > 1 {
-            let lead = arrow.map_or(i32::from(chevron) * pitch, |a| a.gap + a.size.0);
+            let lead = arrow.map_or(i32::from(chevron) * pitch, |a| ARROW_GAP + a.size.0);
             let keep = usize::from(chevron) + (cols_to(band_x, lead) * rows) as usize;
             let cut = keep < rects.len();
             rects.truncate(keep);
@@ -483,7 +485,7 @@ impl TaskbarLayout {
             let r = match shape.tray_arrow {
                 Some(a) => {
                     let (w, h) = a.size;
-                    Rect::new(first.x - a.gap - w, tray_y + (icon - h).div_euclid(2), w, h)
+                    Rect::new(first.x - ARROW_GAP - w, tray_y + (icon - h).div_euclid(2), w, h)
                 }
                 None => cell(first.x - pitch),
             };

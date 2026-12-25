@@ -7,7 +7,7 @@ use super::start_state;
 use crate::art::logo;
 use crate::raster::{Canvas, Rect};
 use crate::style::startbloom::{Bloom, IconKey};
-use crate::style::{Part, State, Style};
+use crate::style::{Part, SHADOW_OFF, SOFT, State, Style, soft_shadow};
 use crate::taskbar::{Edge, TaskbarLayout, TaskbarState};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
@@ -52,10 +52,7 @@ pub(super) fn draw_start_pill(
     if !labelled {
         return;
     }
-    let reach = spec
-        .shadow
-        .map_or(0, |sh| sh.dx.abs().max(sh.dy.abs()) + sh.soft.map_or(0, |soft| soft.size / 2))
-        * s;
+    let reach = spec.shadow.map_or(0, |_| SHADOW_OFF + SOFT / 2) * s;
     let at = Rect::new(
         label.x - reach,
         label.y - reach,
@@ -76,9 +73,9 @@ pub(super) fn draw_start_pill(
     let cs = canvas.scale();
     let (x, y) = (at.x * cs, at.y * cs);
     let all = canvas.bounds();
-    if let Some(sh) = &spec.shadow {
-        let alpha = sh.alpha(&coverage, w, h, s * cs);
-        canvas.blit_mask(x, y, w, h, &alpha, sh.color, true, all);
+    if let Some(shadow) = spec.shadow {
+        let alpha = soft_shadow(&coverage, w, h, s * cs);
+        canvas.blit_mask(x, y, w, h, &alpha, shadow, true, all);
     }
     let level = start_text.contrast();
     crate::text::contrast::ink_mask(canvas, x, y, w, h, &coverage, spec.color, level, all);

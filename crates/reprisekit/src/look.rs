@@ -333,7 +333,7 @@ pub fn caption_fit(theme: &Theme, title: &str, chrome: Chrome) -> i32 {
             (room.width, text.measure(title, true, theme.fonts.size_px))
         }
         Look::Styled(s) => {
-            let (left, right) = style_frame::title_span(s, &g, 1, theme.metrics.icon_grow);
+            let (left, right) = style_frame::title_span(&g, 1, theme.metrics.icon_grow);
             let spec = &s.caption_text;
             let need = caption_text(s).measure(title, spec.bold, spec.size_px);
             (right - left, need)
@@ -532,7 +532,7 @@ mod tests {
                 (room, t.measure(title, true, theme.fonts.size_px))
             }
             Look::Styled(s) => {
-                let (left, right) = style_frame::title_span(s, &g, 1, grow);
+                let (left, right) = style_frame::title_span(&g, 1, grow);
                 let spec = &s.caption_text;
                 (right - left, caption_text(s).measure(title, spec.bold, spec.size_px))
             }

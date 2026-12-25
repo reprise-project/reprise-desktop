@@ -171,8 +171,8 @@ fn with_no_shown_icon_an_open_run_ends_where_a_shown_icon_would() {
             one.tray.first(),
             "the nearest hidden cell where a lone shown icon sits"
         );
-        let (a, w) = (open.chevron.unwrap(), shape.tray_arrow.unwrap());
-        assert_eq!(a.right() + w.gap, open.tray[0].x, "the arrow leads the run");
+        let a = open.chevron.unwrap();
+        assert_eq!(a.right() + 1, open.tray[0].x, "the arrow leads the run");
     }
 }
 

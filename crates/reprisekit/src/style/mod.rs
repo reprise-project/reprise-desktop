@@ -21,7 +21,8 @@ pub use part::{CHECK_STATES, Check, Layout, Part, PartImage, State};
 pub use spot::{
     GlowingPair, SpotFit, SpotFrames, SpotLayer, SpotLight, TaskGlow, TaskSpot, glow_chroma,
 };
-pub use text::{CaptionTitle, GlowMask, Shadow, SoftShadow, TextSpec, TitleGlow};
+pub use text::{CaptionTitle, GlowMask, TextSpec, TitleGlow};
+pub(crate) use text::{SHADOW_OFF, SOFT, TITLE_X, soft_shadow};
 
 use crate::metrics::ControlMetrics;
 
@@ -71,7 +72,7 @@ pub struct Style {
     pub flat_menus: bool,
     pub buttons_over_caption: bool,
     /// Centred across the frame, moved left to end before the first caption button but never left
-    /// of [`CaptionTitle::text_x`], where an uncentred title starts.
+    /// of [`TITLE_X`], where an uncentred title starts.
     pub centred_title: bool,
     pub page: Option<PageInks>,
     /// The UI font px the look's one-line rows are drawn for at 100% text.

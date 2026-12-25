@@ -5,9 +5,13 @@
 use crate::frame::CaptionTab;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
-use crate::style::Style;
+use crate::style::{SHADOW_OFF, Style};
 use crate::text::TextRenderer;
 use crate::theme::Color;
+
+const RADIUS: i32 = 3;
+/// A side of the close box, design px.
+pub const CLOSE: i32 = 14;
 
 pub fn draw_caption_tab(
     st: &Style,
@@ -21,7 +25,7 @@ pub fn draw_caption_tab(
     let Some(l) = st.caption_tabs else {
         return false;
     };
-    let radius = l.radius * s;
+    let radius = RADIUS * s;
     let fill = if tab.ghost {
         l.ghost
     } else if tab.selected {
@@ -56,16 +60,21 @@ pub fn draw_caption_tab(
     let bold = spec.bold && tab.selected;
     let title = text.ellipsize(tab.title, room.width, bold, size);
     if let Some(baseline) = text.baseline(room, bold, size) {
-        if let Some(sh) = spec.shadow.as_ref().filter(|_| tab.selected && window_active) {
-            let clip = Rect::new(room.x + sh.dx * s, room.y + sh.dy * s, room.width, room.height);
+        if let Some(shadow) = spec.shadow.filter(|_| tab.selected && window_active) {
+            let clip = Rect::new(
+                room.x + SHADOW_OFF * s,
+                room.y + SHADOW_OFF * s,
+                room.width,
+                room.height,
+            );
             text.pinned(title.lang).draw_run(
                 c,
                 clip.x,
-                baseline + sh.dy * s,
+                baseline + SHADOW_OFF * s,
                 clip.intersect(&room),
                 &title.text,
                 bold,
-                sh.color,
+                shadow,
                 size,
             );
         }
@@ -75,7 +84,7 @@ pub fn draw_caption_tab(
         let back = match ptr {
             Interaction::Idle => None,
             Interaction::Hot => Some(l.close_hot),
-            Interaction::Pressed => Some(l.close_held),
+            Interaction::Pressed => Some((Color::rgb(0, 0, 0), 0x30)),
         };
         if let Some(back) = back {
             lay(c, b, 2 * s, 0, back);

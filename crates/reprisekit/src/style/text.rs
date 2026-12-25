@@ -3,60 +3,47 @@ use std::sync::Arc;
 use crate::text::TextRenderer;
 use crate::theme::{Color, FontConfig};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Shadow {
-    pub color: Color,
-    pub dx: i32,
-    pub dy: i32,
-    pub soft: Option<SoftShadow>,
-}
+/// How far right and down a text's shadow falls, design px.
+pub const SHADOW_OFF: i32 = 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SoftShadow {
-    pub size: i32,
-    /// Scales the coverage summed under each pixel (numerator, denominator),
-    /// capped at full.
-    pub gain: (u32, u32),
-}
+/// Design px of the block a soft shadow spreads each inked pixel over.
+pub const SOFT: i32 = 4;
 
-impl Shadow {
-    pub fn alpha(&self, coverage: &[u8], w: usize, h: usize, d: i32) -> Vec<u8> {
-        let (ox, oy) = (self.dx * d, self.dy * d);
-        let (n, gain) = match self.soft {
-            Some(soft) => (soft.size * d, soft.gain),
-            None => (1, (1, 1)),
-        };
-        let mut sums = vec![0u64; (w + 1) * (h + 1)];
-        for y in 0..h {
-            let mut row = 0u64;
-            for x in 0..w {
-                row += u64::from(coverage[y * w + x]);
-                sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + row;
-            }
+/// Scales the coverage summed under each pixel (numerator, denominator), capped at full.
+const GAIN: (u32, u32) = (3, 2);
+
+pub fn soft_shadow(coverage: &[u8], w: usize, h: usize, d: i32) -> Vec<u8> {
+    let (off, n) = (SHADOW_OFF * d, SOFT * d);
+    let mut sums = vec![0u64; (w + 1) * (h + 1)];
+    for y in 0..h {
+        let mut row = 0u64;
+        for x in 0..w {
+            row += u64::from(coverage[y * w + x]);
+            sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + row;
         }
-        let area = |x0: i32, y0: i32, x1: i32, y1: i32| -> u64 {
-            let cx = |x: i32| x.clamp(0, w as i32) as usize;
-            let cy = |y: i32| y.clamp(0, h as i32) as usize;
-            let (x0, x1, y0, y1) = (cx(x0), cx(x1), cy(y0), cy(y1));
-            if x0 >= x1 || y0 >= y1 {
-                return 0;
-            }
-            let at = |x: usize, y: usize| sums[y * (w + 1) + x];
-            at(x1, y1) + at(x0, y0) - at(x0, y1) - at(x1, y0)
-        };
-        // A pixel p lands its block on [p + o - n / 2, p + o - n / 2 + n).
-        let lo = |x: i32, o: i32| x - o + n / 2 - n + 1;
-        let (num, den) = (u64::from(gain.0), u64::from(gain.1) * (n * n) as u64);
-        let mut out = vec![0u8; w * h];
-        for y in 0..h as i32 {
-            for x in 0..w as i32 {
-                let (x0, y0) = (lo(x, ox), lo(y, oy));
-                let sum = area(x0, y0, x0 + n, y0 + n);
-                out[y as usize * w + x as usize] = (sum * num / den).min(255) as u8;
-            }
-        }
-        out
     }
+    let area = |x0: i32, y0: i32, x1: i32, y1: i32| -> u64 {
+        let cx = |x: i32| x.clamp(0, w as i32) as usize;
+        let cy = |y: i32| y.clamp(0, h as i32) as usize;
+        let (x0, x1, y0, y1) = (cx(x0), cx(x1), cy(y0), cy(y1));
+        if x0 >= x1 || y0 >= y1 {
+            return 0;
+        }
+        let at = |x: usize, y: usize| sums[y * (w + 1) + x];
+        at(x1, y1) + at(x0, y0) - at(x0, y1) - at(x1, y0)
+    };
+    // A pixel p lands its block on [p + off - n / 2, p + off - n / 2 + n).
+    let lo = |x: i32| x - off + n / 2 - n + 1;
+    let (num, den) = (u64::from(GAIN.0), u64::from(GAIN.1) * (n * n) as u64);
+    let mut out = vec![0u8; w * h];
+    for y in 0..h as i32 {
+        for x in 0..w as i32 {
+            let (x0, y0) = (lo(x), lo(y));
+            let sum = area(x0, y0, x0 + n, y0 + n);
+            out[y as usize * w + x as usize] = (sum * num / den).min(255) as u8;
+        }
+    }
+    out
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -70,7 +57,8 @@ pub struct TextSpec {
     pub full_hinting: bool,
     pub color: Color,
     pub inactive: Color,
-    pub shadow: Option<Shadow>,
+    /// Its colour; the Start label's is soft.
+    pub shadow: Option<Color>,
     /// Exponent on each pixel's coverage (0 to 1) before inking; under 1 sets the text heavier.
     pub ink_gamma: f32,
 }
@@ -119,17 +107,19 @@ impl TextSpec {
     }
 }
 
+/// Where a title that is not centred starts, design px from the caption's left edge.
+pub const TITLE_X: i32 = 22;
+
 #[derive(Clone, Copy, Debug)]
 pub struct CaptionTitle {
     pub icon: [(i32, i32); 2],
-    pub text_x: i32,
     pub baseline: Option<[i32; 2]>,
     pub glow: Option<TitleGlow>,
 }
 
 impl CaptionTitle {
     pub const CENTRED: CaptionTitle =
-        CaptionTitle { icon: [(2, 4), (2, 4)], text_x: 22, baseline: None, glow: None };
+        CaptionTitle { icon: [(2, 4), (2, 4)], baseline: None, glow: None };
 }
 
 #[derive(Clone, Copy, Debug)]

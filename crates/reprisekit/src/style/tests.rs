@@ -18,15 +18,6 @@ fn spec() -> TextSpec {
     }
 }
 
-fn soft_shadow() -> Shadow {
-    Shadow {
-        color: Color::rgb(0, 0, 0),
-        dx: 1,
-        dy: 1,
-        soft: Some(SoftShadow { size: 4, gain: (3, 2) }),
-    }
-}
-
 fn block(alpha: &[u8], w: usize, value: u8) -> (usize, usize, usize, usize) {
     let lit: Vec<(usize, usize)> =
         (0..alpha.len()).filter(|&i| alpha[i] != 0).map(|i| (i % w, i / w)).collect();
@@ -43,7 +34,7 @@ fn block(alpha: &[u8], w: usize, value: u8) -> (usize, usize, usize, usize) {
 fn a_soft_shadow_spreads_an_inked_pixel_from_1_px_up_left_to_2_down_right() {
     let mut mask = vec![0u8; 12 * 12];
     mask[4 * 12 + 4] = 255;
-    let alpha = soft_shadow().alpha(&mask, 12, 12, 1);
+    let alpha = soft_shadow(&mask, 12, 12, 1);
     // 255 over 16 pixels at 3/2: 23 each.
     assert_eq!(block(&alpha, 12, 23), (3, 6, 3, 6));
 }
@@ -51,7 +42,7 @@ fn a_soft_shadow_spreads_an_inked_pixel_from_1_px_up_left_to_2_down_right() {
 #[test]
 fn a_soft_shadow_caps_at_full_under_solid_ink() {
     let mask = vec![255u8; 8 * 8];
-    let alpha = soft_shadow().alpha(&mask, 8, 8, 1);
+    let alpha = soft_shadow(&mask, 8, 8, 1);
     assert_eq!(alpha[4 * 8 + 4], 255, "3/2 of full coverage stays full");
 }
 
@@ -59,20 +50,9 @@ fn a_soft_shadow_caps_at_full_under_solid_ink() {
 fn a_soft_shadow_at_2_device_pixels_a_pixel_is_twice_as_far_and_wide() {
     let mut mask = vec![0u8; 20 * 20];
     mask[8 * 20 + 8] = 255;
-    let alpha = soft_shadow().alpha(&mask, 20, 20, 2);
+    let alpha = soft_shadow(&mask, 20, 20, 2);
     // An 8x8 block from 2 px up and left: 255 * 3 / (2 * 64) = 5.
     assert_eq!(block(&alpha, 20, 5), (6, 13, 6, 13));
-}
-
-#[test]
-fn a_hard_shadow_is_the_coverage_moved_by_its_offset() {
-    let mut mask = vec![0u8; 6 * 6];
-    mask[2 * 6 + 1] = 200;
-    let sh = Shadow { soft: None, ..soft_shadow() };
-    let alpha = sh.alpha(&mask, 6, 6, 1);
-    assert_eq!(block(&alpha, 6, 200), (2, 2, 3, 3));
-    let alpha = sh.alpha(&mask, 6, 6, 2);
-    assert_eq!(block(&alpha, 6, 200), (3, 3, 4, 4), "moved 2 px at d 2");
 }
 
 #[test]
