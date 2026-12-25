@@ -176,29 +176,15 @@ fn client_token_trusted(
 #[derive(Default)]
 pub struct KeyboardTurn {
     turn: Option<(ClientId, Serial)>,
-    /// The window whose surface or popup the keyboard entered and the enter that first gave it the
-    /// keyboard, until the keyboard moves to another window, to a surface of no window, or is
-    /// withheld.
-    window: Option<(crate::window::WindowId, Serial)>,
 }
 
 impl KeyboardTurn {
-    /// The keyboard entered a surface of `client`, of `window` (its own or a popup's) when it is a
-    /// window's, on `serial`.
-    pub fn entered(
-        &mut self,
-        client: Option<ClientId>,
-        window: Option<crate::window::WindowId>,
-        serial: Option<Serial>,
-    ) {
+    /// The keyboard entered a surface of `client` on `serial`.
+    pub fn entered(&mut self, client: Option<ClientId>, serial: Option<Serial>) {
         match (client, serial) {
             (Some(c), _) if self.turn.as_ref().is_some_and(|(held, _)| *held == c) => {}
             (Some(c), Some(s)) => self.turn = Some((c, s)),
             _ => self.turn = None,
-        }
-        match window {
-            Some(w) if self.window.is_some_and(|(held, _)| held == w) => {}
-            _ => self.window = window.zip(serial),
         }
     }
 
@@ -207,28 +193,9 @@ impl KeyboardTurn {
         *self = Self::default();
     }
 
-    /// The keyboard was withheld from its surface: the window's enter no longer counts.
-    pub fn forget_window(&mut self) {
-        self.window = None;
-    }
-
-    /// Window `w`'s enter counts from `serial` on, while `w` has the keyboard.
-    pub fn restart_window(&mut self, w: crate::window::WindowId, serial: Serial) {
-        if let Some((held, s)) = &mut self.window
-            && *held == w
-        {
-            *s = serial;
-        }
-    }
-
     /// The enter that started `client`'s turn, when the turn is its.
     fn since(&self, client: Option<&ClientId>) -> Option<Serial> {
         (self.turn.as_ref()).filter(|(held, _)| Some(held) == client).map(|(_, s)| *s)
-    }
-
-    /// The enter that gave window `w` the keyboard, while `w`'s surface or popup has it.
-    pub(crate) fn window_since(&self, w: crate::window::WindowId) -> Option<Serial> {
-        (self.window).filter(|&(held, _)| held == w).map(|(_, s)| s)
     }
 }
 
@@ -485,8 +452,6 @@ pub struct LastPress {
 
 struct TookDrop {
     client: ClientId,
-    /// The window the drag began in and the press that began it.
-    from: Option<(crate::window::WindowId, Serial)>,
     at: Instant,
     nth: u64,
     /// Whether its drop menu opened.
@@ -532,12 +497,11 @@ impl LastPress {
         self.took_drop = None;
     }
 
-    /// `client` took a drag dropped on it, one begun by a press in window `from.0` on `from.1`.
-    pub fn took_drop(&mut self, client: ClientId, from: Option<(crate::window::WindowId, Serial)>) {
+    /// `client` took a drag dropped on it.
+    pub fn took_drop(&mut self, client: ClientId) {
         self.drops_taken += 1;
         self.took_drop = Some(TookDrop {
             client,
-            from,
             at: Instant::now(),
             nth: self.drops_taken,
             menu: false,
@@ -548,20 +512,6 @@ impl LastPress {
     /// Whether `client` took the last drop and no input ended that since.
     pub fn drop_taken_by(&self, client: &ClientId) -> bool {
         self.took_drop.as_ref().is_some_and(|t| &t.client == client)
-    }
-
-    /// Whether `client` took the last drop, of a drag begun in window `w` by a press on `since` or
-    /// later, and no input ended that since.
-    pub fn took_drop_from(
-        &self,
-        client: &ClientId,
-        w: crate::window::WindowId,
-        since: Serial,
-    ) -> bool {
-        self.took_drop.as_ref().is_some_and(|t| {
-            &t.client == client
-                && t.from.is_some_and(|(from, s)| from == w && s.is_no_older_than(&since))
-        })
     }
 
     /// The drop a token `client` mints at `now` is trusted on: the last one, when `client` took
@@ -594,12 +544,6 @@ impl LastPress {
         };
         t.menu = true;
         true
-    }
-
-    /// Whether `client` heard the press still current, on `since` or a later serial.
-    pub fn heard_since(&self, client: &ClientId, since: Serial) -> bool {
-        (self.press.as_ref())
-            .is_some_and(|p| &p.client == client && p.serial.is_no_older_than(&since))
     }
 
     /// Whether `client` heard the press still current within [`PICK_GRACE`] before `now`, and
@@ -4658,23 +4602,6 @@ pub(crate) mod tests {
         p.heard(Some(a.clone()), Serial::from(10));
         p.heard(None, Serial::from(11));
         assert!(!p.trusts(on(10), Some(&a), now), "a press Reprise kept");
-    }
-
-    #[test]
-    fn a_drop_counts_from_a_window_only_for_a_drag_begun_there_on_a_later_press() {
-        let (a, b) = two_clients();
-        let (w, other) = (crate::window::WindowId::next(), crate::window::WindowId::next());
-        let mut p = LastPress::default();
-        p.took_drop(a.clone(), Some((w, Serial::from(7))));
-        assert!(p.took_drop_from(&a, w, Serial::from(7)), "a press on the enter");
-        assert!(p.took_drop_from(&a, w, Serial::from(6)), "a press after it");
-        assert!(!p.took_drop_from(&a, w, Serial::from(8)), "a press before it");
-        assert!(!p.took_drop_from(&a, other, Serial::from(6)), "another window");
-        assert!(!p.took_drop_from(&b, w, Serial::from(6)), "another client");
-        p.input_to(Some(&b));
-        assert!(!p.took_drop_from(&a, w, Serial::from(6)), "input elsewhere");
-        p.took_drop(a.clone(), None);
-        assert!(!p.took_drop_from(&a, w, Serial::from(6)), "a drag of no window");
     }
 
     #[test]

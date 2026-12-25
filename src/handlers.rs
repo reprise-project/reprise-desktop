@@ -220,8 +220,7 @@ impl SeatHandler for State {
         let client = focused.and_then(|s| self.dh.get_client(s.id()).ok());
         let enter = seat.get_keyboard().and_then(|k| k.last_enter());
         let window = focused.and_then(|s| self.window_for_surface(s));
-        let turn_window = window.or_else(|| focused.and_then(|s| self.popups_window(s)));
-        (self.keyboard_turn).entered(client.as_ref().map(|c| c.id()), turn_window, enter);
+        (self.keyboard_turn).entered(client.as_ref().map(|c| c.id()), enter);
         self.text_inputs_entered();
         set_data_device_focus(&self.dh, seat, client.clone());
         set_primary_focus(&self.dh, seat, client);

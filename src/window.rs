@@ -1065,7 +1065,6 @@ impl State {
 
     /// Decide `w`'s [`Window::prompt`] and [`Window::asks`] from its process, tag and parent.
     pub(crate) fn refresh_prompt(&mut self, w: WindowId) {
-        let was = self.prompt_window(w);
         let pid = self.prompt_pid(w);
         let tagged = self.win(w).is_some_and(|x| x.device_prompt);
         let dialog = (self.win(w)).is_some_and(|x| x.parent_handle().is_some());
@@ -1089,7 +1088,6 @@ impl State {
             }
             self.toplevels.dirty |= asked != asks;
         }
-        self.note_prompt_became(w, was);
     }
 }
 
