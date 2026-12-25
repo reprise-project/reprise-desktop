@@ -21,8 +21,8 @@ pub fn until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-/// Gets a message once the bus at `address` tells a peer that a name it asked about has no owner
-/// (`NameHasNoOwner`): a peer's lookup started after this call has then been answered so.
+/// Gets a message each time the bus at `address` tells a peer that a name it asked about has no
+/// owner (`NameHasNoOwner`): a peer's lookup started after this call has then been answered so.
 pub fn told_no_owner(address: &str) -> std::sync::mpsc::Receiver<()> {
     use futures_util::StreamExt;
     let (conn, mut seen) = zbus::block_on(async {
@@ -40,8 +40,9 @@ pub fn told_no_owner(address: &str) -> std::sync::mpsc::Receiver<()> {
         zbus::block_on(async {
             while let Some(Ok(m)) = seen.next().await {
                 let name = m.header().error_name().map(|n| n.to_string());
-                if name.as_deref() == Some("org.freedesktop.DBus.Error.NameHasNoOwner") {
-                    let _ = tx.send(());
+                if name.as_deref() == Some("org.freedesktop.DBus.Error.NameHasNoOwner")
+                    && tx.send(()).is_err()
+                {
                     return;
                 }
             }
