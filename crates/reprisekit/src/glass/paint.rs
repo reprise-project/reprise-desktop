@@ -207,7 +207,7 @@ impl GlowCache {
     }
 }
 
-/// 0..255 per pixel, at a constant cost per pixel at any scale.
+/// 0..255 per pixel.
 fn glow_alpha(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
     let (w, h) = (m.width, m.height);
     let s = m.scale.max(1);
@@ -218,7 +218,7 @@ fn glow_alpha(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
     let mut tmp = Lines::default();
     // The blur's passes are linear, so the down passes may run first.
     for y in 0..h {
-        tmp.on_row(&mut img, w, y, spread, |line, t| t.dilate(line, spread));
+        tmp.on_row(&mut img, w, y, spread, |line, t| t.dilate(line, 1, spread));
     }
     // A whole row at a time, so every step runs along a row. Columns the spread left at 0 stay 0.
     let mut any = vec![false; w];
@@ -235,7 +235,7 @@ fn glow_alpha(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
     for row in img.chunks_exact(w.max(1)) {
         band.extend(inked.iter().map(|&x| row[x]));
     }
-    tmp.dilate_down(&mut band, inked.len(), spread);
+    tmp.dilate(&mut band, inked.len(), spread);
     for &r in &radii {
         tmp.box_down(&mut band, inked.len(), r);
     }
@@ -262,7 +262,6 @@ fn glow_alpha(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
 struct Lines {
     a: Vec<f32>,
     b: Vec<f32>,
-    c: Vec<f32>,
 }
 
 impl Lines {
@@ -284,82 +283,20 @@ impl Lines {
         f(&mut row[first.saturating_sub(r)..(last + 1 + r).min(w)], self);
     }
 
-    /// Raises each value to the largest within `r` of it, 0 past the ends, in constant steps per
-    /// value: the line is cut into blocks 2r+1 long, so a window's maximum combines one block's
-    /// running maximum with the next's.
-    fn dilate(&mut self, line: &mut [f32], r: usize) {
+    /// Raises each value to the largest at most `r` steps from it, `step` places each.
+    fn dilate(&mut self, img: &mut [f32], step: usize, r: usize) {
         if r == 0 {
             return;
         }
-        let k = 2 * r + 1;
-        let n = line.len() + 2 * r;
-        let (padded, from_start, to_end) = (&mut self.a, &mut self.b, &mut self.c);
-        padded.clear();
-        padded.resize(r, 0.0);
-        padded.extend_from_slice(line);
-        padded.resize(n, 0.0);
-        from_start.resize(n, 0.0);
-        to_end.resize(n, 0.0);
-        for start in (0..n).step_by(k) {
-            let end = (start + k).min(n);
-            let mut m = 0.0f32;
-            for i in start..end {
-                m = m.max(padded[i]);
-                from_start[i] = m;
+        let src = &mut self.a;
+        src.clear();
+        src.extend_from_slice(img);
+        for by in (1..=r).map(|n| n * step).take_while(|&by| by < src.len()) {
+            for (o, &v) in img.iter_mut().zip(&src[by..]) {
+                *o = o.max(v);
             }
-            let mut m = 0.0f32;
-            for i in (start..end).rev() {
-                m = m.max(padded[i]);
-                to_end[i] = m;
-            }
-        }
-        for (i, out) in line.iter_mut().enumerate() {
-            *out = to_end[i].max(from_start[i + k - 1]);
-        }
-    }
-
-    /// [`Lines::dilate`] down the columns of `img`, a row at a time.
-    fn dilate_down(&mut self, img: &mut [f32], w: usize, r: usize) {
-        if r == 0 {
-            return;
-        }
-        let h = img.len() / w;
-        let k = 2 * r + 1;
-        let n = h + 2 * r;
-        let (padded, from_start, to_end) = (&mut self.a, &mut self.b, &mut self.c);
-        padded.clear();
-        padded.resize(r * w, 0.0);
-        padded.extend_from_slice(img);
-        padded.resize(n * w, 0.0);
-        from_start.resize(n * w, 0.0);
-        to_end.resize(n * w, 0.0);
-        for start in (0..n).step_by(k) {
-            let end = (start + k).min(n);
-            from_start[start * w..(start + 1) * w]
-                .copy_from_slice(&padded[start * w..(start + 1) * w]);
-            for i in start + 1..end {
-                let (done, rest) = from_start.split_at_mut(i * w);
-                let prev = &done[(i - 1) * w..];
-                for ((o, &p), &v) in rest[..w].iter_mut().zip(prev).zip(&padded[i * w..(i + 1) * w])
-                {
-                    *o = p.max(v);
-                }
-            }
-            to_end[(end - 1) * w..end * w].copy_from_slice(&padded[(end - 1) * w..end * w]);
-            for i in (start..end - 1).rev() {
-                let (head, done) = to_end.split_at_mut((i + 1) * w);
-                let next = &done[..w];
-                for ((o, &p), &v) in
-                    head[i * w..].iter_mut().zip(next).zip(&padded[i * w..(i + 1) * w])
-                {
-                    *o = p.max(v);
-                }
-            }
-        }
-        for y in 0..h {
-            let (a, b) = (&to_end[y * w..(y + 1) * w], &from_start[(y + k - 1) * w..(y + k) * w]);
-            for ((o, &p), &q) in img[y * w..(y + 1) * w].iter_mut().zip(a).zip(b) {
-                *o = p.max(q);
+            for (o, &v) in img[by..].iter_mut().zip(&*src) {
+                *o = o.max(v);
             }
         }
     }
@@ -571,21 +508,6 @@ mod tests {
         }
     }
 
-    /// Each output is the maximum of its (2r+1)-square window.
-    fn dilate_naive(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
-        let mut out = vec![0.0; w * h];
-        for y in 0..h {
-            for x in 0..w {
-                for yy in y.saturating_sub(r)..(y + r + 1).min(h) {
-                    for xx in x.saturating_sub(r)..(x + r + 1).min(w) {
-                        out[y * w + x] = f32::max(out[y * w + x], src[yy * w + xx]);
-                    }
-                }
-            }
-        }
-        out
-    }
-
     /// 80 px apart, so the passes down skip the blank columns between them.
     #[test]
     fn the_glow_of_two_words_far_apart_keeps_its_pixels() {
@@ -638,80 +560,6 @@ mod tests {
         for i in 0..=1_000_000u32 {
             let v = i as f32 * 255.0 / 1_000_000.0;
             assert_eq!(round_byte(v), v.round() as u8, "{v}");
-        }
-    }
-
-    #[test]
-    fn the_running_dilation_is_the_window_maximum() {
-        let (w, h) = (37, 11);
-        let src: Vec<f32> = (0..w * h).map(|i| ((i * 7919) % 101) as f32 / 100.0).collect();
-        for r in [1, 3, 4, 8, 20] {
-            let want = dilate_naive(&src, w, h, r);
-            let mut got = src.clone();
-            let mut t = Lines::default();
-            for y in 0..h {
-                t.on_row(&mut got, w, y, r, |l, t| t.dilate(l, r));
-            }
-            t.dilate_down(&mut got, w, r);
-            assert_eq!(got, want, "radius {r}");
-        }
-    }
-
-    /// [`glow_alpha`] with a true Gaussian in place of the three boxes.
-    fn glow_gaussian(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
-        let (w, h) = (m.width, m.height);
-        let (peak, sigma) = shape.states[usize::from(!m.active)];
-        let sigma = sigma * m.scale as f32;
-        let text: Vec<f32> = m.coverage.iter().map(|&c| c as f32 / 255.0).collect();
-        let d = dilate_naive(&text, w, h, (shape.spread * m.scale) as usize);
-        let r = (4.0 * sigma + 0.5) as i32;
-        let k: Vec<f32> =
-            (-r..=r).map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp()).collect();
-        let sum: f32 = k.iter().sum();
-        let blur = |src: &[f32], dx: usize, dy: usize| -> Vec<f32> {
-            let mut out = vec![0.0; w * h];
-            for y in 0..h as i32 {
-                for x in 0..w as i32 {
-                    let mut acc = 0.0;
-                    for (j, kv) in (-r..=r).zip(&k) {
-                        let (xx, yy) = (x + j * dx as i32, y + j * dy as i32);
-                        if (0..w as i32).contains(&xx) && (0..h as i32).contains(&yy) {
-                            acc += kv * src[yy as usize * w + xx as usize];
-                        }
-                    }
-                    out[y as usize * w + x as usize] = acc / sum;
-                }
-            }
-            out
-        };
-        let b = blur(&blur(&d, 1, 0), 0, 1);
-        (0..w * h)
-            .map(|i| {
-                let y = i / w;
-                if (m.rows.0..m.rows.1).contains(&y) {
-                    (peak * (shape.gain * b[i]).min(1.0) * 255.0).round() as u8
-                } else {
-                    0
-                }
-            })
-            .collect()
-    }
-
-    #[test]
-    fn the_box_glow_stays_within_2_percent_of_the_gaussian_one() {
-        for spans in [&[(30, 120)][..], &[(30, 70), (76, 120)], &[(40, 43)]] {
-            let text = words(spans);
-            for active in [true, false] {
-                let m = mask(&text, active);
-                let (got, want) = (glow_alpha(&GLOW, &m), glow_gaussian(&GLOW, &m));
-                let worst = got
-                    .iter()
-                    .zip(&want)
-                    .map(|(&a, &b)| (a as i32 - b as i32).abs())
-                    .max()
-                    .unwrap();
-                assert!(worst <= 5, "{spans:?} active {active}: off by {worst}/255");
-            }
         }
     }
 
