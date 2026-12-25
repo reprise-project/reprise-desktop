@@ -12,7 +12,7 @@ use std::time::Duration;
 use reprisexdg::worker::{WAIT, Worker};
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
-    reexports::calloop::ping::{Ping, make_ping},
+    reexports::calloop::ping::Ping,
     utils::{Logical, Point, Transform},
 };
 use theme::Theme;
@@ -31,14 +31,10 @@ static WAKE: Mutex<Option<Ping>> = Mutex::new(None);
 
 /// Redraws the cursor after each read of home's, so one that landed late is drawn.
 pub fn wake_on_loop(state: &mut crate::compositor::State) {
-    let (ping, source) = match make_ping() {
-        Ok(p) => p,
-        Err(e) => return log::warn!("cursor theme: no wake for late reads: {e}"),
-    };
-    match (state.handle).insert_source(source, |_, _, state| state.redraw_cursor()) {
-        Ok(_) => *lock(&WAKE) = Some(ping),
-        Err(e) => log::warn!("cursor theme: no wake for late reads: {}", e.error),
-    }
+    crate::fsjobs::on_ping(&state.handle, "cursor theme", |ping| {
+        *lock(&WAKE) = Some(ping);
+        crate::compositor::State::redraw_cursor
+    });
 }
 
 #[derive(Clone)]

@@ -32,6 +32,7 @@ use crate::{
     compositor::{SceneOwner, State},
     desktop::{self, DesktopEntry},
     dirwatch::DirWatch,
+    fsjobs::on_ping,
     raster::Rect,
     textedit::TextEdit,
     theme::Theme,
@@ -492,21 +493,16 @@ fn create_with(
 /// Rescan the desktop when gvfs metadata changes for a file in its folder: a folder icon Nautilus
 /// or `gio set` sets.
 fn gvfs_on_loop(state: &mut State) {
-    let (ping, source) = match smithay::reexports::calloop::ping::make_ping() {
-        Ok(p) => p,
-        Err(e) => return log::warn!("desktop icons: no gvfs ping: {e}"),
-    };
-    let changes = reprisefs::gvfsmeta::Changes::new(move || ping.ping());
-    let added = state.handle.insert_source(source, move |_, _, state| {
-        let folders: BTreeSet<PathBuf> =
-            (changes.take().iter()).filter_map(|f| f.parent().map(Path::to_path_buf)).collect();
-        if (state.desktop.as_ref()).is_some_and(|v| folders.contains(&v.dir)) {
-            state.settle_rescan();
+    on_ping(&state.handle, "desktop icons", |ping| {
+        let changes = reprisefs::gvfsmeta::Changes::new(move || ping.ping());
+        move |state| {
+            let folders: BTreeSet<PathBuf> =
+                (changes.take().iter()).filter_map(|f| f.parent().map(Path::to_path_buf)).collect();
+            if (state.desktop.as_ref()).is_some_and(|v| folders.contains(&v.dir)) {
+                state.settle_rescan();
+            }
         }
     });
-    if let Err(e) = added {
-        log::warn!("desktop icons: {}", e.error);
-    }
 }
 
 /// A drive mounted later has its trash watched. `/proc/self/mounts` wakes its pollers on every
@@ -529,20 +525,15 @@ fn mounts_on_loop(state: &mut State) {
 
 /// Lists the desktop again when its folder listed a link unfollowed whose target has since answered.
 pub fn relist_on_loop(state: &mut State) {
-    let (ping, source) = match smithay::reexports::calloop::ping::make_ping() {
-        Ok(p) => p,
-        Err(e) => return log::warn!("desktop icons: no relist ping: {e}"),
-    };
-    let relist = reprisefs::listing::Relist::new(move || ping.ping());
-    let added = state.handle.insert_source(source, move |_, _, state| {
-        let due = relist.take();
-        if (state.desktop.as_ref()).is_some_and(|v| due.contains(&v.dir)) {
-            state.settle_rescan();
+    on_ping(&state.handle, "desktop icons", |ping| {
+        let relist = reprisefs::listing::Relist::new(move || ping.ping());
+        move |state| {
+            let due = relist.take();
+            if (state.desktop.as_ref()).is_some_and(|v| due.contains(&v.dir)) {
+                state.settle_rescan();
+            }
         }
     });
-    if let Err(e) = added {
-        log::warn!("desktop icons: {}", e.error);
-    }
 }
 
 impl State {

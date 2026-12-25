@@ -8,7 +8,7 @@ use std::cmp::Reverse;
 
 use reprisebus::mpris::{Player, Players, Status, Watch};
 use reprisekit::controls::volumepopup::{NowPlaying, Transport};
-use smithay::reexports::calloop::{LoopHandle, ping::make_ping};
+use smithay::reexports::calloop::LoopHandle;
 
 use crate::compositor::State;
 use crate::window::WindowId;
@@ -24,21 +24,12 @@ pub struct PreviewPlayers {
 
 impl PreviewPlayers {
     pub fn start(handle: &LoopHandle<'static, State>) -> PreviewPlayers {
-        let (ping, source) = match make_ping() {
-            Ok(p) => p,
-            Err(e) => {
-                log::warn!("preview players: no ping: {e}");
-                return PreviewPlayers::default();
-            }
-        };
-        if let Err(e) = handle.insert_source(source, |_, _, state| changed(state)) {
-            log::warn!("preview players: no source: {}", e.error);
-            return PreviewPlayers::default();
-        }
-        PreviewPlayers {
-            watch: Some(reprisebus::mpris::watch("preview-mpris", move || ping.ping())),
-            ..PreviewPlayers::default()
-        }
+        let mut watch = None;
+        crate::fsjobs::on_ping(handle, "preview players", |ping| {
+            watch = Some(reprisebus::mpris::watch("preview-mpris", move || ping.ping()));
+            changed
+        });
+        PreviewPlayers { watch, ..PreviewPlayers::default() }
     }
 }
 
