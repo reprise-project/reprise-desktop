@@ -191,7 +191,6 @@ unlock-title = Unlock Drive
 unlock-message = '{ $name }' is encrypted. Type its passphrase to unlock it.
 unlock-label = &Passphrase:
 unlock-wrong = The passphrase is not correct.
-unlock-caps-lock = Caps Lock is on.
 # Enter or OK came after keys the box dropped while it was not yet taking input; the field was cleared.
 unlock-retype = Keys came too early, so the passphrase was cleared.
 
@@ -210,7 +209,6 @@ quality-best = Best (100)
 quality-high = High (90)
 quality-good = Good (75)
 quality-small = Small (50)
-encode-stopped = The picture stopped encoding before it was done.
 
 ## A picture's Resize group: By, the two sides with their unit, Maintain aspect ratio and the filter
 resize-group = Resize

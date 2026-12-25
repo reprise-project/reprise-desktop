@@ -482,7 +482,7 @@ pub(crate) fn new_undoably(
 
 /// The title of a delete's error boxes.
 pub(crate) fn delete_title() -> String {
-    tr!("fileops-delete-title-error-deleting-file-or-folder")
+    reprisekit::kit_tr!("error-deleting")
 }
 
 /// Reads the paths, everything in them and their mounts, so it runs off the loop. A delete asks
@@ -994,8 +994,9 @@ impl Explorer {
         added: Option<reprisefs::appimage::Added>,
         ctx: &mut Ctx,
     ) -> Reply {
-        let said =
-            added.map(|a| tr!("start-menu-added", name = a.name.as_str(), folder = a.folder));
+        let said = added.map(|a| {
+            reprisekit::kit_tr!("start-menu-added", name = a.name.as_str(), folder = a.folder)
+        });
         self.start_menu_said = None;
         match said {
             Some(text)
@@ -2811,7 +2812,7 @@ impl Explorer {
             ),
             New::CompressedFolder => (
                 names::new_compressed_folder_name(&existing),
-                tr!("fileops-new-item-new-compressed-folder"),
+                reprisekit::kit_tr!("new-compressed-folder"),
             ),
         };
         let path = dir.join(&name);
@@ -2879,10 +2880,10 @@ impl Explorer {
             Err(e) => {
                 return self.message_box(
                     &tr!("fileops-item-made-error-creating-file-or-folder"),
-                    tr!(
-                        "fileops-item-made-cannot-create-name-e",
+                    reprisekit::kit_tr!(
+                        "cannot-create",
                         name = name,
-                        e = reprisekit::ioerr::why(&e)
+                        why = reprisekit::ioerr::why(&e)
                     ),
                     ctx,
                 );

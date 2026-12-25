@@ -1,5 +1,6 @@
 //! What the window shows of a scan: a folder's rows and the lines over the list.
 
+use reprisefs::deadline::not_responding;
 use reprisefs::props::{short_size, short_size_floor, thousands as count};
 use reprisefs::usage::{Kind, Node, NodeId, Sort, Tree};
 use reprisekit::tr;
@@ -98,7 +99,7 @@ pub fn status(t: &Tree, at: Option<NodeId>, answered: bool, waited_out: bool) ->
     let (files, size) = n.map_or((0, 0), |n| (n.files, n.size));
     let sized = tr!("status-sized", count = files, size = short_size(size));
     match n {
-        _ if !answered && waited_out => tr!("not-responding"),
+        _ if !answered && waited_out => not_responding(false, false),
         Some(n) if n.unreadable => tr!("unreadable"),
         Some(n) if n.done() && n.missed > 0 => {
             tr!("status-at-least", sized = sized, missed = n.missed)

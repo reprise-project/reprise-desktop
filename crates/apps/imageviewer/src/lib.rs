@@ -838,7 +838,7 @@ impl App for Viewer {
         kids.extend(self.printing.children());
         for (id, dlg, title) in [
             (OPEN, self.open.as_ref(), tr!("title-open")),
-            (save::SAVE_AS, self.file_dlg(save::SAVE_AS), tr!("title-save-as")),
+            (save::SAVE_AS, self.file_dlg(save::SAVE_AS), reprisekit::kit_tr!("save-as")),
         ] {
             if let Some(d) = dlg {
                 kids.push(Child { id, title, size: d.client(), fixed: false, modal: true });

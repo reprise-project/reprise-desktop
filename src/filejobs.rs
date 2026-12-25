@@ -43,7 +43,7 @@ impl What {
     fn failure_title(self) -> String {
         match self {
             What::Put(op) => op.failure_title(),
-            What::Delete | What::Empty => tr!("dlg-job-delete-failed"),
+            What::Delete | What::Empty => reprisekit::kit_tr!("error-deleting"),
             What::Zip | What::AddToZip => reprisefs::compress::failure_title(),
             What::Extract => reprisefs::extract::failure_title(),
             What::ZipPassword => reprisefs::compress::failure_title(),

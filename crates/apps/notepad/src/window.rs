@@ -305,8 +305,8 @@ impl Notepad {
                 Panel {
                     text: (self.paged.as_ref())
                         .map(|p| {
-                            tr!(
-                                "status-page",
+                            reprisekit::kit_tr!(
+                                "printpreview-page",
                                 page = (p.page + 1).to_string(),
                                 pages = p.count().to_string()
                             )
@@ -319,7 +319,7 @@ impl Notepad {
                 panel(self.bar_text(), fit_panel_w(ctx, &widest, POSITION_PANEL_W)),
                 panel(tr!("status-line-end", end = self.format.line_end.key()), LINE_END_PANEL_W),
                 panel(encoding, encoding_w),
-                panel(tr!("status-zoom", percent = self.zoom), ZOOM_PANEL_W),
+                panel(reprisekit::kit_tr!("percent", percent = self.zoom), ZOOM_PANEL_W),
             ],
             grip: !ctx.maximized,
             slider: None,

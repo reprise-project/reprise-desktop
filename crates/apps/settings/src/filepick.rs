@@ -79,7 +79,7 @@ impl SettingsApp {
                     slides.is_none(),
                     Fields {
                         title: tr!("filepick-browse-for-folder"),
-                        accept_label: kit_tr!("ok"),
+                        accept_label: reprisekit::kit_tr!("ok"),
                         mode: DlgMode::Folder,
                         multiple: false,
                         filters: Vec::new(),
@@ -95,7 +95,7 @@ impl SettingsApp {
                 false,
                 Fields {
                     title: tr!("filepick-browse-for-folder"),
-                    accept_label: kit_tr!("ok"),
+                    accept_label: reprisekit::kit_tr!("ok"),
                     mode: DlgMode::Folder,
                     multiple: false,
                     filters: Vec::new(),

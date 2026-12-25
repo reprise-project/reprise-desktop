@@ -21,7 +21,7 @@ impl Notepad {
         MsgBox::new(
             tr!("name"),
             msgbox::Fields {
-                text: tr!("changed-on-disk", name = name),
+                text: reprisekit::kit_tr!("changed-on-disk", name = name),
                 icon: self.warn_icon.clone(),
                 buttons,
                 default: 1,

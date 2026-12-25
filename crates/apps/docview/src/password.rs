@@ -53,7 +53,7 @@ fn words(path: &Path) -> Words {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     Words {
         title: tr!("password-title"),
-        message: tr!("password-message", name = &*name),
+        message: reprisekit::kit_tr!("password-to-open", name = &*name),
         label: tr!("password-label"),
         confirm: None,
     }
@@ -70,7 +70,7 @@ impl Viewer {
         self.opening = replacing;
         self.from_dialog = dialog;
         match &mut self.lock.unlock {
-            Some(u) => u.fail(&tr!("password-wrong")),
+            Some(u) => u.fail(&reprisekit::kit_tr!("password-wrong")),
             None => self.lock.wanted = true,
         }
         self.sync_menus();
@@ -185,7 +185,7 @@ mod tests {
             let lines = unlock::wrapped(&words.message, text, forms);
             let mut u = Unlock::new(String::new(), words, &lines, None);
             let asked = u.form.clone();
-            u.fail(&tr!("password-wrong"));
+            u.fail(&reprisekit::kit_tr!("password-wrong"));
             let wrong = u.form.clone();
             u.set_caps_lock(true);
             vec![

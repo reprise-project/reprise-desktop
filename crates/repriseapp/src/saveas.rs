@@ -142,7 +142,9 @@ impl<T: Send + 'static> Worker<T> {
     pub fn ended(&self) -> Option<Result<T, String>> {
         match self.0.try_recv() {
             Ok(Some(done)) => Some(done),
-            Ok(None) | Err(TryRecvError::Disconnected) => Some(Err(tr!("encode-stopped"))),
+            Ok(None) | Err(TryRecvError::Disconnected) => {
+                Some(Err(reprisekit::kit_tr!("encode-stopped")))
+            }
             Err(TryRecvError::Empty) => None,
         }
     }

@@ -183,7 +183,7 @@ fn base_input(kind: Kind, title: String, o: &HashMap<String, Variant<'_>>) -> In
     let title = match title.trim() {
         "" if kind == Kind::Open && folder_mode => tr!("chooser-title-select-folder"),
         "" if kind == Kind::Open => tr!("chooser-title-open"),
-        "" => tr!("chooser-title-save"),
+        "" => reprisekit::kit_tr!("save-as"),
         _ => title,
     };
     let (filters, filter) = filters::with_current(

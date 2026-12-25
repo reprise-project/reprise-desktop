@@ -648,7 +648,7 @@ impl NetApp {
                 accept_label: tr!("network-open"),
                 mode: DlgMode::Open,
                 multiple: false,
-                filters: vec![tr!("network-filter-vpn"), tr!("network-filter-all")],
+                filters: vec![tr!("network-filter-vpn"), kit_tr!("filter-all-files")],
             },
             u,
         ));
@@ -673,7 +673,7 @@ impl NetApp {
             accept_label: tr!("network-open"),
             mode: DlgMode::Open,
             multiple: false,
-            filters: vec![tr!("network-filter-keys"), tr!("network-filter-all")],
+            filters: vec![tr!("network-filter-keys"), kit_tr!("filter-all-files")],
         };
         self.import = Some((self.import_host).open_at(start.as_deref(), home_dir, fields, u));
     }

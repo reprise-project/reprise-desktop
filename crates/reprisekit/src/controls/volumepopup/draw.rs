@@ -171,7 +171,7 @@ pub fn cut_name(
 
 pub(super) fn level_text(col: &Column) -> String {
     let percent = (col.volume.pos * 100 / (STEPS - 1)) as i64;
-    tr!("volumepopup-level", percent = percent)
+    tr!("percent", percent = percent)
 }
 
 /// `name` is a live program's, cut to its row.

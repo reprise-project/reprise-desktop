@@ -129,7 +129,7 @@ impl Paint {
                 saveas::filter(&Still::Png(PngLevel::Default)),
                 saveas::filter(&Still::Jpg(self.quality)),
                 saveas::filter(&Still::Bmp),
-                tr!("filter-all"),
+                reprisekit::kit_tr!("filter-all-files"),
             ],
         }
     }
@@ -138,7 +138,7 @@ impl Paint {
         self.commit_text();
         self.doc.finish();
         let mut dlg = self.dialog_at(Fields {
-            title: tr!("title-save-as"),
+            title: reprisekit::kit_tr!("save-as"),
             accept_label: tr!("menu-save"),
             mode: DlgMode::Save,
             multiple: false,
@@ -177,7 +177,7 @@ impl Paint {
     /// The folder tells the picture from another of its name.
     pub(crate) fn holds_log_off(&self) -> Option<String> {
         if self.saving.is_some() || self.zip_save.running() || !self.late.is_empty() {
-            return Some(tr!("logout-saving"));
+            return Some(reprisekit::kit_tr!("picture-saving"));
         }
         if self.unsaved_now() {
             let folder = self.path.as_ref().and_then(|p| p.parent()?.file_name());
@@ -186,7 +186,7 @@ impl Paint {
                 None => tr!("logout-unsaved"),
             });
         }
-        self.save_unread().then(|| tr!("logout-save-unread"))
+        self.save_unread().then(|| reprisekit::kit_tr!("picture-save-unread"))
     }
 
     pub(crate) fn save_unread(&self) -> bool {

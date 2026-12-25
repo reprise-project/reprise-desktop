@@ -371,7 +371,7 @@ impl Viewer {
     pub(crate) fn saveas_of(&mut self, from: Shown) {
         let path = &from.path;
         let fields = Fields {
-            title: tr!("title-save-as"),
+            title: kit_tr!("save-as"),
             accept_label: tr!("save-button"),
             mode: DlgMode::Save,
             multiple: false,
@@ -434,7 +434,7 @@ impl Viewer {
                     text = text
                 )
             }
-            false => tr!("replace", path = path.display().to_string()),
+            false => kit_tr!("already-exists", path = path.display().to_string()),
         };
         let text = match path == s.from.path && s.from.crop.is_some() {
             true => format!("{}\n\n{text}", tr!("crop-over")),
@@ -522,10 +522,10 @@ impl Viewer {
 
     pub(crate) fn holds_log_off(&self) -> Option<String> {
         if self.saving.is_some() {
-            return Some(tr!("logout-saving"));
+            return Some(kit_tr!("picture-saving"));
         }
         if self.save_unread {
-            return Some(tr!("logout-save-unread"));
+            return Some(kit_tr!("picture-save-unread"));
         }
         self.turn_unsaved().then(|| tr!("logout-turned"))
     }

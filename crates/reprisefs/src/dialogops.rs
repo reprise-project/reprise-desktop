@@ -82,8 +82,11 @@ pub fn delete(plan: Vec<(PathBuf, bincap::Plan)>) -> Result<(), (PathBuf, io::Er
 }
 
 pub fn delete_failed_text(path: &Path, e: &io::Error) -> String {
-    let name = bincap::label(path);
-    tr!("delete-failed", name = name.as_str(), why = reprisekit::ioerr::why(e).as_str())
+    delete_failed(&bincap::label(path), &reprisekit::ioerr::why(e))
+}
+
+pub fn delete_failed(name: &str, why: &str) -> String {
+    tr!("delete-failed", name = name, why = why)
 }
 
 /// Where `name`, typed into File name, points from `base`, the folder shown: `~` is `home`, and a

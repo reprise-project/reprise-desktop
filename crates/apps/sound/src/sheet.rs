@@ -1153,7 +1153,7 @@ fn button(label: &str, enabled: bool) -> Control {
 }
 
 fn volume_percent(scale: Scale, volume: f64) -> String {
-    tr!("volume-percent", percent = scale.percent(scale.pos(volume)) as i64)
+    reprisekit::kit_tr!("percent", percent = scale.percent(scale.pos(volume)) as i64)
 }
 
 /// Shaded past 100 % when it runs on.

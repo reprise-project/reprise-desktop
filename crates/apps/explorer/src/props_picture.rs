@@ -76,7 +76,10 @@ pub(crate) fn load_picture(p: &mut Props, picture: Option<PathBuf>, ctx: &Ctx) {
 
 fn filters() -> Vec<String> {
     let globs: Vec<String> = (repriseapp::decode::EXTS.iter()).map(|e| format!("*.{e}")).collect();
-    vec![tr!("props-picture-all-pictures", globs = globs.join(";")), tr!("props-picture-all-files")]
+    vec![
+        tr!("props-picture-all-pictures", globs = globs.join(";")),
+        reprisekit::kit_tr!("filter-all-files"),
+    ]
 }
 
 impl Explorer {

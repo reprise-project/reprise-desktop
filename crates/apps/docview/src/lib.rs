@@ -473,7 +473,7 @@ impl Viewer {
             Err(e) => {
                 log::warn!("open {:?}: {e:?}", replacing.as_ref().or(self.path.as_ref()));
                 let text = match e {
-                    OpenError::NotFound(_) => tr!("not-found"),
+                    OpenError::NotFound(_) => reprisekit::kit_tr!("file-not-found"),
                     OpenError::Encrypted => return self.locked(replacing, dialog),
                     OpenError::Unsupported => tr!("unsupported"),
                     OpenError::Unreadable(_) => tr!("unreadable"),

@@ -276,7 +276,7 @@ pub fn write_links(links: &[Uri], dir: &Path) -> Written {
                 failed.get_or_insert(match link {
                     Uri::Picture { .. } => DropOp::Copy.failure(&name, &e.into()).1,
                     _ => {
-                        tr!("drag-write-links-cannot-create-name-e", name = name, e = e.to_string())
+                        reprisekit::kit_tr!("cannot-create", name = name, why = e.to_string())
                     }
                 });
             }

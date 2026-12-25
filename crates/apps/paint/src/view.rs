@@ -523,7 +523,7 @@ impl Paint {
             (None, true) => tr!("status-applying"),
             (None, false) => tool_hint(self.tool),
         };
-        let zoom = tr!("status-zoom", percent = l.map.zoom.percent());
+        let zoom = reprisekit::kit_tr!("percent", percent = l.map.zoom.percent());
         // The size pane shows only while there is a size, so the hint takes its width otherwise.
         let mut panels = vec![panel(hint, 0), panel(pos, FIELD_W)];
         panels.extend(size.map(|size| panel(size, FIELD_W)));

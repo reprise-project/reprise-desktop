@@ -61,7 +61,7 @@ fn key_ok(key: &str, security: Security, wep_kind: u32) -> bool {
 /// What to say of a typed key [`key_ok`] refuses.
 fn key_rule(security: Security, wep_kind: u32) -> Option<String> {
     match security {
-        Security::Psk => Some(tr!("key-psk-rule")),
+        Security::Psk => Some(kit_tr!("wpa-key-rule")),
         Security::Wep if wep_kind == rules::WEP_KEY => Some(tr!("key-wep-rule")),
         Security::Wep => Some(tr!("key-wep-passphrase-rule")),
         _ => None,
@@ -395,7 +395,7 @@ mod tests {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             [
                 tr!("key-retype"),
-                tr!("key-psk-rule"),
+                kit_tr!("wpa-key-rule"),
                 tr!("key-wep-rule"),
                 tr!("key-wep-passphrase-rule"),
             ]

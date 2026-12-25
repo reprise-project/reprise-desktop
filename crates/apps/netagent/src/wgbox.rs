@@ -215,7 +215,7 @@ impl WgBox {
             !key.is_empty() && !crate::wireguard::valid(key)
         });
         let lines: Vec<String> = [
-            self.caps_lock.then(|| tr!("netagent-caps")),
+            self.caps_lock.then(|| kit_tr!("caps-lock-on")),
             (self.retyped).then(|| tr!("netagent-retype", what = remember::keys(self.fields))),
             wrong.then(|| tr!("netagent-wg-rule")),
         ]

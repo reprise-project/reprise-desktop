@@ -1,19 +1,5 @@
 # Explorer. An & marks the next letter as the access key.
 
-# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate, rights (who can open a file), shortcut (Create Shortcut or Send To > Desktop), sort (Sort into Folders) or restore.
-menu-undo-row-undo-kind = { $kind ->
-    [move] &Undo Move
-    [rename] &Undo Rename
-    [delete] &Undo Delete
-    [copy] &Undo Copy
-    [extract] &Undo Extract
-    [new] &Undo New
-    [rotate] &Undo Rotate
-    [rights] &Undo Permissions
-    [shortcut] &Undo Create Shortcut
-    [sort] &Undo Sort
-   *[restore] &Undo Restore
-}
 menu-undo-row-undo = &Undo
 # The Redo row naming what it redoes; $kind as for menu-undo-row-undo-kind.
 menu-redo-row-redo-kind = { $kind ->
@@ -256,10 +242,7 @@ place-build-computer-devices-with-removable-storage = Devices with Removable Sto
 place-build-computer-portable-devices = Portable Devices
 place-build-computer-network-locations = Network Locations
 
-volumes-mount-and-open-could-not-open-name = Could not open { $name }
 volumes-unlock-event-removable-disk = Removable Disk
-volumes-unlocked-could-not-open-name = Could not open { $name }
-volumes-mount-image-at-could-not-mount-name = Could not mount { $name }
 # The status line while a disk image is being mounted; $name is its file name.
 volumes-mounting-image = Mounting { $name }...
 volumes-relabel-rename = Rename
@@ -279,7 +262,6 @@ volumes-bad-char-listed =
 volumes-relabel-failed-text-you-do-not-have-permission-to = You do not have permission to rename { $name }.
 volumes-relabel-failed-text-name-is-in-use-close-any = { $name } is in use. Close any program or window using it, and then try again.
 volumes-relabel-failed-text-cannot-rename-name = Cannot rename { $name }.
-volumes-mount-device-and-open-could-not-open-name = Could not open { $name }
 volumes-eject-device-problem-ejecting-name = Problem Ejecting { $name }
 volumes-eject-device-title = Eject { $name }
 volumes-eject-device-in-use = '{ $name }' could not be ejected. It may be in use. Eject it anyway? Anything still being copied to or from it stops.
@@ -388,7 +370,6 @@ new-folder-name = New Folder
 browse-items-extract = Extract
 browse-event-cannot-create-new-folder-e = Cannot create New Folder: { $e }
 
-fileops-delete-title-error-deleting-file-or-folder = Error Deleting File or Folder
 fileops-write-pasted-paste = Paste
 fileops-write-pasted-the-pasted-picture = the pasted picture
 fileops-asking-landed-paste = Paste
@@ -397,10 +378,8 @@ fileops-bin-paste-off-drive = Cannot paste { $name } here: an item from a drive'
 # A cut Recycle Bin item pasted into a folder inside a Recycle Bin, opened as a folder.
 fileops-bin-paste-into-bin = Cannot paste { $name } into a folder of the Recycle Bin.
 fileops-new-item-new-text-document = New Text Document
-fileops-new-item-new-compressed-folder = New Compressed (zipped) Folder
 fileops-new-from-template-new = New
 fileops-item-made-error-creating-file-or-folder = Error Creating File or Folder
-fileops-item-made-cannot-create-name-e = Cannot create { $name }: { $e }
 fileops-choose-program-for-properties = Properties
 # The file opened, but "Always use the selected program" could not be saved. $why is the system's reason.
 fileops-default-not-kept = { $program } could not be kept as the program for this kind of file: { $why }
@@ -497,9 +476,7 @@ removing-no-undo =
     There are too many items inside for Undo to put this back later.
 
     Do you want to change who can open them anyway?
-removing-poll-removal-error-deleting-file-or-folder = Error Deleting File or Folder
 removing-poll-removal-cannot-empty-the-recycle-bin-error = Cannot empty the Recycle Bin: { $error }
-removing-poll-removal-cannot-delete-name-error = Cannot delete { $name }: { $error }
 
 open = Open
 new-shortcut-answered-all-files = All Files
@@ -541,7 +518,6 @@ drag-brought-nothing =
     Nothing was added to the folder. The other program did not hand over a file, a picture or a web address.
 
     To copy a finished download, open the folder it was saved in and drag it from there.
-drag-write-links-cannot-create-name-e = Cannot create { $name }: { $e }
 drag-write-links-cannot-create-name-every-name-is = Cannot create { $name }: every name is taken
 
 checksums-start-checksums-cannot-calculate-the-checksums-e = Cannot calculate the checksums: { $e }
@@ -626,8 +602,6 @@ status-objects-links =
     })
 status-bin-original-location = Original Location: { $dir }
 status-shortcut-location = Location: { $dir }
-# After Add to Start Menu on an AppImage; $folder is the Start menu's folder the entry is in.
-start-menu-added = '{ $name }' was added to the Start menu, in { $folder }.
 # The title of the box that says it where there is no status bar.
 start-menu-added-title = Add to Start Menu
 status-details-items-selected = { $count } items selected
@@ -704,7 +678,6 @@ browse-prompt-selected-items = the { $count } selected items
 archive-open-failed-title = Compressed (zipped) Folders
 archive-open-failed = Cannot open { $name }: { $why }
 zipkey-title = Password Needed
-zipkey-open = '{ $name }' is password-protected. Type its password to open it.
 zipkey-extract = '{ $name }' is password-protected. Type its password to extract it.
 zipkey-label = &Password:
 zipkey-add-title = Add Password
@@ -717,7 +690,6 @@ zipkey-change-title = Change Password
 zipkey-change-old = Type the current password of '{ $name }'.
 zipkey-change-new = Type a new password for '{ $name }'. Opening or extracting its files will ask for it instead of the old one.
 zipkey-new-label = &New password:
-zipkey-wrong = The password is not correct.
 # The view of a password-protected compressed folder, its button asking for the password again.
 zipkey-note = This folder is password-protected.
 zipkey-note-button = Enter &Password...
@@ -732,7 +704,6 @@ archive-copy-out-failed = Cannot copy from { $name }: { $why }
 ##
 
 props-picture-all-pictures = All Pictures ({ $globs })
-props-picture-all-files = All Files (*.*)
 # The file picked in Change Icon's Browse... for a shortcut is not a picture.
 props-picture-no-icon = { $name } cannot be used as an icon because it is not a picture that can be shown here.
 

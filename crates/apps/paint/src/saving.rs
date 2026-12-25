@@ -112,7 +112,7 @@ enum Found {
 
 /// For a job that died.
 fn stopped() -> Found {
-    Found::Failed(tr!("save-stopped"))
+    Found::Failed(reprisekit::kit_tr!("encode-stopped"))
 }
 
 fn ok() -> Vec<String> {
@@ -345,7 +345,7 @@ impl Paint {
                 self.save_refused(tr!("saveas-recovery-file", path = path.display().to_string()))
             }
             Found::Taken => self.ask(
-                tr!("overwrite", path = path.display().to_string()),
+                reprisekit::kit_tr!("already-exists", path = path.display().to_string()),
                 yes_no(),
                 1,
                 Prompt::Overwrite(path, how),
@@ -364,7 +364,7 @@ impl Paint {
                 self.ask(text, yes_no(), 1, Prompt::Loses(how, to));
             }
             Found::Changed(seen) => {
-                let text = tr!("changed-on-disk", name = name_of(&path));
+                let text = reprisekit::kit_tr!("changed-on-disk", name = name_of(&path));
                 self.ask(text, yes_no(), 1, Prompt::Changed(how, to, seen));
             }
             Found::Encoded(coded) => {

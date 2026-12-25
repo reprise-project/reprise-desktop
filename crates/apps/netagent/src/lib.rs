@@ -622,7 +622,7 @@ mod tests {
         typed(&mut app, &mut ctx, "h");
         assert_eq!(
             status(&app),
-            [tr!("netagent-psk-rule")],
+            [reprisekit::kit_tr!("wpa-key-rule")],
             "the note goes as the key is typed again"
         );
         typed(&mut app, &mut ctx, "unter22");

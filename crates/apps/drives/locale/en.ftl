@@ -24,12 +24,10 @@ mount-body = Mount it to use the files on it.
 mount-and-open = Mount and Open
 mount = Mount
 mounted-body = Mounted at { $path }. Click here to open it.
-mount-failed = Could not mount { $name }
 
 ## A new phone or camera
 new-device = New device: { $name }
 open-device-body = Click here to open it.
-open-device-failed = Could not open { $disk }
 open-problem-failed = Reprise could not open '{ $disk }'.
 
 ## Removing a drive

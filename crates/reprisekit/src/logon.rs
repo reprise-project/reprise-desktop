@@ -56,7 +56,7 @@ pub mod text {
         tr!("logon-incorrect")
     }
     pub fn caps_lock() -> String {
-        tr!("logon-caps-lock")
+        tr!("caps-lock-on")
     }
     pub fn now_playing() -> String {
         tr!("logon-now-playing")

@@ -37,6 +37,52 @@ yes = &Yes
 yes-to-all = Yes to &All
 no = &No
 
+## Shared by the programs
+changed-on-disk =
+    { $name } has changed on disk since you opened it.
+    Save anyway?
+already-exists =
+    { $path } already exists.
+    Do you want to replace it?
+# A file's name in its window's title while it is not saved: the mark comes first, where a narrow
+# task button still shows it.
+unsaved-name = *{ $name }
+save-as = Save As
+filter-all-files = All Files (*.*)
+filter-pictures = Pictures (*.png;*.jpg;*.jpeg;*.bmp;*.jxl;*.avif)
+encode-stopped = The picture stopped encoding before it was done.
+# Why a program holds off a log off, beside its window's title in the list of programs that must close.
+picture-saving = The picture is still being saved
+picture-save-unread = A message about saving the picture has not been read
+file-not-found = This file cannot be found. It may have been moved or deleted.
+password-to-open = '{ $name }' is password-protected. Type its password to open it.
+password-wrong = The password is not correct.
+caps-lock-on = Caps Lock is on.
+wpa-key-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
+# A level beside or under its slider, also read as the slider's value, and a zoom in a status bar.
+percent = { NUMBER($percent, useGrouping: "false") }%
+could-not-open = Could not open { $name }
+could-not-mount = Could not mount { $name }
+cannot-create = Cannot create { $name }: { $why }
+error-deleting = Error Deleting File or Folder
+new-compressed-folder = New Compressed (zipped) Folder
+# After Add to Start Menu on an AppImage; $folder is the Start menu's folder the entry is in.
+start-menu-added = '{ $name }' was added to the Start menu, in { $folder }.
+# The Undo row naming what it undoes; $kind is move, rename, delete, copy, extract, new, rotate, rights (who can open a file), shortcut (Create Shortcut or Send To > Desktop), sort (Sort into Folders) or restore.
+undo-kind = { $kind ->
+    [move] &Undo Move
+    [rename] &Undo Rename
+    [delete] &Undo Delete
+    [copy] &Undo Copy
+    [extract] &Undo Extract
+    [new] &Undo New
+    [rotate] &Undo Rotate
+    [rights] &Undo Permissions
+    [shortcut] &Undo Create Shortcut
+    [sort] &Undo Sort
+   *[restore] &Undo Restore
+}
+
 ## A message box's list
 # The last line of a list that leaves items out.
 msgbox-more =
@@ -330,7 +376,6 @@ logon-other-user = Other user
 logon-logged-on = Logged on
 logon-password-cue = Password
 logon-incorrect = The user name or password is incorrect.
-logon-caps-lock = Caps Lock is on.
 logon-now-playing = Now playing
 logon-power-refused = Other people are logged on to this computer. Shut it down from your own session.
 logon-power-failed = The computer could not be shut down or restarted.
@@ -741,8 +786,6 @@ mixer-advanced = Advanced
 mixer-default = Default
 
 volumepopup-volume = Volume
-# A volume slider's level, drawn under it and read as its value.
-volumepopup-level = { NUMBER($percent, useGrouping: "false") }%
 volumepopup-output = Output:
 volumepopup-input = Input:
 volumepopup-now-playing = Now Playing
@@ -1330,9 +1373,9 @@ saver-photos = Photos
 # On the Photos screen saver when its folder holds no pictures.
 saver-no-pictures-in = No pictures to show in { $folder }
 saver-no-pictures = No pictures to show
-# On the Photos screen saver when its folder holds HEIC pictures alone and libde265, their optional
-# decoder, is missing.
-saver-no-heic-decoder = To show HEIC pictures, install the libde265 package (libde265-0 on Debian and Ubuntu).
+# Image Viewer, and the Photos screen saver when its folder holds HEIC pictures alone, while libde265,
+# their optional decoder, is missing.
+no-heic-decoder = To show HEIC pictures, install the libde265 package (libde265-0 on Debian and Ubuntu).
 taskbar-unread = { $title }, { NUMBER($count, useGrouping: "false") } unread
 taskbar-desktop-n = Desktop { NUMBER($n, useGrouping: "false") }
 toolbar-back = Back

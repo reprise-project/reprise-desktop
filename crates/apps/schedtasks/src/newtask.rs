@@ -234,7 +234,7 @@ impl NewTaskBox {
                 CLIENT.0 - X - BUTTON_W,
                 by,
                 BUTTON_W,
-                &kit_tr!("cancel"),
+                &reprisekit::kit_tr!("cancel"),
                 true,
             ),
         ];
@@ -269,7 +269,7 @@ impl NewTaskBox {
         b.editing = Some((timer.to_string(), was.clone()));
         if let Some(Control::Button { label, .. }) = b.form.item_mut(CREATE).map(|i| &mut i.control)
         {
-            *label = kit_tr!("ok");
+            *label = reprisekit::kit_tr!("ok");
         }
         b.filled(task)
     }

@@ -373,7 +373,7 @@ impl Notepad {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr!("untitled"));
         let name = match self.dirty() {
-            true => tr!("unsaved-name", name = name),
+            true => reprisekit::kit_tr!("unsaved-name", name = name),
             false => name,
         };
         match self.paged {
@@ -512,7 +512,7 @@ impl App for Notepad {
         if self.saveas.is_some() {
             kids.push(Child {
                 id: SAVEAS,
-                title: tr!("title-save-as"),
+                title: reprisekit::kit_tr!("save-as"),
                 size: self.saveas.as_ref().map_or(CLIENT, FileDlg::client),
                 fixed: false,
                 modal: true,

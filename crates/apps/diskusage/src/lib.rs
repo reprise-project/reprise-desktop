@@ -332,7 +332,7 @@ impl DiskUsage {
     fn browse(&mut self, ctx: &Ctx) {
         let fields = filedlg::Fields {
             title: tr!("title-browse"),
-            accept_label: kit_tr!("ok"),
+            accept_label: reprisekit::kit_tr!("ok"),
             mode: DlgMode::Folder,
             multiple: false,
             filters: Vec::new(),
@@ -619,7 +619,7 @@ impl DiskUsage {
                 Err(text) => {
                     log::warn!("disk usage: {text}");
                     let icon = self.warning_icon.clone();
-                    self.note.show(&tr!("title-delete-failed"), text, icon);
+                    self.note.show(&reprisekit::kit_tr!("error-deleting"), text, icon);
                 }
             }
         }

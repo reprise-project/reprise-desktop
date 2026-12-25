@@ -512,7 +512,7 @@ impl SchedTasks {
             Fields {
                 text: tr!("delete-text", name = t.name(), unit = t.timer.as_str()),
                 icon: self.warn_icon.clone(),
-                buttons: vec![tr!("delete-yes"), kit_tr!("cancel")],
+                buttons: vec![tr!("delete-yes"), reprisekit::kit_tr!("cancel")],
                 default: 1,
                 max_w: repriseapp::dialog_max_w(),
                 ..Default::default()
@@ -971,7 +971,7 @@ impl SchedTasks {
             title: picks.title(),
             accept_label: match program {
                 true => tr!("browse-open"),
-                false => kit_tr!("ok"),
+                false => reprisekit::kit_tr!("ok"),
             },
             mode: match program {
                 true => DlgMode::Open,
