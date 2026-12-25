@@ -10,6 +10,15 @@ fn pick_row(a: &mut SettingsApp, i: usize) {
     a.pick_wallpaper();
 }
 
+/// The picture shown once the folder is listed and its file decoded.
+fn settle(a: &mut SettingsApp) -> Option<String> {
+    until("the picture never landed", || {
+        a.wake();
+        a.listing.is_none() && a.decoding.is_none()
+    });
+    a.picture.as_ref().map(|p| p.path.clone())
+}
+
 /// Under Blue "(None)" is an empty image, which stands for none rather than Blue's default.
 #[test]
 fn the_background_list_picks_and_writes_a_builtin() {
@@ -106,15 +115,8 @@ fn a_slideshow_folder_survives_a_switch_to_picture_and_its_first_picture_reaches
     mode(&mut a, 1);
     assert_eq!(a.want.slideshow, name(&walls), "the wallpaper's folder");
     a.slide_folder(trips.clone());
-    for _ in 0..500 {
-        a.wake();
-        if a.listing.is_none() && a.decoding.is_none() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
     assert_eq!(
-        a.picture.as_ref().map(|p| p.path.clone()),
+        settle(&mut a),
         Some(name(&trips.join("Coast9.jpg"))),
         "the desktop's first slide: no .gif, Coast9 before coast10"
     );
@@ -136,16 +138,6 @@ fn a_picture_added_to_the_slideshow_folder_becomes_the_monitors_first_slide() {
     let path = dir.join("config.toml");
     std::fs::write(&path, format!("[wallpaper]\nslideshow = {:?}\n", trips)).unwrap();
     let mut a = SettingsApp::open(path, "us".into());
-    let settle = |a: &mut SettingsApp| {
-        for _ in 0..500 {
-            a.wake();
-            if a.listing.is_none() && a.decoding.is_none() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        a.picture.as_ref().map(|p| p.path.clone())
-    };
     let name = |p: &Path| Some(p.to_string_lossy().into_owned());
     a.want_preview();
     assert_eq!(settle(&mut a), name(&trips.join("coast.jpg")));
@@ -175,16 +167,6 @@ fn the_monitor_follows_the_running_slideshows_picture() {
     let slide = |a: &mut SettingsApp, p: &Path| {
         std::fs::write(&state, format!("slideshow_picture = {p:?}\n")).unwrap();
         a.slide_moved.store(true, Ordering::Release);
-    };
-    let settle = |a: &mut SettingsApp| {
-        for _ in 0..500 {
-            a.wake();
-            if a.listing.is_none() && a.decoding.is_none() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        a.picture.as_ref().map(|p| p.path.clone())
     };
     let name = |p: &Path| Some(p.to_string_lossy().into_owned());
     a.want_preview();
@@ -331,16 +313,6 @@ fn a_desktop_without_its_own_picture_shows_the_slideshow() {
     let mut a = SettingsApp::open(path, "us".into());
     a.wallpapers = vec![wall.clone()];
     let bg = Page::Background.index();
-    let settle = |a: &mut SettingsApp| {
-        for _ in 0..500 {
-            a.wake();
-            if a.listing.is_none() && a.decoding.is_none() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        a.picture.as_ref().map(|p| p.path.clone())
-    };
     let name = |p: &Path| Some(p.to_string_lossy().into_owned());
     a.want_preview();
     assert_eq!(settle(&mut a), name(&trips.join("coast.jpg")));

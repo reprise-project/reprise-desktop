@@ -70,8 +70,6 @@ fn every_setting_has_its_control_on_one_page() {
     assert_eq!(left, [""; 0], "settings without a control");
 }
 
-/// Each control that shows a setting takes its other values, writes that setting's key in a form
-/// the compositor reads, and shows it again.
 #[test]
 fn every_control_writes_its_key_and_shows_it_again() {
     use reprisekit::controls::form::Control;
@@ -438,20 +436,42 @@ fn under(interface: &str) -> PropSheet {
     })
 }
 
+fn control<'a>(form: &'a mut Form, id: &str) -> &'a mut Control {
+    &mut form.item_mut(id).unwrap_or_else(|| panic!("no control {id}")).control
+}
+
+fn check(form: &mut Form, id: &str, on: bool) {
+    match control(form, id) {
+        Control::Check { checked, .. } => *checked = on,
+        _ => panic!("{id} is a check box"),
+    }
+}
+
+fn spin_to(form: &mut Form, id: &str, to: i32) {
+    match control(form, id) {
+        Control::UpDown(u) => _ = u.set(to),
+        _ => panic!("{id} is a number box"),
+    }
+}
+
+fn type_in(form: &mut Form, id: &str, text: &str) {
+    match control(form, id) {
+        Control::Edit { edit, .. } => *edit = TextEdit::new(text, false),
+        _ => panic!("{id} is an edit field"),
+    }
+}
+
 fn pick(s: &mut PropSheet, got: &mut Settings, page: Page, id: &str, row: usize) {
-    if let Some(Control::Combo(c)) = s.pages[page.index()].item_mut(id).map(|i| &mut i.control) {
-        c.selected = row;
+    match control(&mut s.pages[page.index()], id) {
+        Control::Combo(c) => c.selected = row,
+        _ => panic!("{id} is a combo"),
     }
     read_one(s, id, got);
     follow(s, got);
 }
 
 fn tick(s: &mut PropSheet, got: &mut Settings, page: Page, id: &str, on: bool) {
-    if let Some(Control::Check { checked, .. }) =
-        s.pages[page.index()].item_mut(id).map(|i| &mut i.control)
-    {
-        *checked = on;
-    }
+    check(&mut s.pages[page.index()], id, on);
     read_one(s, id, got);
     follow(s, got);
 }
@@ -973,7 +993,6 @@ fn enabled(f: &Form, id: &str) -> bool {
     }
 }
 
-/// Lit with everything on; each row is what greys its controls.
 #[test]
 fn controls_grey_with_the_setting_they_need() {
     use Page::*;
@@ -993,6 +1012,7 @@ fn controls_grey_with_the_setting_they_need() {
     }
     on.reduce_motion = false;
     type Off = fn(&mut Settings);
+    // What greys controls that are lit with everything on.
     let rows: &[(Page, &[&str], Off)] = &[
         (Switcher, &["switcher_preview"], |s| s.switcher_style = "thumbnails".into()),
         (Switcher, &["switcher_flip"], |s| s.interface = "blue".into()),
@@ -1116,7 +1136,7 @@ fn controls_grey_with_the_setting_they_need() {
     assert!(enabled_on(&sheet, Switcher, "switcher_size"));
     assert!(enabled_on(&sheet, Taskbar, "previews_fps"), "thumbnails are live");
     follow(&mut sheet, &Settings { preview_taskbar: true, ..previews });
-    assert!(enabled_on(&sheet, Taskbar, "previews_fps"), "so are the taskbar's");
+    assert!(enabled_on(&sheet, Taskbar, "previews_fps"));
 }
 
 #[test]

@@ -143,6 +143,7 @@ pub fn shown(sheet: &PropSheet) -> Entry {
 mod tests {
     use super::*;
     use repriseconf::search::all_words;
+    use reprisekit::controls::form::Control;
     use reprisekit::raster::Rect;
     use reprisekit::text::TextRenderer;
     use reprisekit::theme::{FontConfig, Theme};
@@ -415,7 +416,6 @@ mod tests {
 
     #[test]
     fn every_button_on_a_page_has_an_access_key() {
-        use reprisekit::controls::form::Control;
         let bare: Vec<String> = every_page(Area::MIN)
             .into_iter()
             .flat_map(|(p, f)| {
@@ -450,7 +450,6 @@ mod tests {
         text: &TextRenderer,
         px: u32,
     ) -> Rect {
-        use reprisekit::controls::form::Control;
         let r = it.placed(cm);
         match &it.control {
             Control::Check { label, .. } | Control::Radio { label, .. } => {
@@ -481,7 +480,6 @@ mod tests {
     /// The Display page's well alone takes the room past the column.
     #[test]
     fn no_control_covers_another_or_leaves_the_page_at_any_size() {
-        use reprisekit::controls::form::Control;
         use reprisekit::interface::Interface;
         let sizes = [Area::MIN.sheet_size(pages::LIST_ADVANCE), crate::winstate::DEFAULT, LARGE];
         let mut clashes = Vec::new();
@@ -529,7 +527,6 @@ mod tests {
 
     #[test]
     fn a_label_beside_a_field_stands_on_its_row() {
-        use reprisekit::controls::form::Control;
         let cm = reprisekit::controls::metrics::ControlMetrics::CLASSIC;
         for (p, f) in every_page(Area::MIN) {
             // The ends of Display's trackbar stand beside the other column's fields.
@@ -555,7 +552,6 @@ mod tests {
     /// screen cuts the window short, narrowed for the page's scrollbar ([`Area::shown`]).
     #[test]
     fn no_control_covers_another_at_any_text_size() {
-        use reprisekit::controls::form::Control;
         use reprisekit::text::{Align, split_mnemonic};
         let clashes = reprisekit::interfaces::overflows(|_, theme, text| {
             let px = theme.fonts.size_px;
@@ -665,7 +661,6 @@ mod tests {
     /// their size. Each listed page's list or preview takes the extra height.
     #[test]
     fn content_grows_with_the_window_and_fixed_controls_keep_their_size() {
-        use reprisekit::controls::form::Control;
         let (small, large) = (Area::MIN, Area::of_size(LARGE, pages::LIST_ADVANCE));
         assert!(large.dw() > 0 && large.dh > 0);
         let before = every_page(small);

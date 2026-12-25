@@ -82,15 +82,6 @@ fn answer(list: &Path) {
     drop(std::fs::OpenOptions::new().write(true).open(list));
 }
 
-fn wake_until(a: &mut SettingsApp, what: &str, done: impl Fn(&SettingsApp) -> bool) {
-    let until = Instant::now() + HANG;
-    while !done(a) {
-        assert!(Instant::now() < until, "{what}");
-        a.wake();
-        std::thread::yield_now();
-    }
-}
-
 fn close_wait_passed(a: &mut SettingsApp) {
     a.close_by = Some(Instant::now());
 }
@@ -187,11 +178,7 @@ fn a_close_held_for_a_write_quits_once_its_wait_passed() {
     assert!(a.apply(), "the write is out");
     assert!(a.hold_quit(), "the close waits for the write");
     close_wait_passed(&mut a);
-    let until = Instant::now() + HANG;
-    while !a.wake().quit {
-        assert!(Instant::now() < until, "the close never ended");
-        std::thread::yield_now();
-    }
+    until("the close never ended", || a.wake().quit);
     assert!(!a.defaults_writes.is_empty(), "the write is still out");
 }
 
@@ -238,11 +225,7 @@ fn a_config_read_that_lands_after_an_apply_leaves_the_applied_values() {
     let go = stop_home(&mut a);
     assert!(!a.config_changed());
     go.send(()).expect("release");
-    let until = Instant::now() + HANG;
-    while a.late.config.lock().expect("the slot").is_none() {
-        assert!(Instant::now() < until, "the read never landed");
-        std::thread::yield_now();
-    }
+    until("the read never landed", || a.late.config.lock().expect("the slot").is_some());
     a.want.slow_keys = true;
     assert!(a.apply());
     a.wake();
@@ -352,11 +335,7 @@ fn start_the_reader_at_logon_unticked_before_its_late_write_is_taken_in_ends_unt
     let home = tempfile::tempdir().expect("a temp dir");
     let (mut a, go) = reader_logon_ticked_on_a_stuck_home(home.path());
     go.send(()).expect("release");
-    let until = Instant::now() + HANG;
-    while !a.home().idle() {
-        assert!(Instant::now() < until, "the tick's write never ran");
-        std::thread::yield_now();
-    }
+    until("the tick's write never ran", || a.home().idle());
 
     let at = Page::MagnifierFilters.index();
     a.sheet.pages[at].set_check(magnifierpage::READER_LOGON, false);
@@ -408,11 +387,7 @@ fn the_first_of_two_reader_at_logon_writes_landing_together_says_it_failed() {
     set_reader_logon(&mut a, false);
 
     go.send(()).expect("release");
-    let until = Instant::now() + HANG;
-    while !a.home().idle() {
-        assert!(Instant::now() < until, "the writes never ran");
-        std::thread::yield_now();
-    }
+    until("the writes never ran", || a.home().idle());
     a.wake();
     assert!(a.error.is_shown(), "the tick's failure is said");
 }
@@ -517,11 +492,7 @@ fn forget_layouts_while_home_is_stuck_shows_them_gone_and_removes_them_once_it_a
     assert!(a.writes.pending(), "a close waits for the removal");
 
     go.send(()).expect("release");
-    let until = Instant::now() + HANG;
-    while a.display.layouts.exists() {
-        assert!(Instant::now() < until, "the layouts were never removed");
-        std::thread::yield_now();
-    }
+    until("the layouts were never removed", || !a.display.layouts.exists());
 }
 
 /// On a job it gave up on; the returned sender lets it go.
@@ -611,21 +582,13 @@ fn a_layouts_read_that_lands_after_the_sheet_saved_them_leaves_them_saved() {
     a.reread_layouts();
     a.mark_layouts(true);
     go.send(()).expect("release");
-    let until = Instant::now() + HANG;
-    while a.late.layouts.lock().expect("the slot").is_none() {
-        assert!(Instant::now() < until, "the read never landed");
-        std::thread::yield_now();
-    }
+    until("the read never landed", || a.late.layouts.lock().expect("the slot").is_some());
     a.wake();
     assert!(a.display.model.layouts_saved, "the older read is dropped");
 }
 
 fn layouts_landed(a: &SettingsApp) {
-    let until = Instant::now() + HANG;
-    while a.late.layouts.lock().expect("the slot").is_none() {
-        assert!(Instant::now() < until, "the read never landed");
-        std::thread::yield_now();
-    }
+    until("the read never landed", || a.late.layouts.lock().expect("the slot").is_some());
 }
 
 #[test]
@@ -887,11 +850,7 @@ fn a_close_held_for_a_state_write_quits_without_it_once_its_wait_passed() {
     a.open_page(Page::Mouse, None);
     assert!(!a.quit_now(true), "the close waits for the write");
     close_wait_passed(&mut a);
-    let until = Instant::now() + HANG;
-    while !a.wake().quit {
-        assert!(Instant::now() < until, "the close never ended");
-        std::thread::yield_now();
-    }
+    until("the close never ended", || a.wake().quit);
     assert!(a.writes.pending(), "the write is still out");
     assert!(!state.exists());
 }
@@ -1007,11 +966,7 @@ fn a_press_committed_before_its_bound_lands_every_part_and_holds_the_close_until
     assert!(!a.quit_now(true), "the close waits for the writes");
 
     go.send(()).expect("release");
-    let until = Instant::now() + HANG;
-    while !a.wake().quit {
-        assert!(Instant::now() < until, "the close never ended");
-        std::thread::yield_now();
-    }
+    until("the close never ended", || a.wake().quit);
     assert!(a.loaded.slow_keys && !a.dirty(), "the sheet shows it applied");
     let text = std::fs::read_to_string(&path).expect("read");
     assert!(text.contains("slow_keys = true"), "{text}");
@@ -1093,11 +1048,7 @@ fn an_import_made_while_an_apply_is_landing_reaches_the_sheet() {
     let sent = Sent { want: Some(a.want.clone()), ..Sent::default() };
     assert_eq!(a.write_home(writes, sent), Pressed::Landing);
     go.send(()).expect("release");
-    let until = Instant::now() + HANG;
-    while !home_idle(&a) {
-        assert!(Instant::now() < until, "the job never ended");
-        std::thread::yield_now();
-    }
+    until("the job never ended", || home_idle(&a));
 
     // The Import lands after the job's write and before its answer is taken in.
     std::fs::write(&path, "[accessibility]\nmouse_keys = true\n").expect("import");
@@ -1155,11 +1106,7 @@ fn close_past_its_wait_says_so_and_a_second_close_quits(a: &mut SettingsApp) {
     a.error.close();
     if !a.quit_now(true) {
         close_wait_passed(a);
-        let until = Instant::now() + HANG;
-        while !a.wake().quit {
-            assert!(Instant::now() < until, "the second close never ended");
-            std::thread::yield_now();
-        }
+        until("the second close never ended", || a.wake().quit);
     }
     assert!(!says_still_saving_at_close(a), "the box is said once");
 }

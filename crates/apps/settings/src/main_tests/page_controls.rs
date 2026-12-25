@@ -1979,7 +1979,7 @@ fn startup_marks_an_entry_whose_program_is_gone() {
         std::fs::write(dir.join(format!("autostart/{name}.desktop")), text).expect("write");
     }
     a.rescan();
-    startup_wake_until(&mut a, "the list is read", |a| a.entries.len() == 2);
+    wake_until(&mut a, "the list is read", |a| a.entries.len() == 2);
     let names: Vec<&str> = a.list.rows.iter().map(|r| r.cells[0].as_str()).collect();
     assert_eq!(names, ["Old Sync (not found)", "Shell"]);
     assert_eq!(a.list.rows.kept, [" (not found)".len(), 0]);
@@ -2100,15 +2100,6 @@ fn a_rescan_keeps_the_pick_on_its_entry_and_picks_no_other_when_it_is_gone() {
     assert!(dir.join("autostart/c.desktop").exists());
 }
 
-fn startup_wake_until(a: &mut SettingsApp, what: &str, done: impl Fn(&SettingsApp) -> bool) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while !done(a) {
-        assert!(std::time::Instant::now() < until, "{what}");
-        a.wake();
-        std::thread::yield_now();
-    }
-}
-
 #[test]
 fn startup_add_on_a_stuck_home_writes_nothing_on_the_loop_and_lists_the_entry_once_it_lands() {
     let mut a = app("startup-add-stuck");
@@ -2119,9 +2110,7 @@ fn startup_add_on_a_stuck_home_writes_nothing_on_the_loop_and_lists_the_entry_on
     assert!(!dir.join("autostart/games-foo.desktop").exists(), "the add waits for home");
 
     go.send(()).expect("release");
-    startup_wake_until(&mut a, "the add never landed", |a| {
-        a.entries.iter().any(|e| e.id == "games-foo")
-    });
+    wake_until(&mut a, "the add never landed", |a| a.entries.iter().any(|e| e.id == "games-foo"));
     assert!(dir.join("autostart/games-foo.desktop").is_file());
 }
 
@@ -2136,7 +2125,7 @@ fn a_close_waits_for_a_startup_add_out_on_a_stuck_home() {
     assert!(!a.quit_now(true), "the close waits for the add");
 
     go.send(()).expect("release");
-    startup_wake_until(&mut a, "the close never ended", |a| a.closed());
+    wake_until(&mut a, "the close never ended", |a| a.closed());
     assert!(dir.join("autostart/games-foo.desktop").is_file());
 }
 
@@ -2155,7 +2144,7 @@ fn startup_add_that_fails_on_a_stuck_home_says_why_once_it_lands() {
     assert!(!said(&a), "nothing is said before the add lands");
 
     go.send(()).expect("release");
-    startup_wake_until(&mut a, "the failed add was never said", said);
+    wake_until(&mut a, "the failed add was never said", said);
 }
 
 #[test]
@@ -2181,12 +2170,7 @@ fn startup_add_greys_until_a_late_programs_read_lands() {
     assert!(!add_live(&a), "Add... is greyed while the read is out");
 
     go.send(()).expect("release");
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while a.chooser.is_none() {
-        assert!(std::time::Instant::now() < until, "the programs never landed");
-        a.wake();
-        std::thread::yield_now();
-    }
+    wake_until(&mut a, "the programs never landed", |a| a.chooser.is_some());
     assert!(add_live(&a), "Add... is live once the read landed");
 }
 

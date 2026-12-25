@@ -434,11 +434,7 @@ fn the_thumbnail_cache_size_keeps_to_the_range_the_cache_reads() {
     assert_eq!((u.min, u.max), (1, 4096));
     assert_eq!(u.value(), 4096, "shown clamped");
     assert_eq!(got.thumbnail_max_mb, 9000, "left in the file until touched");
-    if let Some(Control::UpDown(u)) =
-        s.pages[Page::Advanced.index()].item_mut(THUMBS_MB).map(|i| &mut i.control)
-    {
-        u.set(0);
-    }
+    spin_to(&mut s.pages[Page::Advanced.index()], THUMBS_MB, 0);
     read_one(&s, THUMBS_MB, &mut got);
     assert_eq!(got.thumbnail_max_mb, 1);
     s = with(&Settings::default());
@@ -1461,10 +1457,7 @@ fn the_session_exclude_terminal_apps_and_attention_flash_rows_pin_their_pixels()
     let row = Rect::new(20, 320, 358, 46);
     write_form(&mut f, &s);
     rows.extend(both(&f, row));
-    if let Some(Control::UpDown(u)) = f.item_mut("taskbar_attention_flash").map(|i| &mut i.control)
-    {
-        u.set(0);
-    }
+    spin_to(&mut f, "taskbar_attention_flash", 0);
     rows.extend(both(&f, row));
     let x1: Vec<_> = rows.iter().step_by(2).collect();
     for (i, r) in x1.iter().enumerate() {

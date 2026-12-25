@@ -1,6 +1,7 @@
 use super::*;
 use crate::permissions::{Held, Kind, by_id, by_token, permission_answers};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Extended, KeyInput, Mods, PointerInput};
+use reprisebus::testbus::until;
 use repriseconf::pages::Hit;
 use reprisekit::classic::widgets::BarHit;
 use reprisekit::controls::{form, listview, pagelist, propsheet};
@@ -53,13 +54,21 @@ fn app(tag: &str) -> SettingsApp {
     SettingsApp::open(tmp(tag).join("config.toml"), "us".into())
 }
 
+/// Looks before the first wake, which can take the state away that `done` waits for.
+fn wake_until(a: &mut SettingsApp, what: &str, done: impl Fn(&SettingsApp) -> bool) {
+    until(what, || {
+        done(a) || {
+            a.wake();
+            done(a)
+        }
+    });
+}
+
 pub(super) fn writes_landed(a: &mut SettingsApp) {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while a.writes.pending() {
-        assert!(std::time::Instant::now() < until, "the writes never landed");
+    until("the writes never landed", || {
         a.take_writes();
-        std::thread::yield_now();
-    }
+        !a.writes.pending()
+    });
 }
 
 /// No keyboard layout registry, whatever the machine has installed.

@@ -40,9 +40,7 @@ macro_rules! settings {
         }
 
         impl Settings {
-            /// The compositor's own defaults
-            /// ([`repriseconf::config::Config::default_for_style`]), with the wallpaper as the file
-            /// names it.
+            /// As `Config::default_for_style` has them, the wallpaper as the file names it.
             pub fn for_look($($arg)*) -> Settings {
                 $($head)*
                 Settings { $($name: $default.into(),)* $($loose: $value,)* }
