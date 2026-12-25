@@ -18,6 +18,7 @@ path = "src/main.rs"
 image = { workspace = true, features = ["gif", "tiff", "webp"] }
 jxl.workspace = true
 libc.workspace = true
+moxcms = "0.8"
 rav1d.workspace = true
 reprise-decode-protocol = { path = "../../reprisedecodeproto" }
 repriseconfine = { path = "../../repriseconfine" }

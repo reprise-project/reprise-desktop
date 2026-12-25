@@ -5303,6 +5303,7 @@ dependencies = [
  "jpegxl-sys",
  "jxl",
  "libc",
+ "moxcms",
  "rav1d",
  "rav1e",
  "ravif",
