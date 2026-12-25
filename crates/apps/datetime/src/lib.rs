@@ -9,7 +9,6 @@ mod sheet;
 mod timedate;
 
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -18,10 +17,7 @@ use repriseapp::oneshot::{self, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisebus::polkit::Told;
 use reprisekit::access::Tree;
-use reprisekit::controls::propsheet;
 use reprisekit::raster::Canvas;
-use reprisekit::text::TextRenderer;
-use reprisekit::theme::Theme;
 use reprisekit::tr;
 
 use sheet::{Local, Outcome, Sheet, System};
@@ -56,13 +52,6 @@ struct DateTimeApp {
     offsets: Option<Receiver<HashMap<String, i32>>>,
     waker: Option<repriseapp::Waker>,
     error: NoticeBox,
-    /// Fetched in an event at each new icon scale: the box is raised without a `Ctx`.
-    error_icon: Option<Canvas>,
-    icons_scale: i32,
-    /// Kept from `start` and the last event for `children`, which has no `Ctx`.
-    dialog_text: Option<Rc<TextRenderer>>,
-    forms: Theme,
-    asked: (i32, i32),
     quit: bool,
 }
 
@@ -243,7 +232,7 @@ impl DateTimeApp {
                     }
                     match timedate::message(failure) {
                         Some(text) => {
-                            let icon = self.error_icon.clone();
+                            let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
                             self.error.show(&tr!("title"), text, icon)
                         }
                         None if then == Then::Leave => self.quit = true,
@@ -277,8 +266,9 @@ impl App for DateTimeApp {
         "reprise.datetime".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        sheet::CLIENT
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        let wide = self.sheet.as_ref().map_or(0, |s| s.sheet.bar_room());
+        ctx.form_units().size((sheet::CLIENT.0 + wide, sheet::CLIENT.1))
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
@@ -286,8 +276,6 @@ impl App for DateTimeApp {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        self.dialog_text = Some(repriseapp::start_text());
-        self.asked = sheet::CLIENT;
         match timedate::read() {
             Ok((system, zones)) => {
                 self.system = system;
@@ -316,29 +304,32 @@ impl App for DateTimeApp {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.dialog_text = Some(ctx.text.clone());
-        self.forms = ctx.forms();
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.error_icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
+        if matches!(ev, Event::Wake) {
+            return self.wake();
         }
-        let mut reply = self.dispatch(win, ev, ctx);
-        let wide = self.sheet.as_ref().map_or(0, |s| s.sheet.bar_room());
-        let size = self.forms.text.size((sheet::CLIENT.0 + wide, sheet::CLIENT.1));
-        reply.ask_size(&mut self.asked, size);
-        reply
+        if self.error.owns(win) {
+            return self.error.event(win, &ev, &ctx.text, &ctx.forms());
+        }
+        if matches!(ev, Event::CloseRequest) {
+            return self.close();
+        }
+        let s = self.ensure();
+        write_lines(s);
+        let Some(ev) = sheet_input(&mut s.sheet, &ev, ctx) else {
+            return Reply::none();
+        };
+        let outcome = s.event(ev);
+        self.answer(outcome)
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.dialog_text = Some(ctx.text.clone());
-        let forms = ctx.forms();
         if self.error.owns(win) {
-            self.error.draw(c, &forms, &ctx.text);
+            self.error.draw(c, &ctx.forms(), &ctx.text);
             return;
         }
         let s = self.ensure();
         write_lines(s);
-        c.fill_rect(c.bounds(), forms.colors.button_face);
-        propsheet::draw(c, &ctx.text, &forms.paint(), &s.sheet, true, forms.fonts.size_px);
+        oneshot::draw_sheet(c, &s.sheet, ctx);
     }
 }
 
@@ -353,38 +344,15 @@ impl repriseapp::Extended for DateTimeApp {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        let forms = ctx.forms();
         if self.error.owns(win) {
-            self.error.access(tree, &ctx.text, &forms);
-        } else if let Some(s) = &self.sheet {
-            oneshot::access_sheet(&s.sheet, tree, &ctx.text, forms.fonts.size_px);
+            self.error.access(tree, &ctx.text, &ctx.forms());
+        } else {
+            repriseapp::access_form_of(self, win, tree, ctx);
         }
     }
 }
 
 impl DateTimeApp {
-    fn dispatch(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        if matches!(ev, Event::Wake) {
-            return self.wake();
-        }
-        if self.error.owns(win) {
-            let Some(text) = &self.dialog_text else {
-                return Reply::none();
-            };
-            return self.error.event(win, &ev, text, &self.forms);
-        }
-        if matches!(ev, Event::CloseRequest) {
-            return self.close();
-        }
-        let s = self.ensure();
-        write_lines(s);
-        let Some(ev) = sheet_input(&mut s.sheet, &ev, ctx) else {
-            return Reply::none();
-        };
-        let outcome = s.event(ev);
-        self.answer(outcome)
-    }
-
     fn answer(&mut self, outcome: Outcome) -> Reply {
         match outcome {
             Outcome::None => Reply::none(),
@@ -404,6 +372,9 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::controls::propsheet;
+    use reprisekit::text::TextRenderer;
+    use reprisekit::theme::Theme;
     use std::sync::mpsc::Sender;
 
     use repriseapp::MAIN;
