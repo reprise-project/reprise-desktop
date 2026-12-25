@@ -83,11 +83,8 @@ impl Held {
         true
     }
 
-    /// False when it was not down.
-    pub fn release(&mut self, what: Release) -> bool {
-        let before = self.0.len();
+    pub fn release(&mut self, what: Release) {
         self.0.retain(|&h| h != what);
-        self.0.len() != before
     }
 
     pub fn release_all(&mut self) -> Vec<Release> {
@@ -255,15 +252,6 @@ impl Input {
     }
 }
 
-fn as_release(event: &Event) -> Option<(Release, bool)> {
-    match *event {
-        Event::Key(k, pressed) => Some((Release::Key(k), pressed)),
-        Event::Button(b, pressed) => Some((Release::Button(b), pressed)),
-        Event::Keysym(s, pressed) => Some((Release::Keysym(s), pressed)),
-        Event::Move(..) | Event::Wheel(..) | Event::Sync(_) => None,
-    }
-}
-
 fn as_event(what: Release, pressed: bool) -> Event {
     match what {
         Release::Key(k) => Event::Key(k, pressed),
@@ -309,7 +297,6 @@ impl RdpServerInputHandler for Input {
                 self.send(Event::Sync(Locks {
                     caps: flags.contains(SynchronizeFlags::CAPS_LOCK),
                     num: flags.contains(SynchronizeFlags::NUM_LOCK),
-                    scroll: flags.contains(SynchronizeFlags::SCROLL_LOCK),
                 }))
             }
             KeyboardEvent::Synchronize(_) => {
@@ -379,121 +366,8 @@ pub async fn serve(
 enum Ran {
     FeedEnded,
     SessionEnded,
-    /// Another grant took over, the session let go of what it held.
+    /// Another grant took over. The session lets go of what it held as its socket closes.
     Moved,
-}
-
-/// The most events other than moves a device's queue keeps; the oldest go first.
-const QUEUED: usize = 64;
-
-/// One device's events while it is away, and what the session holds on it.
-#[derive(Default)]
-struct Queue {
-    events: VecDeque<Event>,
-    held: Held,
-    /// Events were dropped, so a release the session waits for may be gone.
-    overflowed: bool,
-}
-
-impl Queue {
-    /// Queue `event`. A move replaces a move right before it and a wheel turn adds to one right
-    /// before it, so a long drag or scroll takes one place in the queue; turns that cancel out go.
-    fn push(&mut self, event: Event) {
-        let queue = &mut self.events;
-        match (queue.back_mut(), &event) {
-            (Some(Event::Move(..)), Event::Move(..)) => {
-                queue.pop_back();
-            }
-            (Some(Event::Wheel(x, y)), &Event::Wheel(dx, dy)) => {
-                *x = x.saturating_add(dx);
-                *y = y.saturating_add(dy);
-                if (*x, *y) == (0, 0) {
-                    queue.pop_back();
-                }
-                return;
-            }
-            _ => {}
-        }
-        queue.push_back(event);
-        let is_move = |e: &Event| matches!(e, Event::Move(..));
-        let mut over = (queue.iter().filter(|e| !is_move(e)).count()).saturating_sub(QUEUED);
-        self.overflowed |= over > 0;
-        while over > 0
-            && let Some(dropped) = queue.pop_front()
-        {
-            if !is_move(&dropped) {
-                over -= 1;
-            }
-        }
-    }
-
-    /// The queued events for the device that is back, without releases of what is not held or
-    /// presses of what is; after an overflow the session first lets go of all it holds.
-    fn drain(&mut self, ready: &mut Vec<Event>) {
-        if std::mem::take(&mut self.overflowed) {
-            ready.extend(self.held.release_all().into_iter().map(|w| as_event(w, false)));
-        }
-        for event in self.events.drain(..) {
-            let kept = match as_release(&event) {
-                Some((what, true)) => self.held.press(what),
-                Some((what, false)) => self.held.release(what),
-                None => true,
-            };
-            if kept {
-                ready.push(event);
-            }
-        }
-    }
-}
-
-/// Kept in order per device; None for a device the session does not have.
-struct Waiting {
-    keyboard: Option<Queue>,
-    pointer: Option<Queue>,
-}
-
-impl Waiting {
-    fn new(keyboard: bool, pointer: bool) -> Waiting {
-        Waiting { keyboard: keyboard.then(Queue::default), pointer: pointer.then(Queue::default) }
-    }
-
-    fn push(&mut self, event: Event) {
-        let queue = match event {
-            Event::Key(..) | Event::Keysym(..) | Event::Sync(_) => &mut self.keyboard,
-            Event::Move(..) | Event::Button(..) | Event::Wheel(..) => &mut self.pointer,
-        };
-        if let Some(queue) = queue {
-            queue.push(event);
-        }
-    }
-
-    fn take_ready(&mut self, keyboard: bool, pointer: bool) -> Vec<Event> {
-        let mut ready = Vec::new();
-        for (there, queue) in [(keyboard, &mut self.keyboard), (pointer, &mut self.pointer)] {
-            if let Some(queue) = queue.as_mut().filter(|_| there) {
-                queue.drain(&mut ready);
-            }
-        }
-        ready
-    }
-
-    fn flush(&mut self, sender: &mut Sender) {
-        let ready = self.take_ready(sender.keyboard.is_some(), sender.pointer.is_some());
-        ready.into_iter().for_each(|event| sender.send(event));
-    }
-
-    /// The releases of everything the session holds, as input leaves it; what still waits is
-    /// dropped.
-    fn let_go(&mut self) -> Vec<Event> {
-        let queues = [&mut self.keyboard, &mut self.pointer];
-        (queues.into_iter().flatten())
-            .flat_map(|queue| {
-                queue.events.clear();
-                queue.held.release_all()
-            })
-            .map(|what| as_event(what, false))
-            .collect()
-    }
 }
 
 /// The EIS connection as a sender: one keyboard and one absolute pointer device.
@@ -534,7 +408,7 @@ impl<'a> Sender<'a> {
             locks: None,
             wanted: None,
         };
-        let mut waiting = Waiting::new(grant.keyboard, grant.pointer);
+        let mut waiting = Vec::new();
         loop {
             tokio::select! {
                 readable = socket.readable() => {
@@ -565,25 +439,28 @@ impl<'a> Sender<'a> {
                     if !sender.session_events() {
                         return Ok(Ran::SessionEnded);
                     }
-                    waiting.flush(&mut sender);
+                    sender.flush(&mut waiting);
                 }
                 event = feed.recv() => match event {
                     Some(event) => {
                         waiting.push(event);
-                        waiting.flush(&mut sender);
+                        sender.flush(&mut waiting);
                     }
                     None => {
                         let _ = context.flush();
                         return Ok(Ran::FeedEnded);
                     }
                 },
-                Ok(()) = grants.changed() => {
-                    waiting.let_go().into_iter().for_each(|event| sender.send(event));
-                    let _ = context.flush();
-                    return Ok(Ran::Moved);
-                }
+                Ok(()) = grants.changed() => return Ok(Ran::Moved),
             }
             let _ = context.flush();
+        }
+    }
+
+    /// Sends what waits, in order, once the keyboard and the pointer are both there.
+    fn flush(&mut self, waiting: &mut Vec<Event>) {
+        if self.keyboard.is_some() && self.pointer.is_some() {
+            waiting.drain(..).for_each(|event| self.send(event));
         }
     }
 
@@ -626,7 +503,6 @@ impl<'a> Sender<'a> {
                     self.locks = Some(Locks {
                         caps: m.locked & MOD_LOCK != 0,
                         num: m.locked & MOD_NUM != 0,
-                        scroll: false,
                     });
                     if let Some(wanted) = self.wanted.take() {
                         self.sync(wanted);
@@ -703,7 +579,6 @@ impl<'a> Sender<'a> {
             self.wanted = Some(wanted);
             return;
         };
-        let current = Locks { scroll: wanted.scroll, ..current };
         for key in keymap::sync_toggles(current, wanted) {
             self.key(key, true);
             self.key(key, false);
@@ -953,133 +828,6 @@ mod tests {
     }
 
     #[test]
-    fn a_late_device_gets_a_bounded_queue() {
-        let mut waiting = Waiting::new(true, true);
-        for i in 0..100 {
-            waiting.push(Event::Move(i, i));
-        }
-        waiting.push(Event::Button(BTN_LEFT, true));
-        for i in 0..100 {
-            waiting.push(Event::Move(i, 0));
-        }
-        waiting.push(Event::Button(BTN_LEFT, false));
-        assert_eq!(
-            waiting.take_ready(false, true),
-            [
-                Event::Move(99, 99),
-                Event::Button(BTN_LEFT, true),
-                Event::Move(99, 0),
-                Event::Button(BTN_LEFT, false)
-            ],
-            "the latest position before each click"
-        );
-        for key in 0..100 {
-            waiting.push(Event::Key(key, true));
-        }
-        let keys = waiting.take_ready(true, false);
-        assert_eq!(keys.len(), 64);
-        assert_eq!(keys[0], Event::Key(36, true), "the oldest go first");
-
-        let mut no_keyboard = Waiting::new(false, true);
-        no_keyboard.push(Event::Key(30, true));
-        assert_eq!(no_keyboard.take_ready(true, true), []);
-    }
-
-    #[test]
-    fn a_long_scroll_waits_as_one_wheel_turn() {
-        let mut waiting = Waiting::new(true, true);
-        waiting.push(Event::Button(BTN_LEFT, true));
-        for _ in 0..200 {
-            waiting.push(Event::Wheel(0, 120));
-        }
-        waiting.push(Event::Wheel(-120, 0));
-        waiting.push(Event::Button(BTN_LEFT, false));
-        assert_eq!(
-            waiting.take_ready(false, true),
-            [
-                Event::Button(BTN_LEFT, true),
-                Event::Wheel(-120, 24_000),
-                Event::Button(BTN_LEFT, false)
-            ]
-        );
-    }
-
-    #[test]
-    fn wheel_turns_that_cancel_out_while_waiting_send_nothing() {
-        let mut waiting = Waiting::new(true, true);
-        waiting.push(Event::Wheel(0, 120));
-        waiting.push(Event::Wheel(0, -120));
-        assert_eq!(waiting.take_ready(false, true), []);
-    }
-
-    #[test]
-    fn a_device_back_after_an_overflow_lets_go_of_what_it_held() {
-        let mut waiting = Waiting::new(true, true);
-        waiting.push(Event::Key(29, true));
-        waiting.push(Event::Button(BTN_LEFT, true));
-        waiting.push(Event::Button(BTN_RIGHT, true));
-        assert_eq!(waiting.take_ready(true, true).len(), 3);
-
-        waiting.push(Event::Key(29, false));
-        for key in 0..40 {
-            waiting.push(Event::Key(key + 100, true));
-            waiting.push(Event::Key(key + 100, false));
-        }
-        waiting.push(Event::Button(BTN_LEFT, false));
-        let keys = waiting.take_ready(true, false);
-        assert_eq!(keys[0], Event::Key(29, false), "the dropped release");
-        assert_eq!(keys.len(), 1 + 64);
-        assert!(!keys[1..].contains(&Event::Key(29, false)));
-
-        assert_eq!(
-            waiting.take_ready(true, true),
-            [Event::Button(BTN_LEFT, false)],
-            "a queue that kept everything replays as it is"
-        );
-    }
-
-    #[test]
-    fn input_moving_to_a_new_grant_lets_go_of_what_the_old_session_held() {
-        let mut old = Waiting::new(true, true);
-        old.push(Event::Key(29, true));
-        old.push(Event::Button(BTN_LEFT, true));
-        old.push(Event::Key(30, true));
-        old.take_ready(true, true);
-        old.push(Event::Key(30, false));
-        old.push(Event::Key(31, true));
-        assert_eq!(
-            old.let_go(),
-            [Event::Key(29, false), Event::Key(30, false), Event::Button(BTN_LEFT, false)],
-            "what the session holds; what waits is dropped"
-        );
-        assert_eq!(old.let_go(), [], "let go of once");
-
-        let mut new = Waiting::new(true, true);
-        new.push(Event::Key(29, false));
-        new.push(Event::Button(BTN_LEFT, false));
-        new.push(Event::Key(30, true));
-        assert_eq!(
-            new.take_ready(true, true),
-            [Event::Key(30, true)],
-            "the new session gets no release of what it never had"
-        );
-    }
-
-    #[test]
-    fn events_wait_for_their_own_device() {
-        let mut waiting = Waiting::new(true, true);
-        waiting.push(Event::Key(30, true));
-        waiting.push(Event::Move(1, 2));
-        waiting.push(Event::Button(BTN_LEFT, true));
-        assert_eq!(waiting.take_ready(true, false), [Event::Key(30, true)]);
-        assert_eq!(waiting.take_ready(true, false), []);
-        assert_eq!(
-            waiting.take_ready(true, true),
-            [Event::Move(1, 2), Event::Button(BTN_LEFT, true)]
-        );
-    }
-
-    #[test]
     fn advanced_input_wheel_fractions_add_up() {
         let (mut input, mut feed) = Input::new(SyncOwner::default());
         input.mouse(MouseEvent::Scroll { x: 0, y: -(1 << 15) });
@@ -1106,7 +854,7 @@ mod tests {
     }
 
     fn caps_sync(on: bool) -> Event {
-        Event::Sync(Locks { caps: on, num: false, scroll: false })
+        Event::Sync(Locks { caps: on, num: false })
     }
 
     #[test]

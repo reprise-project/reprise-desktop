@@ -1508,6 +1508,27 @@ mod tests {
         assert_eq!(locked_mods(&peer).last(), Some(&(1 << 1)), "Caps Lock locks the Lock modifier");
     }
 
+    #[test]
+    fn a_sender_whose_socket_closes_leaves_no_key_down() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "test.app", 300, 200);
+        let (peer, keyboard) = sender_keyboard(&mut h);
+        h.roundtrip(&mut c);
+        c.side.keys.clear();
+        keyboard.device().start_emulating(0, 0);
+        let keys = keyboard.interface::<reis::ei::Keyboard>().unwrap();
+        keys.key(42, reis::ei::keyboard::KeyState::Press);
+        keyboard.device().frame(0, 0);
+        let _ = peer.context.flush();
+        h.run_for(5);
+        drop((peer, keyboard, keys));
+        h.run_for(5);
+        h.roundtrip(&mut c);
+        assert_eq!(c.side.keys, [(42, true), (42, false)]);
+    }
+
     fn send_keysym(
         h: &mut crate::harness::Harness,
         peer: &crate::harness::EiPeer,
