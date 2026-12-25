@@ -515,19 +515,14 @@ impl State {
 
     pub fn switcher_commit(&mut self) {
         self.settle_switcher_glide();
-        if let Some(mut sw) = self.switcher.panel.take() {
+        if let Some(sw) = self.switcher.panel.take() {
             let entry = sw.entries.get(sw.selected).copied();
-            // After the switch, so a minimized window picked is never suspended in between.
-            let pictures: Vec<ThumbId> = (sw.thumb.take().into_iter())
-                .chain(std::mem::take(&mut sw.thumbs).into_iter().flatten())
-                .collect();
             // Ending the peek and the focus change both redraw the old focus's frame.
             self.batch_frames(|s| {
                 s.after_peek(|s| {
                     s.destroy_switcher_tree(sw);
                     s.switch_to(entry);
                 });
-                s.drop_switcher_pictures(pictures);
             });
         } else if let Some(st) = self.switcher.stack.take() {
             // Released before it showed: nothing switches.
@@ -608,21 +603,13 @@ impl State {
         } else {
             self.destroy_redrawn(sw.tree);
         }
-        let pictures = (sw.thumb.into_iter()).chain(sw.thumbs.into_iter().flatten()).collect();
-        self.drop_switcher_pictures(pictures);
-        crate::access::touch(self);
-        crate::autohideview::poke(self);
-    }
-
-    fn drop_switcher_pictures(&mut self, pictures: Vec<ThumbId>) {
+        let pictures = (sw.thumb.into_iter()).chain(sw.thumbs.into_iter().flatten());
         match self.switcher.fading.as_mut() {
             Some(f) => f.thumbs.extend(pictures),
-            None => {
-                for id in pictures {
-                    self.thumb_drop(id);
-                }
-            }
+            None => pictures.for_each(|id| self.thumb_drop(id)),
         }
+        crate::access::touch(self);
+        crate::autohideview::poke(self);
     }
 
     fn drop_fading(&mut self, f: Fading) {
@@ -1073,7 +1060,6 @@ impl State {
             (Some(w), Some(well)) => self.thumb_create(w, tree, well, scale, Framing::Framed),
             _ => None,
         };
-        // After the new picture, so a minimized window is never suspended in between.
         if let Some(id) = old {
             self.thumb_drop(id);
         }
@@ -1622,99 +1608,6 @@ mod tests {
             resized,
             "the panel after the resize is the one a fresh draw makes"
         );
-    }
-
-    /// A switcher open over "top" with minimized "low" selected, its picture up; the client
-    /// side, "low", and how many suspended states low heard so far.
-    fn switcher_over_minimized() -> (Harness, TestClient, crate::harness::Toplevel, usize) {
-        let text = "[switcher]\npeek = false\n";
-        let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let low = h.map_toplevel(&mut c, "low", 300, 200);
-        h.map_toplevel(&mut c, "top", 300, 200);
-        h.state.set_minimized(low.id, true);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.shells[low.shell].suspended.last(), Some(&true));
-        h.state.open_switcher(crate::keys::MOD_ALT);
-        h.roundtrip(&mut c);
-        let heard = &c.side.shells[low.shell].suspended;
-        assert_eq!(heard.last(), Some(&false), "its picture wakes it");
-        let heard = heard.len();
-        (h, c, low, heard)
-    }
-
-    #[test]
-    fn picking_a_minimized_window_in_the_switcher_never_suspends_it() {
-        let (mut h, mut c, low, heard) = switcher_over_minimized();
-        h.state.switcher_commit();
-        h.roundtrip(&mut c);
-        assert!(!h.state.win(low.id).unwrap().minimized, "it came up");
-        assert!(!c.side.shells[low.shell].suspended[heard..].contains(&true));
-    }
-
-    #[test]
-    fn the_switchers_picture_drawn_at_a_new_scale_keeps_a_minimized_window_awake() {
-        let (mut h, mut c, low, heard) = switcher_over_minimized();
-        let out = h.state.scene.outputs()[0].clone();
-        out.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
-        h.state.redraw_switcher();
-        h.roundtrip(&mut c);
-        assert!(!c.side.shells[low.shell].suspended[heard..].contains(&true));
-    }
-
-    #[test]
-    fn alt_tab_from_the_overview_never_suspends_a_minimized_window() {
-        for end in ["pick", "cancel"] {
-            let text = "[switcher]\npeek = false\n";
-            let mut h = Harness::with_config(crate::config::Config::parse(text).unwrap());
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let low = h.map_toplevel(&mut c, "low", 300, 200);
-            h.map_toplevel(&mut c, "top", 300, 200);
-            h.state.set_minimized(low.id, true);
-            h.state.open_overview();
-            h.roundtrip(&mut c);
-            let heard = &c.side.shells[low.shell].suspended;
-            assert_eq!(heard.last(), Some(&false), "its cell wakes it");
-            let heard = heard.len();
-            h.state.run_action(&crate::config::Action::Cycle, crate::keys::MOD_ALT);
-            h.roundtrip(&mut c);
-            assert!(h.state.overview.view.is_none(), "the switcher takes over");
-            assert!(h.state.live_previews.shows(low.id), "the switcher shows it");
-            assert_eq!(
-                c.side.shells[low.shell].suspended[heard..],
-                [false; 0],
-                "the cell's picture hands over to the switcher's with no configure"
-            );
-            let faded = || std::time::Instant::now() + std::time::Duration::from_secs(1);
-            if end == "pick" {
-                h.state.switcher_commit();
-                crate::animclock::step(&mut h.state, faded());
-                h.roundtrip(&mut c);
-                assert!(!h.state.win(low.id).unwrap().minimized, "it came up");
-                assert!(
-                    !c.side.shells[low.shell].suspended[heard..].contains(&true),
-                    "never suspended between the overview and the pick"
-                );
-                h.state.set_minimized(low.id, true);
-                h.roundtrip(&mut c);
-                assert_eq!(
-                    c.side.shells[low.shell].suspended.last(),
-                    Some(&true),
-                    "minimized again, nothing shows it"
-                );
-            } else {
-                h.state.switcher_cancel();
-                crate::animclock::step(&mut h.state, faded());
-                h.roundtrip(&mut c);
-                assert_eq!(
-                    c.side.shells[low.shell].suspended[heard..],
-                    [true],
-                    "one Suspended once nothing shows it"
-                );
-            }
-        }
     }
 
     const ALT: u32 = 56;

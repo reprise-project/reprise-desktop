@@ -386,16 +386,13 @@ impl State {
         crate::idle::inhibition_changed(self);
     }
 
-    /// Whether a live picture, panel or capture shows `w`, on a screen or not.
+    /// Whether a live picture or capture shows `w`, on a screen or not.
     pub(crate) fn pictured(&self, w: WindowId) -> bool {
-        self.live_previews.shows(w)
-            || self.task_preview.keeps_awake(w)
-            || self.captures.shows_window(w)
+        self.live_previews.keeps_awake(w) || self.captures.shows_window(w)
     }
 
-    /// Sets xdg-shell's `suspended` on `w` while the desktop's lock is up, or while it or an owner
-    /// is hidden or it is off the shown desktop and no live picture, panel or capture keeps it
-    /// awake. Returns whether it changed; the caller sends the configure.
+    /// Suspends `w` under the desktop's lock, or while it is hidden and nothing pictures it.
+    /// Returns whether it changed; the caller sends the configure.
     pub(crate) fn mark_suspended(&self, w: WindowId) -> bool {
         let Some(win) = self.win(w) else {
             return false;

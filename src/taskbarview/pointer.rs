@@ -407,14 +407,12 @@ impl State {
                 if let Some(n) = drop {
                     self.drop_task_on_desktop(tree, key, n);
                 }
-                crate::taskpreview::release(self);
             }
             Interaction::TaskPress { bar: tree, key, listed, .. } => {
                 if let Some(n) = self.end_pager_drop() {
                     self.interaction = Interaction::Idle;
                     self.redraw_taskbar(tree);
                     self.drop_task_on_desktop(tree, key, n);
-                    crate::taskpreview::release(self);
                     return;
                 }
                 let pinned = self.config.taskbar.pinned;
@@ -431,7 +429,6 @@ impl State {
                 if let Some(i) = held {
                     self.task_button_click(tree, i, false);
                 }
-                crate::taskpreview::release(self);
             }
             Interaction::QuickPress { bar: tree, index, dragging, .. } => {
                 self.interaction = Interaction::Idle;
@@ -471,12 +468,10 @@ impl State {
                 self.end_pager_drop();
                 self.slide_release(tree);
                 self.quick_store_order();
-                crate::taskpreview::release(self);
             }
             Interaction::TaskPress { bar: tree, .. } => {
                 self.end_pager_drop();
                 self.redraw_taskbar(tree);
-                crate::taskpreview::release(self);
             }
             Interaction::QuickPress { bar: tree, .. } => {
                 self.quick_ghost_end();

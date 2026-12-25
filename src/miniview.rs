@@ -569,6 +569,7 @@ mod tests {
         assert!(!suspended(&h, t), "its picture needs the client drawing");
         super::toggle(&mut h.state, t.id);
         assert_eq!(h.state.mini_views.of(t.id), None);
+        h.run_for(crate::livepreview::LET_GO.as_millis() as u64);
         assert!(suspended(&h, t), "closing the Mini View suspends it");
         let id2 = open(&mut h, t);
         assert_ne!(id, id2);

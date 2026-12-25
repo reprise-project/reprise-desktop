@@ -62,14 +62,6 @@ pub struct TaskPreviewView {
     pending: Option<(TreeId, usize)>,
     shown: Option<Panel>,
     peeking: bool,
-    /// Windows of the `pending` button that a closing overview or 3D switcher showed live: they
-    /// stay awake (`State::mark_suspended`) until the panel shows them or the wait ends.
-    awake: Vec<WindowId>,
-    /// The pictures `hold` took out of the panel and the windows it kept awake, until `release`.
-    held: Vec<ThumbId>,
-    held_awake: Vec<WindowId>,
-    /// The panel tree `held` was drawn in.
-    held_from: Option<TreeId>,
     /// The button last pressed with the pointer: its panel waits until the pointer leaves it. By
     /// key, to follow it through a changed row.
     pressed: Option<(TreeId, TaskKey<WindowId>)>,
@@ -261,15 +253,8 @@ fn arm(state: &mut State, bar: TreeId, hit: TaskbarHit, keys: bool) {
         show(state, target.0, target.1);
         return;
     }
-    let slot = state.bar(target.0).and_then(|b| b.slots.get(target.1));
-    let awake = (slot.map(|s| s.windows.as_slice()).unwrap_or_default().iter())
-        .copied()
-        .filter(|&w| state.live_previews.shows(w))
-        .collect();
-    let was = std::mem::replace(&mut state.task_preview.awake, awake);
     state.task_preview.pending = Some(target);
     disarm(state);
-    resuspend(state, was);
     state.task_preview.timer =
         Some(crate::timers::once(&state.handle, Duration::from_millis(SHOW_MS), |state| {
             state.task_preview.timer = None;
@@ -279,11 +264,9 @@ fn arm(state: &mut State, bar: TreeId, hit: TaskbarHit, keys: bool) {
 
 /// The rest timer ran out.
 fn rested(state: &mut State) {
-    let awake = std::mem::take(&mut state.task_preview.awake);
     if let Some((bar, i)) = state.task_preview.pending.take() {
         show(state, bar, i);
     }
-    resuspend(state, awake);
 }
 
 /// Where the pointer lies along the buttons, so crossing the bar's empty rows or a gap to the next
@@ -492,8 +475,7 @@ pub fn players_changed(state: &mut State) {
     redraw(state);
 }
 
-/// On the same button, keeping its hot cell and keyboard; its pictures are held over as `pick`
-/// holds them.
+/// On the same button, keeping its hot cell and keyboard.
 fn reshow(state: &mut State) {
     let Some(p) = state.task_preview.shown.as_ref() else {
         return;
@@ -505,7 +487,6 @@ fn reshow(state: &mut State) {
     };
     let v = &mut state.task_preview;
     let kept = (std::mem::take(&mut v.closing), std::mem::take(&mut v.gone));
-    hold(state);
     take_down(state, Down::AtOnce);
     (state.task_preview.closing, state.task_preview.gone) = kept;
     open(state, bar, button, Opening::Kept(fade));
@@ -514,7 +495,6 @@ fn reshow(state: &mut State) {
         p.keys = keys;
     }
     redraw(state);
-    release(state);
 }
 
 /// With `close` the panel stays up until `w` goes ([`window_gone`]); else it goes and `w` comes up.
@@ -524,14 +504,12 @@ pub(crate) fn pick(state: &mut State, w: WindowId, close: bool) {
         state.close_from_outside(&[w]);
         return;
     }
-    hold(state);
     state.after_peek(|state| {
         hide(state);
         if state.task_windows().contains(&w) {
             state.bring_up(w);
         }
     });
-    release(state);
 }
 
 /// While the panel waits on a window it asked to close, a managed window of that program (a save
@@ -612,9 +590,7 @@ pub fn bars_redrawn(state: &mut State) {
 pub fn open_keys(state: &mut State, bar: TreeId, i: usize, start: Option<WindowId>) -> bool {
     let shown = state.task_preview.shown.as_ref().map(|p| (p.bar, p.button));
     if shown != Some((bar, i)) {
-        let awake = std::mem::take(&mut state.task_preview.awake);
         show(state, bar, i);
-        resuspend(state, awake);
     }
     let v = &mut state.task_preview;
     let Some(p) = v.shown.as_mut() else {
@@ -753,40 +729,6 @@ fn set_media_focus(state: &mut State, t: Option<Transport>) {
     }
 }
 
-/// Before something that takes the panel down and may bring one of its windows up; `release` drops
-/// the pictures after, so a minimized window is never suspended in between.
-pub fn hold(state: &mut State) {
-    release(state);
-    let v = &mut state.task_preview;
-    v.held_awake = std::mem::take(&mut v.awake);
-    if let Some(p) = v.shown.as_mut() {
-        v.held = p.thumbs.drain(..).flatten().collect();
-        v.held_from = Some(p.tree);
-    }
-}
-
-pub fn release(state: &mut State) {
-    let v = &mut state.task_preview;
-    let held = std::mem::take(&mut v.held);
-    let from = v.held_from.take();
-    // Held pictures drawn in a panel still fading out stay until it has faded.
-    match (v.leaving.iter_mut()).find(|l| Some(l.tree) == from) {
-        Some(l) => l.thumbs.extend(held),
-        None => held.into_iter().for_each(|id| state.thumb_drop(id)),
-    }
-    let awake = std::mem::take(&mut state.task_preview.held_awake);
-    resuspend(state, awake);
-}
-
-/// Suspends each that nothing else shows.
-fn resuspend(state: &mut State, windows: Vec<WindowId>) {
-    for w in windows {
-        if state.mark_suspended(w) {
-            state.send_configure(w);
-        }
-    }
-}
-
 /// Its panel stays down until the pointer has left the button, so one resting where it clicked
 /// brings none back.
 pub fn pressed(state: &mut State, bar: TreeId, i: usize) {
@@ -833,8 +775,6 @@ fn take_down(state: &mut State, down: Down) {
     if let Some(t) = state.task_preview.tip_timer.take() {
         state.handle.remove(t);
     }
-    let awake = std::mem::take(&mut state.task_preview.awake);
-    resuspend(state, awake);
     let Some(p) = state.task_preview.shown.take() else {
         return;
     };
@@ -1375,10 +1315,6 @@ impl TaskPreviewView {
         self.shown.is_some()
     }
 
-    pub fn keeps_awake(&self, w: WindowId) -> bool {
-        self.awake.contains(&w) || self.held_awake.contains(&w)
-    }
-
     pub fn shown_on(&self) -> Option<&Output> {
         self.shown.as_ref().map(|p| &p.output)
     }
@@ -1410,57 +1346,6 @@ mod tests {
     use reprisebus::mpris::Players;
 
     #[test]
-    fn picking_a_minimized_window_in_the_preview_panel_never_suspends_it() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "one", 300, 200);
-        h.map_toplevel(&mut c, "two", 300, 200);
-        h.state.set_minimized(a.id, true);
-        h.roundtrip(&mut c);
-        assert_eq!(c.side.shells[a.shell].suspended.last(), Some(&true));
-        let bar = &h.state.bars[0];
-        let (tree, i) = (bar.tree, bar.slots.iter().position(|s| s.windows == [a.id]));
-        show(&mut h.state, tree, i.expect("its task button"));
-        h.roundtrip(&mut c);
-        let heard = &c.side.shells[a.shell].suspended;
-        assert_eq!(heard.last(), Some(&false), "its picture wakes it");
-        let heard = heard.len();
-        clicked(&mut h.state, Some(0));
-        h.roundtrip(&mut c);
-        assert!(!h.state.win(a.id).unwrap().minimized, "it came up");
-        assert!(
-            !c.side.shells[a.shell].suspended[heard..].contains(&true),
-            "never suspended between the pictures and the restore"
-        );
-    }
-
-    #[test]
-    fn coming_back_to_a_minimized_windows_fading_panel_never_suspends_it() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "one", 300, 200);
-        let b = h.map_toplevel(&mut c, "two", 300, 200);
-        h.state.set_minimized(a.id, true);
-        h.roundtrip(&mut c);
-        let bar = &h.state.bars[0];
-        let at = |w| bar.slots.iter().position(|s| s.windows == [w]);
-        let (tree, ia, ib) = (bar.tree, at(a.id).unwrap(), at(b.id).unwrap());
-        show(&mut h.state, tree, ia);
-        h.roundtrip(&mut c);
-        let heard = c.side.shells[a.shell].suspended.len();
-        show(&mut h.state, tree, ib);
-        show(&mut h.state, tree, ia);
-        assert!(h.state.task_preview.fading(), "the second panel fades out");
-        h.roundtrip(&mut c);
-        assert!(
-            !c.side.shells[a.shell].suspended[heard..].contains(&true),
-            "the first panel's picture hands over to its new one"
-        );
-    }
-
-    #[test]
     fn clicking_a_peeked_minimized_windows_thumbnail_shows_it_where_it_stands() {
         for peek in [false, true] {
             let text = format!("[appearance]\ninterface = \"glass\"\n[taskbar]\npeek = {peek}\n");
@@ -1485,48 +1370,6 @@ mod tests {
                 usize::from(!peek),
                 "peek {peek}: the restore animates only from the button"
             );
-        }
-    }
-
-    #[test]
-    fn pressing_a_minimized_windows_task_button_under_its_panel_never_suspends_it() {
-        for pinned in [false, true] {
-            let mut h = crate::harness::Harness::new();
-            h.state.config.taskbar.pinned = pinned;
-            h.output("TEST-1", 1024, 768);
-            let mut c = h.connect();
-            let a = h.map_toplevel(&mut c, "one", 300, 200);
-            h.map_toplevel(&mut c, "two", 300, 200);
-            h.state.set_minimized(a.id, true);
-            h.roundtrip(&mut c);
-            let bar = &h.state.bars[0];
-            let i = (bar.slots.iter().position(|s| s.windows == [a.id])).expect("its task button");
-            let (tree, r) = (bar.tree, bar.layout.tasks[i]);
-            let origin = h.state.bar_drawn(&bar.output).shown;
-            show(&mut h.state, tree, i);
-            h.roundtrip(&mut c);
-            let heard = &c.side.shells[a.shell].suspended;
-            assert_eq!(heard.last(), Some(&false), "its picture wakes it");
-            let heard = heard.len();
-            h.pointer_to(
-                f64::from(origin.x + r.x + r.width / 2),
-                f64::from(origin.y + r.y + r.height / 2),
-            );
-            h.button(crate::input::BTN_LEFT, true);
-            h.roundtrip(&mut c);
-            assert!(!h.state.task_preview.is_shown(), "the press takes the panel down");
-            h.button(crate::input::BTN_LEFT, false);
-            h.roundtrip(&mut c);
-            assert!(!h.state.win(a.id).unwrap().minimized, "it came up, pinned {pinned}");
-            assert!(
-                !c.side.shells[a.shell].suspended[heard..].contains(&true),
-                "never suspended between the pictures and the restore, pinned {pinned}"
-            );
-            h.state.set_minimized(a.id, true);
-            h.until("the panel faded", |s| !s.task_preview.fading());
-            h.roundtrip(&mut c);
-            let heard = c.side.shells[a.shell].suspended.last();
-            assert_eq!(heard, Some(&true), "no picture outlives the panel, pinned {pinned}");
         }
     }
 
@@ -1773,98 +1616,6 @@ mod tests {
             h.pointer_to(512.0, 300.0);
             h.pointer_to(ax, ay);
             rest(&mut h, "its panel once the pointer is back", |s| on(s, na));
-        }
-    }
-
-    /// Minimized, shown live by the overview or the 3D switcher, which closes with the pointer
-    /// resting on its task button. With the count of configures it heard before the close.
-    fn closed_over_its_button(
-        view: &str,
-    ) -> (crate::harness::Harness, crate::harness::TestClient, crate::harness::Toplevel, usize)
-    {
-        let config = crate::config::Config::parse(
-            "[appearance]\ninterface = \"glass\"\n[effects]\nreduce_motion = true\n",
-        )
-        .unwrap();
-        let mut h = crate::harness::Harness::with_config(config);
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "one", 300, 200);
-        h.map_toplevel(&mut c, "two", 300, 200);
-        h.state.set_minimized(a.id, true);
-        h.roundtrip(&mut c);
-        let (_, x, y) = centre(&h, a.id);
-        if view == "overview" {
-            h.state.open_overview();
-        } else {
-            h.state.open_flip(crate::keys::MOD_LOGO);
-            h.until("the stack", |s| (s.switcher.stack.as_ref()).is_some_and(|st| st.revealed()));
-        }
-        h.roundtrip(&mut c);
-        let heard = &c.side.shells[a.shell].suspended;
-        assert_eq!(heard.last(), Some(&false), "the {view} shows it live");
-        let heard = heard.len();
-        h.pointer_to(x, y);
-        if view == "overview" {
-            h.state.close_overview();
-        } else {
-            h.state.switcher_escape();
-            let output = h.state.bars[0].output.clone();
-            h.state.flip_frame(&output);
-            assert!(h.state.switcher.leaving.is_none(), "the cards landed");
-        }
-        h.roundtrip(&mut c);
-        assert!(!h.state.live_previews.shows(a.id), "the {view} took its picture");
-        (h, c, a, heard)
-    }
-
-    #[test]
-    fn a_minimized_window_handed_from_a_closing_overview_or_stack_to_its_panel_hears_nothing() {
-        for view in ["overview", "stack"] {
-            let (mut h, mut c, a, heard) = closed_over_its_button(view);
-            h.until("its panel", |s| s.task_preview.is_shown());
-            h.roundtrip(&mut c);
-            assert_eq!(
-                c.side.shells[a.shell].suspended[heard..],
-                [false; 0],
-                "the {view}'s picture hands over to the panel's with no configure"
-            );
-            h.pointer_to(512.0, 300.0);
-            h.roundtrip(&mut c);
-            assert_eq!(
-                c.side.shells[a.shell].suspended[heard..],
-                [true],
-                "suspended once the panel goes, after the {view}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_minimized_window_waiting_for_its_panel_stays_awake_into_an_overview_opened_again() {
-        let (mut h, mut c, a, heard) = closed_over_its_button("overview");
-        h.state.open_overview();
-        h.roundtrip(&mut c);
-        assert!(h.state.live_previews.shows(a.id), "its cell shows it live");
-        assert_eq!(
-            c.side.shells[a.shell].suspended[heard..],
-            [false; 0],
-            "the wait hands over to the cell's picture with no configure"
-        );
-    }
-
-    #[test]
-    fn a_minimized_window_waiting_for_its_panel_is_suspended_when_the_pointer_leaves_first() {
-        for view in ["overview", "stack"] {
-            let (mut h, mut c, a, heard) = closed_over_its_button(view);
-            h.pointer_to(512.0, 300.0);
-            h.run_for(2 * SHOW_MS);
-            h.roundtrip(&mut c);
-            assert!(!h.state.task_preview.is_shown(), "no panel");
-            assert_eq!(
-                c.side.shells[a.shell].suspended[heard..],
-                [true],
-                "one Suspended once nothing will show it, after the {view}"
-            );
         }
     }
 
