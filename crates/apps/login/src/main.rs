@@ -23,7 +23,7 @@ use reprise_login::backgrounds::{self, BACKGROUNDS, VIEWED};
 use reprise_login::config;
 use reprise_login::daemon::{
     Daemon, Effect, FrontUnit, HANDOVER_DEADLINE, Input, Job, LogindSession, LookUpKey, SeatUnread,
-    Timer, UNLOCK_WAIT, Unread, WorkerId, World,
+    Timer, Unread, WorkerId, World,
 };
 use reprise_login::frontipc::{self, Front};
 use reprise_login::intake::{self, Links};
@@ -839,14 +839,10 @@ impl Runtime {
                 });
             }
             Effect::UnlockSession(id) => {
-                let (l, events) = (self.logind.clone(), self.events.clone());
+                let l = self.logind.clone();
                 tokio::task::spawn_local(async move {
-                    match l.unlock(&id, UNLOCK_WAIT).await {
-                        Ok(true) => {
-                            let _ = events.send(Event::Input(Input::Unlocked { id }));
-                        }
-                        Ok(false) => {}
-                        Err(e) => log::warn!("unlocking session {id}: {e}"),
+                    if let Err(e) = l.manager().unlock_session(&id).await {
+                        log::warn!("unlocking session {id}: {e}");
                     }
                 });
             }

@@ -125,8 +125,12 @@ fn start_in(w: u32, vt: u16, interface: Option<Interface>) -> Vec<Effect> {
 pub(super) fn unlock(id: &str, generation: u32) -> Vec<Effect> {
     vec![
         Effect::UnlockSession(id.into()),
-        Effect::Arm { timer: Timer::UnlockAck(generation), after: UNLOCK_WAIT },
+        Effect::Arm { timer: Timer::UnlockAck(generation), after: Duration::ZERO },
     ]
+}
+
+pub(super) fn unlocked(id: &str) -> Input {
+    Input::LockedHint { id: id.into(), locked: false }
 }
 
 pub(super) fn started(id: &str, uid: u32) -> FromWorker {
@@ -665,7 +669,7 @@ fn a_login_whose_account_has_a_session_resumes_it_without_starting_one() {
     );
     assert_eq!(run.greeter(GreeterRequest::StartSession), unlock("c1", 1));
     assert_eq!(run.exited(2), vec![]);
-    assert_eq!(run.on(Input::Unlocked { id: "c1".into() }), resumed(7, "anna"));
+    assert_eq!(run.on(unlocked("c1")), resumed(7, "anna"));
     assert_eq!(run.exited(1), vec![], "the greeter left");
 }
 
@@ -691,7 +695,7 @@ fn a_session_logind_reports_locked_is_noted_locked() {
     run.session("c1", SessionRequest::SwitchUser);
     let note = |run: &mut Run| run.greeting().users[0].note;
     assert_eq!(note(&mut run), Some(Note::Locked), "reported before it joined");
-    let greeted = run.on(Input::LockedHint { id: "c1".into(), locked: false });
+    let greeted = run.on(unlocked("c1"));
     assert!(
         greeted.iter().any(|e| matches!(e,
             Effect::Reply(GreeterReply::Greeting(g)) if g.users[0].note == Some(Note::LoggedOn))),
@@ -744,14 +748,21 @@ fn a_login_for_a_user_with_a_session_unlocks_and_switches_to_it() {
     assert_eq!(run.worker(2, authed("anna", 1000)), reply(GreeterReply::Success));
     assert_eq!(run.exited(2), vec![]);
     assert_eq!(run.greeter(GreeterRequest::StartSession), unlock("c1", 1));
-    assert_eq!(run.on(Input::Unlocked { id: "c1".into() }), resumed(7, "anna"));
+    assert_eq!(run.on(unlocked("c1")), resumed(7, "anna"));
     assert_eq!(run.on(Input::Timer(Timer::UnlockAck(1))), vec![]);
     assert_eq!(run.exited(1), vec![], "the greeter left after the resume");
 
+    run.on(Input::LockedHint { id: "c1".into(), locked: true });
     assert_eq!(run.session("c1", SessionRequest::SwitchUser), greeter_spawn(3));
     assert_eq!(run.greeter(create("anna")), spawn(4, Mode::Reauth, "anna"));
     run.worker(4, authed("anna", 1000));
-    assert_eq!(run.greeter(GreeterRequest::StartSession), unlock("c1", 2));
+    assert_eq!(
+        run.greeter(GreeterRequest::StartSession),
+        [
+            Effect::UnlockSession("c1".into()),
+            Effect::Arm { timer: Timer::UnlockAck(2), after: UNLOCK_WAIT },
+        ]
+    );
     assert_eq!(
         run.on(Input::Timer(Timer::UnlockAck(1))),
         vec![],
@@ -765,7 +776,7 @@ fn a_login_for_a_user_with_a_session_unlocks_and_switches_to_it() {
         ),
         "{effects:?}"
     );
-    assert_eq!(run.on(Input::Unlocked { id: "c1".into() }), vec![]);
+    assert_eq!(run.on(unlocked("c1")), vec![]);
 }
 
 #[test]
@@ -2108,7 +2119,7 @@ fn a_resume_whose_switch_fails_locks_the_session_again_and_keeps_the_login_scree
     assert_eq!(run.greeter(create("anna")), spawn(2, Mode::Reauth, "anna"));
     run.worker(2, authed("anna", 1000));
     assert_eq!(run.greeter(GreeterRequest::StartSession), unlock("c1", 1));
-    assert_eq!(run.on(Input::Unlocked { id: "c1".into() }), resumed(7, "anna"));
+    assert_eq!(run.on(unlocked("c1")), resumed(7, "anna"));
     assert_eq!(
         run.on(Input::SwitchFailed { vt: 7 }),
         std::iter::once(Effect::LockSession("c1".into()))

@@ -353,7 +353,7 @@ fn resuming_a_background_session_at_the_login_screen_makes_it_the_consoles() {
     assert_eq!(run.greeter(create("anna")), spawn(3, Mode::Reauth, "anna"));
     assert_eq!(run.worker(3, authed("anna", ANNA)), reply(GreeterReply::Success));
     assert_eq!(run.greeter(GreeterRequest::StartSession), unlock("c2", 1));
-    let effects = run.on(Input::Unlocked { id: "c2".into() });
+    let effects = run.on(unlocked("c2"));
     assert_eq!(effects[0], Effect::SwitchTo(7));
     assert_eq!(effects.last(), Some(&Effect::Inhibit(Inhibit::Nothing)));
     assert_eq!(

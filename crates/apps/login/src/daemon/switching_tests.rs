@@ -7,7 +7,7 @@ use repriselogin::session::SessionRequest;
 use super::remote_tests::{
     ANNA, disconnect_arm, enabled, front, front_on, quiet, ready, remote_run, to_worker,
 };
-use super::tests::{Run, authed, create, greeter_spawn, logind, reply, spawn, unlock};
+use super::tests::{Run, authed, create, greeter_spawn, logind, reply, spawn, unlock, unlocked};
 use super::*;
 
 /// Anna on VT 7 holds the seat; bert's session is on VT 8.
@@ -261,7 +261,7 @@ fn a_hand_over_forwarded_after_the_session_reached_the_console_leaves_it_a_conso
     assert_eq!(run.worker(4, authed("anna", ANNA)), reply(GreeterReply::Success));
     assert_eq!(run.greeter(GreeterRequest::StartSession), unlock("c2", 1));
     hand_over_to_anna(&mut run, 7, 5);
-    let effects = run.on(Input::Unlocked { id: "c2".into() });
+    let effects = run.on(unlocked("c2"));
     assert_eq!(effects.first(), Some(&Effect::SwitchTo(7)), "{effects:?}");
     run.world.active_vt = 7;
     assert_eq!(quiet(run.on(Input::Forwarded { conn: 7, ok: true })), []);
@@ -281,7 +281,7 @@ fn a_hand_over_forwarded_before_the_console_shows_the_session_does_not_end_it() 
     assert_eq!(run.worker(4, authed("anna", ANNA)), reply(GreeterReply::Success));
     assert_eq!(run.greeter(GreeterRequest::StartSession), unlock("c2", 1));
     hand_over_to_anna(&mut run, 7, 5);
-    let effects = run.on(Input::Unlocked { id: "c2".into() });
+    let effects = run.on(unlocked("c2"));
     assert_eq!(effects.first(), Some(&Effect::SwitchTo(7)), "{effects:?}");
     run.world.active_vt = vt::GREETER_VT;
     assert_eq!(
