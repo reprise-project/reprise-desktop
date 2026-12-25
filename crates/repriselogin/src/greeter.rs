@@ -210,29 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn a_greeting_round_trips_under_its_tag() {
-        let g = Greeting {
-            interface: Interface::Classic,
-            show_users: false,
-            users: vec![],
-            last_user: None,
-            recent_user: None,
-            keyboard: Keyboard::default(),
-            notice: Some(Notice::SessionEndedEarly),
-            outputs: Vec::new(),
-            background: None,
-            animation: true,
-            color_scheme: None,
-            high_contrast: None,
-        };
-        let json = body(&GreeterReply::Greeting(g.clone()));
-        assert!(json.starts_with(r#"{"greeting":{"interface":"classic","#));
-        assert!(json.contains(r#""notice":"session_ended_early""#));
-        assert_eq!(decode::<GreeterReply>(json.as_bytes()).unwrap(), GreeterReply::Greeting(g));
-    }
-
-    #[test]
-    fn a_greeting_carries_the_outputs_background_color_scheme_and_high_contrast() {
+    fn a_greeting_round_trips_with_its_notice_outputs_and_colors() {
         use crate::machine::{LoginMode, Transform};
         let g = Greeting {
             interface: Interface::Blue,
@@ -241,7 +219,7 @@ mod tests {
             last_user: None,
             recent_user: None,
             keyboard: Keyboard::default(),
-            notice: None,
+            notice: Some(Notice::SessionEndedEarly),
             outputs: vec![LoginOutput {
                 name: "DP-1".into(),
                 mode: Some(LoginMode { width: 2560, height: 1440, refresh_mhz: Some(59_951) }),
@@ -256,6 +234,8 @@ mod tests {
             high_contrast: Some(false),
         };
         let json = body(&GreeterReply::Greeting(g.clone()));
+        assert!(json.starts_with(r#"{"greeting":{"interface":"blue","#), "{json}");
+        assert!(json.contains(r#""notice":"session_ended_early""#), "{json}");
         assert!(
             json.contains(
                 r#""outputs":[{"name":"DP-1","mode":{"width":2560,"height":1440,"refresh_mhz":59951},"quarters":5,"transform":"270","position":[-2560,0],"primary":true}]"#

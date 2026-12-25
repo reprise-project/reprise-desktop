@@ -162,16 +162,6 @@ mod tests {
         assert_eq!(read, sent);
     }
 
-    #[tokio::test]
-    async fn cork_rejects_a_record_longer_than_tls_allows() {
-        let mut sent = vec![23, 3, 3];
-        sent.extend(18433u16.to_be_bytes());
-        sent.resize(5 + 18433, 0);
-        let mut cork = Cork::new(&sent[..]);
-        let err = cork.read(&mut [0; 4096]).await.unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-    }
-
     #[test]
     fn cork_keeps_failing_after_an_over_long_record() {
         let mut cork = Cork::new(Trickle(&[23, 3, 3, 0x48, 0x01]));

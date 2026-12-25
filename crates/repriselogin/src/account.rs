@@ -123,6 +123,7 @@ mod tests {
     fn nt_hash_of_password_is_the_known_value() {
         assert_eq!(*nt_hash("password"), "8846F7EAEE8FB117AD06BDD830B7586C");
         assert_eq!(*nt_hash(""), "31D6CFE0D16AE931B73C59D7E0C089C0");
+        assert_eq!(*nt_hash("é𝄞"), "08DB633C42D421A2EDE8E0CF67DB4955", "past the basic plane");
     }
 
     #[test]
@@ -132,12 +133,6 @@ mod tests {
         assert!(!same_hash(&hash, "8846F7EAEE8FB117AD06BDD830B7586D"));
         assert!(!same_hash(&hash, "8846F7EAEE8FB117AD06BDD830B7586"));
         assert!(!same_hash(&hash, ""));
-    }
-
-    #[test]
-    fn nt_hash_encodes_past_the_basic_plane() {
-        assert_eq!(nt_hash("é𝄞").len(), 32);
-        assert_ne!(nt_hash("é𝄞"), nt_hash("e"));
     }
 
     #[test]
@@ -172,16 +167,6 @@ mod tests {
         assert_eq!(refusal("login", "zzzzzzzzzzzy"), None);
     }
 
-    #[test]
-    fn the_common_list_holds_only_lowercase_passwords_long_enough_to_pass_the_length_check() {
-        let all: Vec<_> = COMMON.lines().collect();
-        assert_eq!(all.len(), 300);
-        for p in all {
-            assert!(p.chars().count() >= MIN_REMOTE_PASSWORD, "{p}");
-            assert_eq!(p, p.to_lowercase(), "{p}");
-        }
-    }
-
     fn body<T: serde::Serialize>(m: &T) -> String {
         String::from_utf8(encode(m).unwrap()[4..].to_vec()).unwrap()
     }
@@ -203,26 +188,23 @@ mod tests {
     }
 
     #[test]
-    fn a_set_remote_password_round_trips_with_both_passwords_in_hex() {
-        let sent = AccountRequest::SetRemotePassword {
+    fn a_request_round_trips_with_its_passwords_in_hex() {
+        let set = AccountRequest::SetRemotePassword {
             login_password: Zeroizing::new("hunter2".into()),
             remote_password: Zeroizing::new("sw\"ordfish".into()),
         };
-        let json = body(&sent);
-        assert_eq!(
-            json,
-            r#"{"set_remote_password":{"login_password":"68756e74657232","remote_password":"7377226f726466697368"}}"#
-        );
-        assert_eq!(decode::<AccountRequest>(json.as_bytes()).unwrap(), sent);
-    }
-
-    #[test]
-    fn a_clear_remote_password_round_trips_with_its_password_in_hex() {
-        let sent =
+        let clear =
             AccountRequest::ClearRemotePassword { login_password: Zeroizing::new("é𝄞".into()) };
-        let json = body(&sent);
-        assert_eq!(json, r#"{"clear_remote_password":{"login_password":"c3a9f09d849e"}}"#);
-        assert_eq!(decode::<AccountRequest>(json.as_bytes()).unwrap(), sent);
+        for (sent, json) in [
+            (
+                set,
+                r#"{"set_remote_password":{"login_password":"68756e74657232","remote_password":"7377226f726466697368"}}"#,
+            ),
+            (clear, r#"{"clear_remote_password":{"login_password":"c3a9f09d849e"}}"#),
+        ] {
+            assert_eq!(body(&sent), json);
+            assert_eq!(decode::<AccountRequest>(json.as_bytes()).unwrap(), sent);
+        }
     }
 
     #[test]

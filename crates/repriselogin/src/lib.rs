@@ -153,14 +153,6 @@ mod tests {
     }
 
     #[test]
-    fn prompt_text_loses_control_characters_and_blank_lines() {
-        assert_eq!(
-            clean_prompt("\n  Password\x1b[1m:\t \r\n\n"),
-            vec!["Password [1m:".to_string()]
-        );
-    }
-
-    #[test]
     fn prompt_text_keeps_two_lines_of_200_characters() {
         let long = "x".repeat(250);
         let lines = clean_prompt(&format!("{long}\nsecond\nthird"));
@@ -173,9 +165,8 @@ mod tests {
 
     #[test]
     fn prompt_lines_fill_up_across_messages() {
-        let mut lines = Vec::new();
-        add_prompt_lines(&mut lines, "  \n\tThe account\x1b[31m is locked.\r\n");
-        assert_eq!(lines, ["The account [31m is locked."]);
+        let mut lines = clean_prompt("\n  Password\x1b[1m:\t \r\n\n");
+        assert_eq!(lines, ["Password [1m:"]);
         add_prompt_lines(&mut lines, &"x".repeat(1000));
         assert_eq!(lines[1], "x".repeat(PROMPT_CHARS));
         add_prompt_lines(&mut lines, "past the message area");

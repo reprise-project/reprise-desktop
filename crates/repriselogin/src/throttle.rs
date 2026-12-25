@@ -172,27 +172,18 @@ mod tests {
     }
 
     #[test]
-    fn the_throttle_waits_from_the_fourth_failure() {
-        let mut t = Throttle::default();
+    fn a_throttle_waits_once_its_free_failures_are_used_up() {
         let now = Instant::now();
-        let mut waits = Vec::new();
-        for _ in 0..10 {
-            t.failed(A, now);
-            waits.push(t.delay(A, now).as_secs());
+        for (mut t, want) in [
+            (Throttle::default(), [0, 0, 0, 2, 4, 8, 16, 32, 60, 60]),
+            (Throttle::with_free(2), [0, 0, 2, 4, 8, 16, 32, 60, 60, 60]),
+        ] {
+            let waits = want.map(|_| {
+                t.failed(A, now);
+                t.delay(A, now).as_secs()
+            });
+            assert_eq!(waits, want);
         }
-        assert_eq!(waits, [0, 0, 0, 2, 4, 8, 16, 32, 60, 60]);
-    }
-
-    #[test]
-    fn a_throttle_with_two_free_failures_waits_from_the_third() {
-        let mut t = Throttle::with_free(2);
-        let now = Instant::now();
-        let mut waits = Vec::new();
-        for _ in 0..4 {
-            t.failed("anna", now);
-            waits.push(t.delay("anna", now).as_secs());
-        }
-        assert_eq!(waits, [0, 0, 2, 4]);
     }
 
     #[test]

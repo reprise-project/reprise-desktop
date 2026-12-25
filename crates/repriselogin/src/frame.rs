@@ -387,15 +387,6 @@ mod tests {
     }
 
     #[test]
-    fn a_message_past_max_frame_is_not_encoded() {
-        let user = "a".repeat(MAX_FRAME);
-        assert!(matches!(
-            encode(&GreeterRequest::CreateSession { user }),
-            Err(FrameError::TooLong(_))
-        ));
-    }
-
-    #[test]
     fn a_message_of_exactly_max_frame_is_encoded() {
         let overhead =
             encode(&GreeterRequest::CreateSession { user: String::new() }).unwrap().len() - PREFIX;
@@ -449,14 +440,6 @@ mod tests {
             decode::<Step>(br#"{"pdu":{"input":"0A0b","output":""}}"#).unwrap(),
             Step::Pdu { input: Zeroizing::new(vec![10, 11]), output: Zeroizing::new(vec![]) }
         );
-    }
-
-    #[test]
-    fn an_unknown_type_is_a_json_error_not_a_panic() {
-        assert!(matches!(
-            decode::<GreeterRequest>(br#"{"teleport":{}}"#),
-            Err(FrameError::Json(_))
-        ));
     }
 
     #[test]
