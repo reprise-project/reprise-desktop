@@ -841,17 +841,15 @@ impl App for Viewer {
             (save::SAVE_AS, self.file_dlg(save::SAVE_AS), reprisekit::kit_tr!("save-as")),
         ] {
             if let Some(d) = dlg {
-                kids.push(Child { id, title, size: d.client(), fixed: false, modal: true });
+                kids.push(Child::resizable(id, title, d.client()));
             }
         }
         if self.resize.is_some() {
-            kids.push(Child {
-                id: resize::RESIZE,
-                title: tr!("title-resize"),
-                size: self.forms.text.size(resize::CLIENT),
-                fixed: true,
-                modal: true,
-            });
+            kids.push(Child::modal(
+                resize::RESIZE,
+                tr!("title-resize"),
+                self.forms.text.size(resize::CLIENT),
+            ));
         }
         kids.extend(self.questions.child(&self.dialog_text, &self.forms));
         kids.extend(self.about.child(&self.forms));

@@ -9,7 +9,7 @@ use reprisekit::access::ROOT;
 use reprisekit::access::accesskit::NodeId;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::cropframe::{self, Aspect, CropFrame};
-use reprisekit::controls::form::{self, Form, Item, button_need};
+use reprisekit::controls::form::{self, CANCEL, Form, Item, button_need};
 use reprisekit::controls::imageview::{Layout, device};
 use reprisekit::keycap::shown_chord;
 use reprisekit::kit_tr;
@@ -17,7 +17,6 @@ use reprisekit::pointer::Shape;
 use reprisekit::textedit::keysym;
 
 const CROP: &str = "crop";
-const CANCEL: &str = "cancel";
 const SIZE: &str = "size";
 const SHAPE: &str = "shape";
 const SHAPES: [(&str, Aspect); 6] = [
