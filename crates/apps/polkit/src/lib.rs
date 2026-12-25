@@ -25,7 +25,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use repriseapp::keys::{form_holds_back, form_input};
+use repriseapp::keys::{dialog_input, form_holds_back};
 use repriseapp::oneshot;
 use repriseapp::{App, Child, Ctx, Event, Reply, WinId};
 use reprisebus::asker::Asker;
@@ -403,18 +403,11 @@ impl PolkitApp {
         if matches!(ev, Event::Resized) {
             self.follow_text(ctx);
         }
-        let out = {
-            let Some(a) = self.active.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => dialog::Outcome::Cancel,
-                ev => match form_input(&mut a.dialog.form, &ev, ctx) {
-                    Some(ev) => a.dialog.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(a) = self.active.as_mut() else {
+            return Reply::none();
         };
+        let ev = dialog_input(&mut a.dialog.form, &ev, ctx);
+        let out = a.dialog.event(ev);
         self.dialog_outcome(out)
     }
 
@@ -689,6 +682,11 @@ mod tests {
         app.dialog_outcome(dialog::Outcome::Cancel);
         assert!(app.active.is_none());
         assert_eq!(a_rx.try_recv(), Ok(Outcome::Cancelled));
+        let (b, b_rx) = request("b");
+        app.handle(Msg::Begin(b));
+        open(&mut app);
+        app.event(app.runas(), Event::CloseRequest, &mut test_ctx());
+        assert_eq!(b_rx.try_recv(), Ok(Outcome::Cancelled), "the close box is that Cancel");
     }
 
     #[test]
