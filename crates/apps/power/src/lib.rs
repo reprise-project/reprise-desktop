@@ -81,7 +81,6 @@ struct PowerApp {
     /// The balloon that waits for the hold's answer: the low alarm's percentage, or None for the
     /// saver's own.
     waiting: Option<Option<u8>>,
-    tray_state: Option<reprisetray::Shown>,
     sheet: Option<sheet::Sheet>,
     menu: Option<Popup<Pick>>,
     /// Opens once an event has a context.
@@ -91,7 +90,6 @@ struct PowerApp {
     /// The sheet was built before any event had a `Ctx` to read the icon from; it wants rebuilding.
     iconless: bool,
     hidden: bool,
-    tray_only: bool,
     error: NoticeBox,
     /// `children` and `initial_size` have no `Ctx`, so these are kept from `start` and the last
     /// event.
@@ -164,21 +162,16 @@ pub fn icon_for(p: &Power, s: &Settings) -> Source {
 }
 
 impl PowerApp {
-    fn push_state(&mut self) {
-        let next = tray::shown(
-            icon_for(&self.power, &self.settings),
-            tray::tooltip(&self.power),
-            self.power.battery.is_some() || self.settings.always_show_icon,
-            &self.profiles,
-            self.awake.is_some(),
-        );
-        if self.tray_state.as_ref() == Some(&next) {
-            return;
-        }
+    fn push_state(&self) {
         if let Some(tray) = &self.tray {
-            tray.set_state(next.clone());
+            tray.set_state(tray::shown(
+                icon_for(&self.power, &self.settings),
+                tray::tooltip(&self.power),
+                self.power.battery.is_some() || self.settings.always_show_icon,
+                &self.profiles,
+                self.awake.is_some(),
+            ));
         }
-        self.tray_state = Some(next);
     }
 
     /// Returns what is left to run of the critical action. With `saving` the low balloon, or one of
@@ -759,12 +752,8 @@ impl App for PowerApp {
         self.dialog_text = Some(repriseapp::start_text());
         self.asked = sheet::CLIENT;
         // The tray goes first: it takes the `reprise.power` bus name, and a second instance exits here once it has raised the first.
-        match tray::start(waker.clone()).or_exit(self.tray_only) {
-            Ok(Some((tray, msgs))) => {
-                self.tray = Some(tray);
-                self.msgs = Some(msgs);
-            }
-            Ok(None) => {}
+        match tray::start(waker.clone()).or_exit(self.hidden) {
+            Ok(up) => (self.tray, self.msgs) = up.unzip(),
             Err(code) => return repriseapp::Start::Exit(code),
         }
         self.reload_settings();
@@ -916,9 +905,8 @@ impl PowerApp {
 }
 
 pub fn main(args: Vec<std::ffi::OsString>) {
-    repriseapp::applet_main(&args, |tray_only| PowerApp {
-        hidden: tray_only,
-        tray_only,
+    repriseapp::applet_main(&args, |hidden| PowerApp {
+        hidden,
         path: repriseconf::config_path(),
         ..PowerApp::default()
     });
@@ -1414,9 +1402,9 @@ mod tests {
     }
 
     /// The Keep Awake checks as (the sheet's, the tray menu's).
-    fn awake_checks(app: &PowerApp) -> (Option<bool>, Option<bool>) {
+    fn awake_checks(app: &PowerApp, sent: &reprisetray::Sent) -> (Option<bool>, Option<bool>) {
         let sheet = &app.sheet.as_ref().unwrap().sheet.pages[sheet::TAB_SCHEMES];
-        let tray = app.tray_state.as_ref().and_then(|t| {
+        let tray = sent.shown().and_then(|t| {
             let row = t.nodes.iter().find(|n| n.label == "Keep Awake");
             row.and_then(|n| n.toggle)
         });
@@ -1426,7 +1414,8 @@ mod tests {
     #[test]
     fn keep_awake_from_the_sheet_shows_in_the_menu_and_back() {
         let f = awake::tests::fake();
-        let mut app = PowerApp::default();
+        let (tray, sent) = reprisetray::TrayHandle::recording();
+        let mut app = PowerApp { tray: Some(tray), ..PowerApp::default() };
         app.build(None);
         let s = app.sheet.as_mut().unwrap();
         s.sheet.pages[sheet::TAB_SCHEMES].set_check(sheet::KEEP_AWAKE, true);
@@ -1437,15 +1426,15 @@ mod tests {
         assert_eq!(out, sheet::Outcome::KeepAwake(true));
         app.switch_awake(&f.me, true);
         assert_eq!(app.awake, Some(7));
-        assert_eq!(awake_checks(&app), (Some(true), Some(true)));
+        assert_eq!(awake_checks(&app, &sent), (Some(true), Some(true)));
         app.switch_awake(&f.me, app.awake.is_none());
         assert_eq!(app.awake, None, "the menu's click gave the cookie back");
-        assert_eq!(awake_checks(&app), (Some(false), Some(false)));
+        assert_eq!(awake_checks(&app, &sent), (Some(false), Some(false)));
         assert_eq!(*f.back.lock().unwrap(), [7]);
         app.awake = Some(7);
         app.sheet = None;
         app.build(None);
-        assert_eq!(awake_checks(&app).0, Some(true), "a new sheet shows the held cookie");
+        assert_eq!(awake_checks(&app, &sent).0, Some(true), "a new sheet shows the held cookie");
     }
 
     #[test]

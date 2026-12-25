@@ -35,7 +35,6 @@ struct PhoneApp {
     sends: Option<(Poster<Balloon>, Receiver<Balloon>)>,
     /// None while kdeconnectd is not on the bus.
     devices: Option<Vec<Device>>,
-    tray_state: Option<reprisetray::Shown>,
 }
 
 impl PhoneApp {
@@ -43,15 +42,10 @@ impl PhoneApp {
         self.devices.as_deref().unwrap_or_default()
     }
 
-    fn push_state(&mut self) {
-        let next = tray::shown(self.devices.as_deref());
-        if self.tray_state.as_ref() == Some(&next) {
-            return;
-        }
+    fn push_state(&self) {
         if let Some(t) = &self.tray {
-            t.set_state(next.clone());
+            t.set_state(tray::shown(self.devices.as_deref()));
         }
-        self.tray_state = Some(next);
     }
 
     fn act(&mut self, m: TrayMsg) {
@@ -172,11 +166,7 @@ impl App for PhoneApp {
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         // The tray first: it owns the bus name, so a second instance exits here.
         match tray::start(waker.clone()).or_exit(true) {
-            Ok(Some((t, msgs))) => {
-                self.tray = Some(t);
-                self.msgs = Some(msgs);
-            }
-            Ok(None) => {}
+            Ok(up) => (self.tray, self.msgs) = up.unzip(),
             Err(code) => return repriseapp::Start::Exit(code),
         }
         self.sends = Some(Poster::channel(waker.clone()));

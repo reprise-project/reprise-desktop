@@ -66,7 +66,6 @@ struct BtApp {
     bz_rx: Option<Receiver<bz::BzMsg>>,
     bz: Option<bz::BzHandle>,
     snapshot: bz::Snapshot,
-    tray_state: Option<reprisetray::Shown>,
     devices: devices::Devices,
     wizard: Option<addwiz::AddWizard>,
     props: Option<props::PropsSheet>,
@@ -101,18 +100,16 @@ struct BtApp {
     forms: Theme,
     asked: (i32, i32),
     hidden: bool,
-    tray_only: bool,
 }
 
 impl BtApp {
-    fn new(tray_only: bool) -> BtApp {
+    fn new(hidden: bool) -> BtApp {
         BtApp {
             tray: None,
             msgs: None,
             bz_rx: None,
             bz: None,
             snapshot: bz::Snapshot::default(),
-            tray_state: None,
             devices: devices::Devices::new(
                 repriseconf::current().bluetooth.battery_warning,
                 repriseconf::current().bluetooth.receive_files,
@@ -139,8 +136,7 @@ impl BtApp {
             text: None,
             forms: Theme::default(),
             asked: devices::CLIENT,
-            hidden: tray_only,
-            tray_only,
+            hidden,
         }
     }
 
@@ -168,15 +164,10 @@ impl BtApp {
         self.snapshot.devices.iter().find(|d| d.path == path)
     }
 
-    fn push_state(&mut self) {
-        let next = tray::shown(&self.snapshot);
-        if self.tray_state.as_ref() == Some(&next) {
-            return;
-        }
+    fn push_state(&self) {
         if let Some(t) = &self.tray {
-            t.set_state(next.clone());
+            t.set_state(tray::shown(&self.snapshot));
         }
-        self.tray_state = Some(next);
     }
 
     /// The key is read only while some device reports a battery, so a change applies to the next
@@ -1159,12 +1150,8 @@ impl App for BtApp {
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.fonts();
         // The tray takes the `reprise.bluetooth` bus name; a second instance raises it and exits.
-        match tray::start(waker.clone()).or_exit(self.tray_only) {
-            Ok(Some((tray, msgs))) => {
-                self.tray = Some(tray);
-                self.msgs = Some(msgs);
-            }
-            Ok(None) => {}
+        match tray::start(waker.clone()).or_exit(self.hidden) {
+            Ok(up) => (self.tray, self.msgs) = up.unzip(),
             Err(code) => return repriseapp::Start::Exit(code),
         }
         let (rx, handle) = bz::watch(waker);
@@ -2491,6 +2478,8 @@ mod tests {
     fn a_file_on_its_way_shows_in_the_tray_and_its_row_stops_it() {
         let (mut a, rx) = wired();
         let (_, clicks) = holding_tray(&mut a);
+        let (tray, sent) = reprisetray::TrayHandle::recording();
+        a.tray = Some(tray);
         let (tx, bz) = std::sync::mpsc::channel();
         a.bz_rx = Some(bz);
         let on_its_way = |name: &str, size| bz::Transfer {
@@ -2503,7 +2492,7 @@ mod tests {
         tx.send(bz::BzMsg::Receiving(list)).unwrap();
         tx.send(bz::BzMsg::Snapshot(snap(true))).unwrap();
         a.wake(&mut test_ctx());
-        let shown = a.tray_state.clone().unwrap();
+        let shown = sent.shown().unwrap();
         let rows: Vec<&str> = shown.nodes.iter().map(|n| n.label.as_str()).collect();
         assert_eq!(
             rows[..5],

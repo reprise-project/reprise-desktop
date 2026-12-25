@@ -323,6 +323,7 @@ pub struct TrayHandle {
 }
 
 impl TrayHandle {
+    /// One equal to the last tells the bus nothing, so a program may send one at every wake.
     pub fn set_state(&self, shown: Shown) {
         let _ = self.commands.send_blocking(Cmd::Set(shown));
     }
@@ -438,6 +439,16 @@ pub enum Seen {
 }
 
 impl Sent {
+    /// The newest state since the last call.
+    pub fn shown(&self) -> Option<Shown> {
+        std::iter::from_fn(|| self.0.try_recv().ok())
+            .filter_map(|c| match c {
+                Cmd::Set(shown) => Some(shown),
+                Cmd::Notify(_) | Cmd::Withdraw(_) => None,
+            })
+            .last()
+    }
+
     /// Since the last call, in the order sent.
     pub fn stream(&self) -> Vec<Seen> {
         std::iter::from_fn(|| self.0.try_recv().ok())

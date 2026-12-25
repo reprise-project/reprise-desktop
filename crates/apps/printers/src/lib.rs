@@ -84,7 +84,6 @@ struct PrintersApp {
     worker: Option<worker::Handle>,
     snapshot: Snapshot,
     user: String,
-    tray_state: Option<reprisetray::Shown>,
     folder: folder::Folder,
     queues: Wins<queue::Queue>,
     props: Wins<props::PropsSheet>,
@@ -112,7 +111,6 @@ struct PrintersApp {
     /// The folder's least width under the shell layout, at the last draw.
     shell_min_w: Option<i32>,
     hidden: bool,
-    tray_only: bool,
     watching: bool,
     /// The printer whose queue each balloon sent opens, by its tag.
     balloons: Vec<String>,
@@ -138,10 +136,9 @@ struct PrintersApp {
 }
 
 impl PrintersApp {
-    fn new(tray_only: bool) -> PrintersApp {
+    fn new(hidden: bool) -> PrintersApp {
         PrintersApp {
-            hidden: tray_only,
-            tray_only,
+            hidden,
             user: cups::Client::new().user,
             forms: repriseapp::start_forms(),
             ..PrintersApp::default()
@@ -158,15 +155,10 @@ impl PrintersApp {
         }
     }
 
-    fn push_tray(&mut self) {
-        let next = tray::shown(&self.snapshot, &self.user);
-        if self.tray_state.as_ref() == Some(&next) {
-            return;
-        }
+    fn push_tray(&self) {
         if let Some(t) = &self.tray {
-            t.set_state(next.clone());
+            t.set_state(tray::shown(&self.snapshot, &self.user));
         }
-        self.tray_state = Some(next);
     }
 
     fn sync_watching(&mut self) {
@@ -1081,13 +1073,8 @@ impl App for PrintersApp {
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
         self.fonts();
         let first = tray::shown(&self.snapshot, &self.user);
-        match tray::start(waker.clone(), first.clone()).or_exit(self.tray_only) {
-            Ok(Some((t, msgs))) => {
-                self.tray = Some(t);
-                self.msgs = Some(msgs);
-                self.tray_state = Some(first);
-            }
-            Ok(None) => {}
+        match tray::start(waker.clone(), first).or_exit(self.hidden) {
+            Ok(up) => (self.tray, self.msgs) = up.unzip(),
             Err(code) => return repriseapp::Start::Exit(code),
         }
         self.waker = Some(waker.clone());
