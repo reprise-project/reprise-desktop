@@ -6086,6 +6086,7 @@ dependencies = [
  "async-channel",
  "async-io",
  "brotli-decompressor",
+ "crc32fast",
  "futures-util",
  "hmac 0.13.0",
  "image",
