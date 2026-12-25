@@ -37,7 +37,8 @@ impl NoPicture {
     }
 }
 
-/// `request`'s `len` bytes of `file` decoded by the reprise-decode at `program`, killed after `kill_after` or once `stop` returns true.
+/// `request`'s `len` bytes of `file` decoded by the reprise-decode at `program`, killed after
+/// `kill_after` or once `stop` returns true.
 pub fn decode(
     program: &Path,
     request: Request,

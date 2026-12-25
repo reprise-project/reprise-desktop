@@ -1,4 +1,4 @@
-//! What a helper does to itself before it reads its request: no new privileges, no descriptor but
+//! What a helper does to itself before it reads its input: no new privileges, no descriptor but
 //! stdin, stdout and stderr, not dumpable, address space and CPU time capped, every Landlock right
 //! handled and none granted, and its seccomp filter on every thread.
 

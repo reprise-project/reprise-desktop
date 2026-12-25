@@ -1,5 +1,5 @@
 //! The parent's side of a confined helper program: found beside the running program or in /usr/bin,
-//! started with an empty environment, fed its request on stdin, its reply read up to a cap, killed
+//! started with an empty environment, fed its input on stdin, its reply read up to a cap, killed
 //! at a deadline and reaped by pid. A [`Resident`] helper answers request after request.
 
 use std::io::{self, Read};
