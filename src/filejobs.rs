@@ -372,7 +372,6 @@ impl State {
 
     /// The icons are selected only while the selection is the one their job started with, less the
     /// icons gone since, or the one the last landing left: the user's own selection stays.
-    /// `present` as [`State::desktop_scanned`] has it.
     pub(crate) fn land_job_icons(&mut self, fresh: &[String], present: Option<&HashSet<String>>) {
         self.file_jobs_ended();
         // In the order they ran: an Undo before may give back the name that the next one moves on.
