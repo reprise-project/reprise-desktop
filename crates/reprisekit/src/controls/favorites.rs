@@ -89,13 +89,7 @@ pub fn organize(rows: &[Row], selected: Option<usize>) -> Form {
         button(DOWN, 2, &tr!("favorites-move-down")),
         Item::label_at("name_l", MARGIN, NAME_Y + 4, FIELD_X - MARGIN - 4, &tr!("favorites-name")),
         Item::edit(NAME, Rect::new(FIELD_X, NAME_Y, MARGIN + LIST_W - FIELD_X, EDIT_H), "", false),
-        Item::button(
-            RENAME,
-            Rect::new(BUTTON_X, NAME_Y - 1, BUTTON_W, BUTTON_H),
-            &tr!("favorites-rename"),
-            false,
-            false,
-        ),
+        Item::push_button(RENAME, BUTTON_X, NAME_Y - 1, &tr!("favorites-rename")).enabled(false),
         Item::label_at(
             "address_l",
             MARGIN,
@@ -109,13 +103,7 @@ pub fn organize(rows: &[Row], selected: Option<usize>) -> Form {
             Rect::new(FIELD_X, NOTE_Y, CLIENT.0 - MARGIN - FIELD_X, LINE_H),
             Control::GreyedLines(Vec::new()),
         ),
-        Item::button(
-            CLOSE,
-            Rect::new(BUTTON_X, CLIENT.1 - MARGIN - BUTTON_H, BUTTON_W, BUTTON_H),
-            &tr!("close"),
-            true,
-            true,
-        ),
+        Item::push_button(CLOSE, BUTTON_X, CLIENT.1 - MARGIN - BUTTON_H, &tr!("close")).default(),
     ];
     let mut form = Form::new(items);
     set_rows(&mut form, rows, selected);

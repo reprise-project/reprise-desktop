@@ -237,20 +237,12 @@ impl Cleanup {
             &[],
         ));
         let by = h - BUTTON_H - 8;
-        items.push(Item::button(
-            OK,
-            Rect::new(w - 2 * BUTTON_W - 14, by, BUTTON_W, BUTTON_H),
-            &reprisekit::kit_tr!("ok"),
-            false,
-            true,
-        ));
-        items.push(Item::button(
-            CANCEL,
-            Rect::new(w - BUTTON_W - 8, by, BUTTON_W, BUTTON_H),
-            &reprisekit::kit_tr!("cancel"),
-            true,
-            false,
-        ));
+        items.push(
+            Item::push_button(OK, w - 2 * BUTTON_W - 14, by, &reprisekit::kit_tr!("ok"))
+                .enabled(false)
+                .default(),
+        );
+        items.push(Item::push_button(CANCEL, w - BUTTON_W - 8, by, &reprisekit::kit_tr!("cancel")));
         let described = parts.get(on).map_or(Part::RecycleBin, |(p, _)| *p);
         let mut form = Form::new(items);
         let band_y = by - BAND_ABOVE;

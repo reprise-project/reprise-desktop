@@ -30,11 +30,7 @@ pub fn customize_page() -> Form {
         )
         .enabled(false),
     ];
-    let mut template = Item::combo("cu_template", 31, 80, 299, &[""], 1);
-    if let Control::Combo(c) = &mut template.control {
-        c.enabled = false;
-    }
-    items.push(template);
+    items.push(Item::combo("cu_template", 31, 80, 299, &[""], 1).enabled(false));
     items.push(
         Item::check("cu_all", 31, 113, &tr!("filesheet-customize-also-apply-this-template-to-all"))
             .enabled(false),
@@ -201,7 +197,7 @@ pub fn change_icon_form(
             &tr!("filesheet-customize-restore-defaults"),
             true,
         ),
-        Item::button(CHANGE_ICON_OK, Rect::new(122, 292, BUTTON_W, BUTTON_H), "OK", true, true),
+        Item::push_button(CHANGE_ICON_OK, 122, 292, "OK").default(),
         button(CHANGE_ICON_CANCEL, Rect::new(203, 292, BUTTON_W, BUTTON_H), &tr!("cancel"), true),
     ];
     if !restore {

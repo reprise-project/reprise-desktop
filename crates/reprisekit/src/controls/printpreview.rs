@@ -273,7 +273,7 @@ fn toolbar() -> Form {
         .enumerate()
         .map(|(i, (id, label))| {
             let x = PAD + i as i32 * (BUTTON_W + GAP);
-            Item::button(id, Rect::new(x, PAD, BUTTON_W, BUTTON_H), label, true, false)
+            Item::push_button(id, x, PAD, label)
         })
         .collect();
     let x = PAD + BUTTONS.len() as i32 * (BUTTON_W + GAP) + 2 * GAP;

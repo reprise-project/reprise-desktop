@@ -227,13 +227,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     ));
     let cancel_x = W - MARGIN - BUTTON_W;
     let end_x = cancel_x - BUTTON_GAP - BUTTON_W;
-    items.push(Item::button(
-        END_NOW,
-        Rect::new(end_x, p.button_y, BUTTON_W, BUTTON_H),
-        &tr!("endsession-end-now"),
-        true,
-        false,
-    ));
+    items.push(Item::push_button(END_NOW, end_x, p.button_y, &tr!("endsession-end-now")));
     items.push(Item::button(
         CANCEL,
         Rect::new(cancel_x, p.button_y, BUTTON_W, BUTTON_H),

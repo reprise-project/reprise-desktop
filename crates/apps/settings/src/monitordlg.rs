@@ -1,6 +1,5 @@
 //! No is the default and has the focus, so Enter and Escape both go back.
 
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{self, Form, Item};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::tr;
@@ -41,20 +40,8 @@ impl MonitorDialog {
                 ],
             ),
             Item::label_at(COUNTDOWN, 11, 76, 160, &countdown_text(seconds)),
-            Item::button(
-                YES,
-                Rect::new(182, 64, BUTTON_W, BUTTON_H),
-                &reprisekit::kit_tr!("yes"),
-                true,
-                false,
-            ),
-            Item::button(
-                NO,
-                Rect::new(263, 64, BUTTON_W, BUTTON_H),
-                &reprisekit::kit_tr!("no"),
-                true,
-                true,
-            ),
+            Item::push_button(YES, 182, 64, &reprisekit::kit_tr!("yes")),
+            Item::push_button(NO, 263, 64, &reprisekit::kit_tr!("no")).default(),
         ];
         let mut form = Form::new(items);
         form.focus_id(NO);

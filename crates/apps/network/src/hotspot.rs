@@ -115,14 +115,10 @@ impl HotspotDialog {
                 3,
             ),
             Item::lines_at("hint", MARGIN, HINT_Y, CLIENT.0 - 2 * MARGIN, &[&tr!("hotspot-hint")]),
-            Item::button(
-                "start",
-                Rect::new(START_X, btn_y, BUTTON_W, BUTTON_H),
-                &tr!("hotspot-start"),
-                false,
-                true,
-            ),
-            Item::button_at("cancel", CANCEL_X, btn_y, BUTTON_W, &kit_tr!("cancel"), true),
+            Item::push_button("start", START_X, btn_y, &tr!("hotspot-start"))
+                .enabled(false)
+                .default(),
+            Item::push_button("cancel", CANCEL_X, btn_y, &kit_tr!("cancel")),
         ];
         if !warning.is_empty() {
             let lines: Vec<&str> = warning.iter().map(String::as_str).collect();

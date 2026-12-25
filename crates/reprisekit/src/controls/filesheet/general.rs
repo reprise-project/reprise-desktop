@@ -8,7 +8,7 @@ use super::{
     sep, tick,
 };
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, CheckState, LINE_H};
-use crate::controls::form::{Control, Form, Item};
+use crate::controls::form::{Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::escape_mnemonic;
 
@@ -176,12 +176,12 @@ fn choice_rows(
         items.push(line.keeps(*keep));
         let rows: Vec<&str> = choice.rows.iter().map(String::as_str).collect();
         let w = SEP_RIGHT - CHOICE_X;
-        let mut combo = Item::combo(field, CHOICE_X, y - CHOICE_DY, w, &rows, rows.len());
-        if let Control::Combo(c) = &mut combo.control {
-            c.selected = choice.selected;
-            c.enabled = choice.enabled;
-        }
-        items.push(combo.named(label.clone()));
+        items.push(
+            Item::combo(field, CHOICE_X, y - CHOICE_DY, w, &rows, rows.len())
+                .picked(choice.selected)
+                .enabled(choice.enabled)
+                .named(label.clone()),
+        );
         y += CHOICE_PITCH;
     }
     y - LINE_H

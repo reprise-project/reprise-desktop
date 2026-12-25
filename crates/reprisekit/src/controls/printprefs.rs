@@ -3,7 +3,7 @@
 //! ([`Prefs::changes`]).
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
-use crate::controls::form::{Control, Form, Item};
+use crate::controls::form::{Form, Item};
 use crate::raster::Rect;
 use crate::text::DialogFont;
 
@@ -218,27 +218,13 @@ impl Prefs {
             ));
             let (labels, _) = k.choices(self.options.get(k));
             let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let mut combo = Item::combo(k.id(), VALUE_X, y, VALUE_W, &refs, DROP_ROWS);
-            if let Control::Combo(c) = &mut combo.control {
-                c.selected = at;
-            }
-            items.push(combo);
+            items.push(Item::combo(k.id(), VALUE_X, y, VALUE_W, &refs, DROP_ROWS).picked(at));
         }
         let y = CLIENT.1 - PAD - BUTTON_H;
-        items.push(Item::button(
-            OK,
-            Rect::new(CLIENT.0 - PAD - 2 * BUTTON_W - 6, y, BUTTON_W, BUTTON_H),
-            &tr!("ok"),
-            true,
-            true,
-        ));
-        items.push(Item::button(
-            CANCEL,
-            Rect::new(CLIENT.0 - PAD - BUTTON_W, y, BUTTON_W, BUTTON_H),
-            &tr!("cancel"),
-            true,
-            false,
-        ));
+        items.push(
+            Item::push_button(OK, CLIENT.0 - PAD - 2 * BUTTON_W - 6, y, &tr!("ok")).default(),
+        );
+        items.push(Item::push_button(CANCEL, CLIENT.0 - PAD - BUTTON_W, y, &tr!("cancel")));
         let mut f = Form::new(items).set_in(DialogFont::ShellDlg).labels_at_ink();
         if let Some(k) = Kind::JOB.into_iter().find(|k| self.options.get(*k).choosable()) {
             f.focus_id(k.id());

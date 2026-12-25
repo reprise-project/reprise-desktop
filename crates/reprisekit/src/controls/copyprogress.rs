@@ -525,20 +525,9 @@ impl CopyProgress {
         let pause_x = cancel_x - BUTTON_GAP - BUTTON_W;
         let pause = pause_label(self.status.paused);
         let mut f = Form::new(vec![
-            Item::button(
-                PAUSE,
-                Rect::new(pause_x, y, BUTTON_W, BUTTON_H),
-                &pause,
-                self.status.phase != Phase::Finishing,
-                false,
-            ),
-            Item::button(
-                CANCEL,
-                Rect::new(cancel_x, y, BUTTON_W, BUTTON_H),
-                &tr!("cancel"),
-                true,
-                true,
-            ),
+            Item::push_button(PAUSE, pause_x, y, &pause)
+                .enabled(self.status.phase != Phase::Finishing),
+            Item::push_button(CANCEL, cancel_x, y, &tr!("cancel")).default(),
         ]);
         f.focus_id(CANCEL);
         f

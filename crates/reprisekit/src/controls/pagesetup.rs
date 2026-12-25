@@ -1,7 +1,7 @@
 //! Page Setup: paper, orientation, margins, and a text's header and footer or a picture's scaling.
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::{BUTTON_H, BUTTON_W};
+use crate::classic::widgets::BUTTON_W;
 use crate::controls::form::{self, Control, Form, Item};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
@@ -226,10 +226,6 @@ const SCALING_GROUP: Rect = Rect::new(PAD, 272, WIDE, 44);
 pub fn form(s: &PageSetup, kind: Kind) -> Form {
     let labels: Vec<String> = PAPERS.iter().map(Paper::label).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let mut paper = Item::combo(PAPER, 76, 158, 252, &labels, PAPER_ROWS);
-    if let Control::Combo(c) = &mut paper.control {
-        c.selected = s.paper_at();
-    }
     let margin = |i: usize, x: i32, y: i32| {
         Item::edit(MARGIN_IDS[i], Rect::new(x, y, EDIT_W, EDIT_H), &mm_text(s.margins[i]), true)
     };
@@ -239,7 +235,7 @@ pub fn form(s: &PageSetup, kind: Kind) -> Form {
         Item::new(PREVIEW, PREVIEW_RECT, Control::Blank),
         Item::group("papergroup", PAPER_GROUP, &tr!("pagesetup-paper")),
         Item::label_at("paperlabel", 20, 162, 54, &tr!("pagesetup-size")),
-        paper,
+        Item::combo(PAPER, 76, 158, 252, &labels, PAPER_ROWS).picked(s.paper_at()),
         Item::group("orientgroup", ORIENT_GROUP, &tr!("pagesetup-orientation")),
         Item::radio(PORTRAIT, 20, 220, &tr!("pagesetup-portrait"), "orient").checked(!s.landscape),
         Item::radio(LANDSCAPE, 20, 244, &tr!("pagesetup-landscape"), "orient").checked(s.landscape),
@@ -275,20 +271,8 @@ pub fn form(s: &PageSetup, kind: Kind) -> Form {
         ]);
     }
     items.extend([
-        Item::button(
-            OK,
-            Rect::new(CLIENT.0 - PAD - 2 * BUTTON_W - 6, BUTTONS_Y, BUTTON_W, BUTTON_H),
-            &tr!("ok"),
-            true,
-            true,
-        ),
-        Item::button(
-            CANCEL,
-            Rect::new(CLIENT.0 - PAD - BUTTON_W, BUTTONS_Y, BUTTON_W, BUTTON_H),
-            &tr!("cancel"),
-            true,
-            false,
-        ),
+        Item::push_button(OK, CLIENT.0 - PAD - 2 * BUTTON_W - 6, BUTTONS_Y, &tr!("ok")).default(),
+        Item::push_button(CANCEL, CLIENT.0 - PAD - BUTTON_W, BUTTONS_Y, &tr!("cancel")),
     ]);
     let mut f = Form::new(items).set_in(DialogFont::ShellDlg).labels_at_ink();
     f.focus_id(PAPER);

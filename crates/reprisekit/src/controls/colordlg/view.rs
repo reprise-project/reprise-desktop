@@ -93,14 +93,8 @@ pub fn form(dlg: &ColorDlg) -> Form {
             !wide,
             false,
         ),
-        Item::button(OK, Rect::new(M, BUTTONS_Y, BUTTON_W, BUTTON_H), &tr!("ok"), true, true),
-        Item::button(
-            CANCEL,
-            Rect::new(M + BUTTON_W + 6, BUTTONS_Y, BUTTON_W, BUTTON_H),
-            &tr!("cancel"),
-            true,
-            false,
-        ),
+        Item::push_button(OK, M, BUTTONS_Y, &tr!("ok")).default(),
+        Item::push_button(CANCEL, M + BUTTON_W + 6, BUTTONS_Y, &tr!("cancel")),
     ];
     if wide {
         let hsl = dlg.hsl();

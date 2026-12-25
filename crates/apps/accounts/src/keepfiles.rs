@@ -54,14 +54,8 @@ impl KeepFiles {
                 Rect::new(X, LIST_Y, W, by - X - LIST_Y),
                 Control::ListBox { list, icons: Vec::new() },
             ),
-            Item::button(
-                OK,
-                Rect::new(cancel_x - 6 - BUTTON_W, by, BUTTON_W, BUTTON_H),
-                &kit_tr!("ok"),
-                true,
-                true,
-            ),
-            Item::button_at(CANCEL, cancel_x, by, BUTTON_W, &kit_tr!("cancel"), true),
+            Item::push_button(OK, cancel_x - 6 - BUTTON_W, by, &kit_tr!("ok")).default(),
+            Item::push_button(CANCEL, cancel_x, by, &kit_tr!("cancel")),
         ]);
         form.focus_id(WHO);
         KeepFiles {

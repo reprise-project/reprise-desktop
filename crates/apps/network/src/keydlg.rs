@@ -104,7 +104,7 @@ impl KeyDialog {
             remember(KEY_Y),
             status(KEY_Y + STATUS_DY, INTRO_W, STATUS_LINES),
             connect_button(false),
-            Item::button_at("cancel", CANCEL_X, BTN_Y, BUTTON_W, &kit_tr!("cancel"), true),
+            Item::push_button("cancel", CANCEL_X, BTN_Y, &kit_tr!("cancel")),
         ];
         KeyDialog {
             device: device.into(),
@@ -165,7 +165,7 @@ impl KeyDialog {
             remember(key_y),
             status(key_y + STATUS_DY, INTRO_W, STATUS_LINES),
             connect,
-            Item::button_at("cancel", CANCEL_X, btn_y, BUTTON_W, &kit_tr!("cancel"), true),
+            Item::push_button("cancel", CANCEL_X, btn_y, &kit_tr!("cancel")),
         ];
         let mut d = KeyDialog {
             device: device.into(),

@@ -105,14 +105,8 @@ fn buttons(ok: &str, (w, h): (i32, i32)) -> [Item; 2] {
     let cancel_x = w - BOTTOM - BUTTON_W;
     let ok_x = cancel_x - GAP - BUTTON_W;
     [
-        Item::button(OK, Rect::new(ok_x, y, BUTTON_W, BUTTON_H), ok, false, true),
-        Item::button(
-            CANCEL,
-            Rect::new(cancel_x, y, BUTTON_W, BUTTON_H),
-            &tr!("cancel"),
-            true,
-            false,
-        ),
+        Item::push_button(OK, ok_x, y, ok).enabled(false).default(),
+        Item::push_button(CANCEL, cancel_x, y, &tr!("cancel")),
     ]
 }
 

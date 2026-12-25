@@ -93,8 +93,8 @@ pub fn entries(rows: &[Device]) -> Vec<Entry> {
 
 fn devices_page() -> Form {
     Form::new(vec![
-        Item::button_at(ADD, 14, BTN_Y, BUTTON_W, &tr!("devices-add"), false),
-        Item::button_at(REMOVE, 14 + BUTTON_W + 6, BTN_Y, BUTTON_W, &tr!("devices-remove"), false),
+        Item::push_button(ADD, 14, BTN_Y, &tr!("devices-add")).enabled(false),
+        Item::push_button(REMOVE, 14 + BUTTON_W + 6, BTN_Y, &tr!("devices-remove")).enabled(false),
         Item::button_at(
             CONNECT,
             14 + 2 * (BUTTON_W + 6),
@@ -103,14 +103,8 @@ fn devices_page() -> Form {
             &tr!("devices-connect"),
             false,
         ),
-        Item::button_at(
-            PROPS,
-            LIST.right() - BUTTON_W,
-            BTN_Y,
-            BUTTON_W,
-            &tr!("devices-properties"),
-            false,
-        ),
+        Item::push_button(PROPS, LIST.right() - BUTTON_W, BTN_Y, &tr!("devices-properties"))
+            .enabled(false),
     ])
 }
 

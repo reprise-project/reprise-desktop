@@ -124,13 +124,12 @@ impl PromptsDialog {
                 LIST,
                 Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
             ),
-            Rows::button(ADD, MARGIN, BUTTONS_Y, &tr!("promptsdlg-add"), false),
-            Rows::button(
+            Item::push_button(ADD, MARGIN, BUTTONS_Y, &tr!("promptsdlg-add")),
+            Item::push_button(
                 REMOVE,
                 MARGIN + BUTTON_W + BUTTON_GAP,
                 BUTTONS_Y,
                 &tr!("promptsdlg-remove"),
-                false,
             ),
             Item::button(
                 RESTORE,

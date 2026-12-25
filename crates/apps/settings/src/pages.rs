@@ -7,7 +7,7 @@
 
 use reprisefs::props::short_size;
 use reprisefs::thumbnails::Cleared;
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
+use reprisekit::classic::widgets::BUTTON_H;
 use reprisekit::controls::combo;
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::controls::pagelist;
@@ -453,7 +453,7 @@ pub(crate) fn group(a: Area, id: &'static str, y: i32, h: i32, title: &str) -> I
 }
 
 pub(crate) fn button(id: &'static str, x: i32, y: i32, text: &str) -> Item {
-    Item::button(id, Rect::new(x, y, BUTTON_W, BUTTON_H), text, true, false)
+    Item::push_button(id, x, y, text)
 }
 
 pub(crate) fn radio(id: &'static str, group: &'static str, x: i32, y: i32, text: &str) -> Item {

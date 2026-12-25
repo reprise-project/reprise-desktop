@@ -3,7 +3,7 @@ use super::layout::{dialog, property_sheet};
 use super::popups::monitor_icon;
 // Classic helpers with no look::widgets twin.
 use crate::interfaces;
-use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
+
 use reprisekit::controls::form::{self, Item};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::{pagelist, tabstrip};
@@ -283,13 +283,7 @@ fn render_list_sheets_at(
         form::Form::new(vec![
             Item::group("group", Rect::new(20, 44, 358, 84), "Menus"),
             Item::check("check", 32, 66, "&Animate windows opening and closing"),
-            Item::button(
-                "button",
-                Rect::new(291, 96, BUTTON_W, BUTTON_H),
-                "Ad&vanced...",
-                true,
-                false,
-            ),
+            Item::push_button("button", 291, 96, "Ad&vanced..."),
         ])
     };
     let mut c = Canvas::new((564 * scale) as u32, (1312 * scale) as u32);

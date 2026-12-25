@@ -181,20 +181,16 @@ impl RuleDialog {
             edit(TAB_GROUP, row(7), &r.tab_group),
         ];
         let cancel_x = W - MARGIN - BUTTON_W;
-        items.push(Item::button(
-            OK,
-            Rect::new(cancel_x - BUTTON_GAP - BUTTON_W, BUTTON_Y, BUTTON_W, BUTTON_H),
-            &reprisekit::kit_tr!("ok"),
-            true,
-            true,
-        ));
-        items.push(Item::button(
-            CANCEL,
-            Rect::new(cancel_x, BUTTON_Y, BUTTON_W, BUTTON_H),
-            &reprisekit::kit_tr!("cancel"),
-            true,
-            false,
-        ));
+        items.push(
+            Item::push_button(
+                OK,
+                cancel_x - BUTTON_GAP - BUTTON_W,
+                BUTTON_Y,
+                &reprisekit::kit_tr!("ok"),
+            )
+            .default(),
+        );
+        items.push(Item::push_button(CANCEL, cancel_x, BUTTON_Y, &reprisekit::kit_tr!("cancel")));
         let mut form = Form::new(items);
         form.set_combo(STATE, state);
         form.set_combo(OUTPUT_NAME, output);

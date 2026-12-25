@@ -106,13 +106,7 @@ impl SaverDialog {
                         enabled: true,
                     },
                 ));
-                items.push(Item::button(
-                    BROWSE,
-                    Rect::new(browse_x, y + 15, BUTTON_W, BUTTON_H),
-                    &tr!("saverdlg-browse"),
-                    true,
-                    false,
-                ));
+                items.push(Item::push_button(BROWSE, browse_x, y + 15, &tr!("saverdlg-browse")));
                 y += 50;
                 items.push(label("seconds_label", y, &tr!("saverdlg-show-each-for")));
                 items.push(spin(SECONDS, y, o.photo_seconds, Options::PHOTO_SECONDS));
@@ -130,20 +124,11 @@ impl SaverDialog {
         let h = y + 8 + BUTTON_H + MARGIN;
         let cancel_x = W - MARGIN - BUTTON_W;
         let by = h - MARGIN - BUTTON_H;
-        items.push(Item::button(
-            OK,
-            Rect::new(cancel_x - BUTTON_GAP - BUTTON_W, by, BUTTON_W, BUTTON_H),
-            &reprisekit::kit_tr!("ok"),
-            true,
-            true,
-        ));
-        items.push(Item::button(
-            CANCEL,
-            Rect::new(cancel_x, by, BUTTON_W, BUTTON_H),
-            &reprisekit::kit_tr!("cancel"),
-            true,
-            false,
-        ));
+        items.push(
+            Item::push_button(OK, cancel_x - BUTTON_GAP - BUTTON_W, by, &reprisekit::kit_tr!("ok"))
+                .default(),
+        );
+        items.push(Item::push_button(CANCEL, cancel_x, by, &reprisekit::kit_tr!("cancel")));
         let mut form = Form::new(items);
         form.set_focus(Some(0));
         form.focus_id(if kind == Kind::Photos { FOLDER } else { SPEED });

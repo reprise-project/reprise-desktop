@@ -404,14 +404,7 @@ impl Welcome {
                 Control::ListBox { list: w.list.clone(), icons: w.icons.clone() },
             )
             .named(tr!("welcome-picture-pictures")),
-            Item::button_at(
-                BROWSE,
-                lx + list_w - BUTTON_W,
-                browse_y,
-                BUTTON_W,
-                &tr!("welcome-browse"),
-                true,
-            ),
+            Item::push_button(BROWSE, lx + list_w - BUTTON_W, browse_y, &tr!("welcome-browse")),
         ]
     }
 

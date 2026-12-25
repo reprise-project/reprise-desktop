@@ -375,7 +375,7 @@ pub fn form() -> Form {
     let combo = |id, y| {
         let mut c = Combo::new(&[], 0, DROP_ROWS);
         c.elide = true;
-        Item::new(id, Rect::new(COMBO_X, y, COMBO_W, COMBO_H), Control::Combo(c)).enabled(false)
+        Item::new(id, Rect::new(COMBO_X, y, COMBO_W, COMBO_H), Control::Combo(c))
     };
     let (w, h) = CLIENT;
     let button = |id, i: i32, label: &str, default| {

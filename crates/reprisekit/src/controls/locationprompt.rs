@@ -110,20 +110,8 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     );
     let deny_x = W - MARGIN - BUTTON_W;
     let allow_x = deny_x - BUTTON_GAP - BUTTON_W;
-    items.push(Item::button(
-        ALLOW,
-        Rect::new(allow_x, p.button_y, BUTTON_W, BUTTON_H),
-        &tr!("locationprompt-allow"),
-        true,
-        false,
-    ));
-    items.push(Item::button(
-        DENY,
-        Rect::new(deny_x, p.button_y, BUTTON_W, BUTTON_H),
-        &tr!("locationprompt-deny"),
-        true,
-        true,
-    ));
+    items.push(Item::push_button(ALLOW, allow_x, p.button_y, &tr!("locationprompt-allow")));
+    items.push(Item::push_button(DENY, deny_x, p.button_y, &tr!("locationprompt-deny")).default());
     let mut form = Form::new(items);
     form.focus_id(DENY);
     form.set_consent();

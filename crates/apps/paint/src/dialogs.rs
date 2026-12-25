@@ -112,20 +112,8 @@ fn buttons(client: (i32, i32), side: bool) -> [Item; 2] {
         ((w - 2 * BUTTON_W - 14, h - BUTTON_H - 8), (w - BUTTON_W - 8, h - BUTTON_H - 8))
     };
     [
-        Item::button(
-            OK,
-            Rect::new(ok.0, ok.1, BUTTON_W, BUTTON_H),
-            &reprisekit::kit_tr!("ok"),
-            true,
-            true,
-        ),
-        Item::button(
-            CANCEL,
-            Rect::new(cancel.0, cancel.1, BUTTON_W, BUTTON_H),
-            &reprisekit::kit_tr!("cancel"),
-            true,
-            false,
-        ),
+        Item::push_button(OK, ok.0, ok.1, &reprisekit::kit_tr!("ok")).default(),
+        Item::push_button(CANCEL, cancel.0, cancel.1, &reprisekit::kit_tr!("cancel")),
     ]
 }
 

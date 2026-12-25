@@ -126,14 +126,10 @@ impl EapDialog {
             Item::check("show", FIELD_X, SHOW_Y, &tr!("eap-show")),
             Item::check("remember", FIELD_X, REMEMBER_Y, &tr!("eap-remember")).checked(true),
             super::status(STATUS_Y, TEXT_W, 1),
-            Item::button(
-                "connect",
-                Rect::new(CONNECT_X, BTN_Y, BUTTON_W, BUTTON_H),
-                &tr!("folder-connect"),
-                false,
-                true,
-            ),
-            Item::button_at("cancel", CANCEL_X, BTN_Y, BUTTON_W, &kit_tr!("cancel"), true),
+            Item::push_button("connect", CONNECT_X, BTN_Y, &tr!("folder-connect"))
+                .enabled(false)
+                .default(),
+            Item::push_button("cancel", CANCEL_X, BTN_Y, &kit_tr!("cancel")),
         ];
         let mut d = EapDialog {
             device: device.into(),

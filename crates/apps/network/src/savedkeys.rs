@@ -93,20 +93,9 @@ impl SavedKeys {
             Item::new(LIST, list, Control::ListBox { list: ListBox::default(), icons: Vec::new() })
                 .named(tr!("savedkeys-list")),
             Item::lines(NOTE, Rect::new(MARGIN, BELOW_Y, NOTE_W, NOTE_H), &[]),
-            Item::button(
-                REMOVE,
-                Rect::new(W - MARGIN - BUTTON_W, BELOW_Y, BUTTON_W, BUTTON_H),
-                &tr!("savedkeys-remove"),
-                false,
-                false,
-            ),
-            Item::button(
-                CLOSE,
-                Rect::new(W - MARGIN - BUTTON_W, CLOSE_Y, BUTTON_W, BUTTON_H),
-                &kit_tr!("close"),
-                true,
-                true,
-            ),
+            Item::push_button(REMOVE, W - MARGIN - BUTTON_W, BELOW_Y, &tr!("savedkeys-remove"))
+                .enabled(false),
+            Item::push_button(CLOSE, W - MARGIN - BUTTON_W, CLOSE_Y, &kit_tr!("close")).default(),
         ];
         let mut form = Form::new(items);
         let top = CLOSE_Y - form::BAND_ABOVE;

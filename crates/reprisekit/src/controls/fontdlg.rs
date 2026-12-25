@@ -3,7 +3,7 @@
 //! ([`crate::text::families`]) and loads the sample's renderer for each pick.
 
 use crate::access::{self, Tree, accesskit};
-use crate::classic::widgets::{BUTTON_H, BUTTON_W};
+use crate::classic::widgets::BUTTON_H;
 use crate::controls::form::{self, Control, Form, Item};
 use crate::controls::listbox::ListBox;
 use crate::look::Paint;
@@ -160,14 +160,8 @@ fn build(families: &[String], pick: &Pick, fields: Fields) -> Form {
         ]);
     }
     items.extend([
-        Item::button(OK, Rect::new(BUTTON_X, EDIT_Y, BUTTON_W, BUTTON_H), &tr!("ok"), true, true),
-        Item::button(
-            CANCEL,
-            Rect::new(BUTTON_X, EDIT_Y + BUTTON_H + 6, BUTTON_W, BUTTON_H),
-            &tr!("cancel"),
-            true,
-            false,
-        ),
+        Item::push_button(OK, BUTTON_X, EDIT_Y, &tr!("ok")).default(),
+        Item::push_button(CANCEL, BUTTON_X, EDIT_Y + BUTTON_H + 6, &tr!("cancel")),
         Item::group(SAMPLE, GROUP, &tr!("fontdlg-sample")),
     ]);
     let mut f = Form::new(items).set_in(DialogFont::ShellDlg);

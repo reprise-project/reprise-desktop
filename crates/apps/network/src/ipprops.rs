@@ -87,14 +87,8 @@ impl IpProps {
             field("dns1", DNS_Y, dns(0)),
             label("dns2_l", DNS_Y + row(1), &tr!("ipprops-dns2")),
             field("dns2", DNS_Y + row(1), dns(1)),
-            Item::button(
-                "ok",
-                Rect::new(OK_X, BTN_Y, BUTTON_W, BUTTON_H),
-                &kit_tr!("ok"),
-                true,
-                true,
-            ),
-            Item::button_at("cancel", CANCEL_X, BTN_Y, BUTTON_W, &kit_tr!("cancel"), true),
+            Item::push_button("ok", OK_X, BTN_Y, &kit_tr!("ok")).default(),
+            Item::push_button("cancel", CANCEL_X, BTN_Y, &kit_tr!("cancel")),
         ];
         let mut form = Form::new(items);
         let top = BTN_Y - form::BAND_ABOVE;

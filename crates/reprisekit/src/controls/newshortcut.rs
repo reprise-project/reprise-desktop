@@ -123,13 +123,7 @@ impl NewShortcut {
                         &self.location,
                         true,
                     ),
-                    Item::button(
-                        BROWSE,
-                        Rect::new(BROWSE_X, FIELD_Y, BUTTON_W, BUTTON_H),
-                        &tr!("welcome-browse"),
-                        true,
-                        false,
-                    ),
+                    Item::push_button(BROWSE, BROWSE_X, FIELD_Y, &tr!("welcome-browse")),
                     Item::label_at(
                         "programs_label",
                         body.x,

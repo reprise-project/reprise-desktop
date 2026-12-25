@@ -221,20 +221,10 @@ impl Unlock {
         items.extend([
             Item::label_at("caps_lock", LABEL_X, caps_y, status_w, "").live(),
             Item::label_at("status", LABEL_X, status_y, status_w, "").live(),
-            Item::button(
-                "ok",
-                Rect::new(OK_X, BTN_Y + dy, BUTTON_W, BUTTON_H),
-                &reprisekit::kit_tr!("ok"),
-                false,
-                true,
-            ),
-            Item::button(
-                "cancel",
-                Rect::new(CANCEL_X, BTN_Y + dy, BUTTON_W, BUTTON_H),
-                &reprisekit::kit_tr!("cancel"),
-                true,
-                false,
-            ),
+            Item::push_button("ok", OK_X, BTN_Y + dy, &reprisekit::kit_tr!("ok"))
+                .enabled(false)
+                .default(),
+            Item::push_button("cancel", CANCEL_X, BTN_Y + dy, &reprisekit::kit_tr!("cancel")),
         ]);
         let mut form = Form::new(items);
         form.focus_id("passphrase");

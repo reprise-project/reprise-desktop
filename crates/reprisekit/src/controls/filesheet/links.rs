@@ -55,7 +55,7 @@ pub fn shortcut_page(facts: &ShortcutFacts, icon: Option<Canvas>) -> Form {
         )
     };
     let own = !facts.symlink;
-    let mut run = Item::combo(
+    let run = Item::combo(
         "sc_run",
         SC_VALUE_X,
         SC_FIELDS[3],
@@ -66,10 +66,8 @@ pub fn shortcut_page(facts: &ShortcutFacts, icon: Option<Canvas>) -> Form {
             &tr!("filesheet-links-maximized"),
         ],
         3,
-    );
-    if let Control::Combo(c) = &mut run.control {
-        c.enabled = false;
-    }
+    )
+    .enabled(false);
     let (bx, by) = SC_BUTTONS;
     let sc_button = |id: &'static str, k: i32, text: &str, enabled: bool| {
         button(id, Rect::new(bx + k * SC_BUTTON_PITCH, by, SC_BUTTON_W, BUTTON_H), text, enabled)
