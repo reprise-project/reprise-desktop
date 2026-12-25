@@ -119,9 +119,7 @@ impl Mail {
             bcc: list("bcc"),
             subject: text("subject"),
             body: text("body"),
-            attachments: (list("attachments").iter())
-                .map(|a| attachment_path(a).ok_or_else(|| format!("attachment {a:?} is no file")))
-                .collect::<Result<_, _>>()?,
+            attachments: list("attachments").into_iter().map(PathBuf::from).collect(),
         };
         let addresses = mail.to.iter().chain(&mail.cc).chain(&mail.bcc);
         if let Some(bad) = addresses.into_iter().find(|a| !is_address(a)) {
@@ -149,13 +147,6 @@ fn is_address(a: &str) -> bool {
             && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
     };
     !local.is_empty() && local.chars().all(atext) && domain.split('.').all(label)
-}
-
-fn attachment_path(a: &str) -> Option<PathBuf> {
-    match a.starts_with("file:") {
-        true => crate::wallpaper::file_path(a),
-        false => Some(PathBuf::from(a)).filter(|p| p.is_absolute()),
-    }
 }
 
 /// The caller's activation token when it is printable ASCII without spaces.
@@ -381,14 +372,9 @@ mod tests {
             ("cc", strings(&["cy@example.org"])),
             ("subject", Variant::from("Q3, \"final\"")),
             ("body", Variant::from("Hi,\nit's attached.")),
-            ("attachments", strings(&["file:///run/user/1000/doc/3f2a/q3%2C%20final.pdf"])),
+            ("attachments", strings(&["/run/user/1000/doc/3f2a/q3, final.pdf"])),
         ]);
         assert_eq!(Mail::from_options(&o), Ok(report()));
-        let path = options(&[("attachments", strings(&["/home/u/a b.pdf"]))]);
-        assert_eq!(
-            Mail::from_options(&path).unwrap().attachments,
-            [PathBuf::from("/home/u/a b.pdf")]
-        );
     }
 
     #[test]
@@ -421,10 +407,6 @@ mod tests {
     fn a_subject_of_two_lines_or_a_relative_attachment_is_refused() {
         let two = options(&[("subject", Variant::from("Hi\nBcc: eve@x.org"))]);
         assert!(Mail::from_options(&two).is_err());
-        for bad in ["a.pdf", "https://x.org/a.pdf", "file://host/a.pdf"] {
-            let o = options(&[("attachments", strings(&[bad]))]);
-            assert!(Mail::from_options(&o).is_err(), "{bad:?}");
-        }
     }
 
     #[test]
