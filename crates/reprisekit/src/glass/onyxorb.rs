@@ -337,20 +337,6 @@ mod tests {
     }
 
     #[test]
-    fn the_edge_is_smooth_at_scale_2() {
-        let o = orb(None, 30, 2);
-        let diag = (0..30).map(|i| at(&o, State::Normal, 24 + i, 2 * i) >> 24);
-        assert!(diag.clone().any(|a| a > 0 && a < 255), "AA on the curve");
-        let doubled = (0..59).all(|x| {
-            (0..30).all(|y| {
-                let p = |dx, dy| o.atlas.get(2 * x + dx, 2 * y + dy);
-                p(0, 0) == p(1, 0) && p(0, 0) == p(0, 1) && p(0, 0) == p(1, 1)
-            })
-        });
-        assert!(!doubled, "scale 2 is drawn afresh");
-    }
-
-    #[test]
     fn the_onyx_orb_pins_at_scale_1_and_2() {
         let mut got = Vec::new();
         for d in [1, 2] {

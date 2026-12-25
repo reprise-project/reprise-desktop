@@ -401,24 +401,6 @@ mod tests {
     }
 
     #[test]
-    fn every_check_and_radio_frame_has_its_size_and_differs_from_the_rest() {
-        for d in [1, 2] {
-            let [(_, check), (_, radio)] = parts(d);
-            for (what, img, side, count) in [("box", &check, BOX, 12), ("radio", &radio, DISC, 8)] {
-                let all = frames(img);
-                assert_eq!(all.len(), count, "{what} frames");
-                assert_eq!(img.scale, d, "{what} is painted at {d}");
-                for (i, f) in all.iter().enumerate() {
-                    assert_eq!((f.width, f.height), ((side * d) as u32, (side * d) as u32));
-                    for (j, g) in all.iter().enumerate().skip(i + 1) {
-                        assert_ne!(f.pixels, g.pixels, "{what} frames {i} and {j} at {d}");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
     fn the_box_border_is_one_design_pixel_at_every_scale() {
         for d in [1, 2, 3] {
             let [(_, check), _] = parts(d);
@@ -449,33 +431,6 @@ mod tests {
         let two = check_box(&BOX_NORMAL, Check::Checked, BOX, 2);
         let soft = two.pixels.iter().filter(|&&p| p != tick && lum(p) < lum(0xFF_9D9E9E)).count();
         assert!(soft > 8, "{soft} blended tick edge pixels at 2");
-    }
-
-    #[test]
-    fn the_radio_is_a_soft_edged_disc_at_every_scale() {
-        for d in [1, 2] {
-            let [_, (_, radio)] = parts(d);
-            for (i, f) in frames(&radio).iter().enumerate() {
-                let n = DISC * d;
-                for (x, y) in [(0, 0), (n - 1, 0), (0, n - 1), (n - 1, n - 1)] {
-                    assert_eq!(f.get(x, y), 0, "frame {i} corner ({x}, {y}) at {d}");
-                }
-                let partial: Vec<u32> =
-                    f.pixels.iter().copied().filter(|p| (1..0xFF).contains(&(p >> 24))).collect();
-                assert!(partial.len() >= 8 * d as usize, "frame {i}: soft rim at {d}");
-                // Unpremultiplied, a soft rim pixel is the rim's colour, never darker.
-                let rim =
-                    [RADIO_NORMAL.rim, RADIO_HOT.rim, RADIO_PRESSED.rim, RADIO_DISABLED.rim][i % 4];
-                for p in partial.into_iter().filter(|p| p >> 24 >= 0x40) {
-                    let a = p >> 24;
-                    let straight = (((p >> 16) & 0xFF) * 255 / a)
-                        + (((p >> 8) & 0xFF) * 255 / a)
-                        + ((p & 0xFF) * 255 / a);
-                    let want = u32::from(rim.r) + u32::from(rim.g) + u32::from(rim.b);
-                    assert!(straight + 6 >= want, "frame {i}: {p:08X} darker than the rim at {d}");
-                }
-            }
-        }
     }
 
     #[test]

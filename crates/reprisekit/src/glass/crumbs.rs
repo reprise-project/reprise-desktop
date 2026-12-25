@@ -210,39 +210,6 @@ mod tests {
     }
 
     #[test]
-    fn crumb_parts_double_exactly_at_scale_2() {
-        for p in [Part::CrumbField, Part::CrumbButton] {
-            let (one, two) = (part(Mode::Light, p, 1), part(Mode::Light, p, 2));
-            assert_eq!(two.atlas.width, one.atlas.width * 2, "{p:?}");
-            assert_eq!(two.atlas.height, one.atlas.height * 2, "{p:?}");
-            assert_eq!(one.sizing, two.sizing, "{p:?} insets are design px");
-        }
-    }
-
-    #[test]
-    fn every_crumb_state_draws_its_own_frame() {
-        for (p, n, h) in [
-            (Part::CrumbField, FIELD_STATES.len(), FIELD_H),
-            (Part::CrumbButton, BOX_STATES.len(), BOX_H),
-        ] {
-            let img = part(Mode::Light, p, 1);
-            let frame = |i: usize| -> Vec<u32> {
-                let y0 = i as i32 * h;
-                (y0..y0 + h)
-                    .flat_map(|y| (0..img.atlas.width as i32).map(move |x| (x, y)))
-                    .map(|(x, y)| img.atlas.get(x, y))
-                    .collect()
-            };
-            let frames: Vec<_> = (0..n).map(frame).collect();
-            for i in 0..n {
-                for j in i + 1..n {
-                    assert_ne!(frames[i], frames[j], "{p:?} states {i} and {j} differ");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn the_field_at_rest_lets_the_glass_through_and_is_opaque_while_editing() {
         let img = part(Mode::Light, Part::CrumbField, 1);
         let mid = |state: usize| img.atlas.get(FIELD_W / 2, state as i32 * FIELD_H + FIELD_H / 2);

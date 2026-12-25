@@ -1243,6 +1243,135 @@ mod tests {
         assert_eq!(centre, 0xFF1D_1C1D, "a normal push button's centre is 1C1C1C, its lower gloss");
     }
 
+    fn square(part: Part) -> bool {
+        use Part::*;
+        matches!(
+            part,
+            CalcFace
+                | CaptionGroup
+                | CheckBox
+                | ClientGlass
+                | ClientTopEdge
+                | CloseButton
+                | CommandBar
+                | CrumbButton
+                | CrumbField
+                | DocStrip
+                | FrameLeft
+                | FrameRight
+                | HeaderFiller
+                | HeaderItem
+                | HelpButton
+                | MaxCaption
+                | MaxCaptionGroup
+                | MaxClientGlass
+                | MenuBar
+                | MinCloseGroup
+                | PictureGround
+                | PictureStrip
+                | ProgressChunk
+                | RibbonBar
+                | RibbonPanel
+                | ScrollArrowDown
+                | ScrollArrowLeft
+                | ScrollArrowRight
+                | ScrollArrowUp
+                | ScrollGripH
+                | ScrollGripV
+                | ScrollTrackH
+                | ScrollTrackV
+                | SearchField
+                | ShareChunk
+                | ShowDesktop
+                | SpinDown
+                | SpinUp
+                | StartClear
+                | StartHotSplit
+                | TabItem
+                | TabPane
+                | TaskLabel
+                | Taskbar
+                | TrackbarTrack
+                | TrackbarTrackV
+        )
+    }
+
+    fn alike(part: Part, a: State, b: State) -> bool {
+        use Part::*;
+        match (a, b) {
+            (State::Normal, State::Disabled) => {
+                matches!(part, GroupBox | ScrollTrackH | ScrollTrackV)
+            }
+            (State::Normal, State::BarHot) => matches!(part, ScrollGripH | ScrollGripV),
+            (State::Hot, State::Pressed) => matches!(part, ScrollGripH | ScrollGripV | SlotLight),
+            (State::Hot, State::InactiveHot) => matches!(part, CloseButton | HelpButton),
+            (State::Default, State::Focused) => part == PushButton,
+            (State::Checked, State::Pressed) => part == TaskButton,
+            (State::CheckedHot, State::Pressed) => {
+                matches!(part, TaskButton | TaskLabel | TaskLabelEdge | TaskStack)
+            }
+            (State::Pressed | State::Checked, State::Checked | State::CheckedHot) => {
+                matches!(part, ToolbarButton | ToolbarDrop)
+            }
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn every_part_is_drawn_afresh_at_scale_2_with_states_apart_and_round_corners() {
+        use crate::look::styled::fixture::{Exceptions, broken_rules};
+        use Part::*;
+        let mut broken = Vec::new();
+        for (look, mode, frame) in Style::ALL.into_iter().flat_map(|look| {
+            [
+                (look, Mode::Light, Frame::Rounded),
+                (look, Mode::Dark, Frame::Rounded),
+                (look, Mode::Light, Frame::Square),
+            ]
+        }) {
+            let s = Settings { style: look, mode, frame, ..Settings::default() };
+            let square = |p| match frame {
+                Frame::Rounded => square(p),
+                Frame::Square => match p {
+                    Caption | FrameBottom | WindowOutline | WindowSheet => true,
+                    CaptionGroup | CloseButton | HelpButton | MaxCaptionGroup | MinCloseGroup => {
+                        false
+                    }
+                    _ => square(p),
+                },
+            };
+            let but = Exceptions {
+                magnified: &[
+                    CalendarBand,
+                    CalendarFrame,
+                    CalendarNext,
+                    CalendarPrev,
+                    ListBorder,
+                    PlacesBar,
+                    Rebar,
+                    RebarBand,
+                    RebarGripper,
+                    StartJumpRule,
+                    StartRuleLeft,
+                    StartRuleRight,
+                    StartSearchRule,
+                    StatusBar,
+                    StatusPane,
+                    ToolbarSeparator,
+                    WellFrame,
+                ],
+                square: &square,
+                cut: &[],
+                twins: &alike,
+            };
+            for (bar, st) in [("", style(&s)), (" small", small_bar_style(&s))] {
+                let found = broken_rules(&st, &but).into_iter();
+                broken.extend(found.map(|e| format!("{look:?} {mode:?} {frame:?}{bar}: {e}")));
+            }
+        }
+        assert!(broken.is_empty(), "{broken:#?}");
+    }
+
     #[test]
     fn each_group_paints_exactly_the_parts_it_names() {
         let start = |d| startpanel::parts(&Settings::default(), d);

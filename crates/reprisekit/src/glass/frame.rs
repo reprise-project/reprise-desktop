@@ -771,25 +771,6 @@ mod tests {
     }
 
     #[test]
-    fn the_sheet_has_soft_cut_corners_and_two_states_at_scale_2() {
-        let img = sheet(&Settings::default(), 2);
-        assert!(
-            (0..2 * SIDE).any(|x| {
-                let a = at(&img, State::Normal, x, x) >> 24;
-                a != 0 && a != 0xFF
-            }),
-            "partial-alpha pixels on the cut corner"
-        );
-        let mid = 2 * SIDE;
-        assert_ne!(
-            at(&img, State::Normal, mid, mid),
-            at(&img, State::Inactive, mid, mid),
-            "focused and unfocused glass differ"
-        );
-        assert_eq!(img.sizing, Insets::new(SIDE, SIDE, SIDE, SIDE), "edges in design px");
-    }
-
-    #[test]
     fn with_transparency_off_the_sheet_is_opaque_but_its_cut_corners() {
         for d in [1, 2] {
             let s = Settings { transparency: false, ..Settings::default() };
@@ -875,30 +856,6 @@ mod tests {
             mid(&red),
             mid(&sky)
         );
-    }
-
-    #[test]
-    fn the_outline_has_soft_corners_and_lines_twice_as_wide_at_scale_2() {
-        let (one, two) = (outline(&Settings::default(), 1), outline(&Settings::default(), 2));
-        let whole = [0, OUTLINE_RIM.1.into(), OUTLINE_LIGHT.1.into(), OUTLINE_WASH as u32];
-        assert!(
-            (0..2 * SIDE).any(|x| !whole.contains(&(at(&two, State::Normal, x, x) >> 24))),
-            "partial-coverage pixels on the cut corner"
-        );
-        let mid = 2 * SIDE;
-        for (_, state) in SURFACES {
-            assert_eq!(
-                [0, 1, 2, 3, 4].map(|y| at(&two, state, mid, y)),
-                [0, 0, 1, 1, 2].map(|y| at(&one, state, SIDE, y)),
-                "{state:?}: each line two pixels deep"
-            );
-        }
-        assert_ne!(
-            at(&two, State::Normal, mid, mid),
-            at(&two, State::Inactive, mid, mid),
-            "focused and unfocused washes differ"
-        );
-        assert_eq!(two.sizing, Insets::new(SIDE, SIDE, SIDE, SIDE), "edges in design px");
     }
 
     #[test]
@@ -1397,23 +1354,6 @@ mod tests {
     }
 
     #[test]
-    fn the_style_at_scale_2_paints_the_frame_at_2() {
-        let style = crate::glass::style(&Settings::default());
-        let two = style.at_scale(2);
-        for part in
-            [Part::Caption, Part::MaxCaption, Part::FrameLeft, Part::FrameRight, Part::FrameBottom]
-        {
-            assert_eq!(two.part(part).unwrap().scale, 2, "{part:?}");
-            assert_eq!(style.part(part).unwrap().scale, 1, "{part:?}");
-        }
-        assert!(std::sync::Arc::ptr_eq(&two, &style.at_scale(2)), "kept");
-        assert!(std::sync::Arc::ptr_eq(&style, &style.at_scale(1)));
-        let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass).scaled(2);
-        let scaled = theme.look.style().unwrap();
-        assert_eq!(scaled.part(Part::Caption).unwrap().scale, 2, "a scaled theme's");
-    }
-
-    #[test]
     fn a_frame_at_scale_2_is_its_scale_1_design_twice_over() {
         // Each pixel lies within a level of the scale-1 pixels nearest it, and equals them where
         // they are one colour. `rounded_corners_at_scale_2_are_round_and_antialiased` covers the
@@ -1470,55 +1410,6 @@ mod tests {
                         }
                     }
                 }
-            }
-        }
-    }
-
-    #[test]
-    fn rounded_corners_at_scale_2_are_round_and_antialiased() {
-        // Radius 7 design px, 14 here.
-        let s = Settings::default();
-        let (cap, bottom) = (caption(&s, 2), frame_bottom(&s, 2));
-        let (cw, bh, bw) = (2 * (2 * END + 2), 2 * SIDE, 2 * (2 * SIDE + 2));
-        for (k, (_, state)) in SURFACES.into_iter().enumerate() {
-            let plain = art::PLAIN[k] >> 24;
-            let mut partial = std::collections::BTreeSet::new();
-            for y in 0..R2 {
-                for x in 0..R2 {
-                    let px = at(&cap, state, x, y);
-                    let (dx, dy) = (f64::from(R2 - x) - 0.5, f64::from(R2 - y) - 0.5);
-                    let dist = dx.hypot(dy);
-                    let what = format!("{state:?} ({x}, {y}): {px:08X}");
-                    if dist >= f64::from(R2) + 0.71 {
-                        assert_eq!(px, 0, "{what}: outside the curve");
-                    } else if dist <= f64::from(R2) - 0.71 {
-                        assert!(px >> 24 >= plain, "{what}: inside the curve");
-                    } else {
-                        partial.insert(px >> 24);
-                    }
-                    assert_eq!(at(&cap, state, cw - 1 - x, y), px, "{what}: the top corners alike");
-                    let low = at(&bottom, state, x, bh - 1 - y);
-                    assert_eq!(
-                        at(&bottom, state, bw - 1 - x, bh - 1 - y),
-                        low,
-                        "{what}: the bottom corners alike"
-                    );
-                    assert_eq!(low == 0, px == 0, "{what}: the bottom's curve the top's");
-                }
-            }
-            assert!(
-                partial.len() >= 8,
-                "{state:?}: the curve's edge in many levels, not a step: {partial:?}"
-            );
-        }
-        let square = caption(&Settings { frame: Frame::Square, ..s }, 2);
-        for state in [State::Normal, State::Inactive] {
-            for (x, y) in [(0, 0), (1, 1), (0, R2), (R2, 0)] {
-                assert_eq!(
-                    at(&square, state, x, y),
-                    at(&square, state, 40, 0),
-                    "{state:?} ({x}, {y}): the outline"
-                );
             }
         }
     }

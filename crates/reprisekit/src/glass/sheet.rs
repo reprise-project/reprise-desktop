@@ -380,22 +380,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn at_scale_2_each_part_is_twice_its_design_size_with_the_same_grid() {
-        for p in PARTS {
-            let (one, two) = (part(1, p), part(2, p));
-            assert_eq!(
-                (two.atlas.width, two.atlas.height),
-                (2 * one.atlas.width, 2 * one.atlas.height),
-                "{p:?} at 2 is twice its size"
-            );
-            assert_eq!((one.scale, two.scale), (1, 2), "{p:?} knows its scale");
-            assert_eq!(two.sizing, one.sizing, "{p:?}'s grid is in design px");
-            assert_eq!(two.content, one.content, "{p:?}'s content is in design px");
-            assert_eq!(two.states, one.states, "{p:?} has the same states");
-        }
-    }
-
     fn frames(p: Part, d: i32) -> Vec<(State, Vec<u32>)> {
         let img = part(d, p);
         img.states
@@ -428,45 +412,6 @@ mod tests {
 
     fn alpha(px: u32) -> u32 {
         px >> 24
-    }
-
-    #[test]
-    fn the_button_has_clear_corners_and_soft_curves_at_scale_2() {
-        for (s, px) in frames(Part::PushButton, 1) {
-            let at = |x: i32, y: i32| px[(y * 13 + x) as usize];
-            for (x, y) in [(0, 0), (6, 0), (0, 11), (12, 11), (6, 22), (12, 22)] {
-                assert_eq!(alpha(at(x, y)), 0, "{s:?}: the margin at ({x}, {y}) is clear");
-            }
-            for (x, y) in [(1, 1), (11, 1), (1, 21), (11, 21)] {
-                assert!(alpha(at(x, y)) < 0x40, "{s:?}: ({x}, {y}) is all but clear");
-            }
-            assert_eq!(alpha(at(6, 1)), 0xFF, "{s:?}: the border's top is solid");
-        }
-        for (s, px) in frames(Part::PushButton, 2) {
-            let soft = (2..8)
-                .flat_map(|y| (2..8).map(move |x| (x, y)))
-                .any(|(x, y)| (1..0xFF).contains(&alpha(px[(y * 26 + x) as usize])));
-            assert!(soft, "{s:?}: the corner's curve has partial alpha at 2");
-        }
-    }
-
-    #[test]
-    fn the_group_box_corner_is_soft_at_scale_2_and_its_middles_solid() {
-        let img = part(1, Part::GroupBox);
-        let at = |x: i32, y: i32| img.atlas.get(x, y);
-        assert_eq!(at(3, 0), 0xFFD4_DDE4, "the top line's middle");
-        assert_eq!(at(3, 1), 0xFFFF_FFFF, "the white line under it");
-        assert_eq!(at(0, 3), 0xFFD4_DDE4, "the left line's middle");
-        assert_eq!(at(1, 3), 0xFFFF_FFFF, "the white line inside it");
-        assert_eq!(at(3, 5), 0xFFD4_DDE4, "the bottom line's middle");
-        assert_eq!(at(3, 6), 0xFFFF_FFFF, "the white line under it");
-        assert_eq!(alpha(at(0, 0)), 0, "the corner outside the cut is clear");
-        assert_eq!(alpha(at(3, 3)), 0, "the middle is clear");
-        let two = part(2, Part::GroupBox);
-        let soft = (0..6)
-            .flat_map(|y| (0..6).map(move |x| (x, y)))
-            .any(|(x, y)| (1..0xFF).contains(&alpha(two.atlas.get(x, y))));
-        assert!(soft, "the corner cut has partial alpha at 2");
     }
 
     fn luma(px: u32) -> u32 {

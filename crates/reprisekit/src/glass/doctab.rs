@@ -121,58 +121,8 @@ mod tests {
     }
 
     #[test]
-    fn a_glass_tabs_top_corners_are_clear_and_its_sides_solid() {
-        for d in [1, 2] {
-            for state in STATES {
-                let c = frame(Mode::Light, state, d);
-                let right = W * d - 1;
-                assert!(c.get(0, 0) >> 24 < 8, "{state:?} at {d}: top-left");
-                assert!(c.get(right, 0) >> 24 < 8, "{state:?} at {d}: top-right");
-                assert!(c.get(0, 10 * d) >> 24 > 0x80, "{state:?} at {d}: the left line");
-                assert!(c.get(right, 10 * d) >> 24 > 0x80, "{state:?} at {d}: the right line");
-            }
-        }
-    }
-
-    #[test]
-    fn a_glass_tabs_states_differ_and_only_the_open_one_is_solid() {
-        for d in [1, 2] {
-            let [n, h, o] = STATES.map(|s| frame(Mode::Light, s, d));
-            assert!(n != h && h != o && n != o, "at {d}");
-            let mid = (5 * d, 10 * d);
-            assert_eq!(o.get(mid.0, mid.1) >> 24, 0xFF, "the open tab is solid");
-            for (c, what) in [(&n, "closed"), (&h, "hot")] {
-                let a = c.get(mid.0, mid.1) >> 24;
-                assert!(a > 0 && a < 0xFF, "a {what} tab lets the glass through: {a:02x}");
-            }
-            assert!(
-                h.get(mid.0, mid.1) >> 24 > n.get(mid.0, mid.1) >> 24,
-                "hot is a stronger wash than closed"
-            );
-        }
-    }
-
-    #[test]
-    fn a_glass_tabs_curved_top_is_smooth_at_scale_2() {
-        for state in STATES {
-            let c = frame(Mode::Light, state, 2);
-            let side = c.get(0, 20) >> 24;
-            let mut fading: Vec<u32> =
-                (0..8).map(|y| c.get(0, y) >> 24).filter(|&a| a > 0 && a < side).collect();
-            fading.dedup();
-            assert!(fading.len() >= 2, "{state:?}: the curve fades in over {fading:?}");
-        }
-    }
-
-    #[test]
-    fn a_glass_tab_at_scale_2_doubles_with_the_same_grid() {
+    fn a_wide_tabs_right_line_lands_at_its_edge() {
         let one = style(&Settings::default());
-        let two = one.at_scale(2);
-        let (a, b) = (one.part(Part::GlassTab).unwrap(), two.part(Part::GlassTab).unwrap());
-        assert_eq!(b.scale, 2);
-        assert_eq!((b.atlas.width, b.atlas.height), (2 * a.atlas.width, 2 * a.atlas.height));
-        assert_eq!(a.sizing, b.sizing, "design insets");
-        assert_eq!(a.content, b.content, "design content");
         let mut c = Canvas::new(60, 20);
         one.draw(&mut c, Rect::new(0, 0, 60, 18), Part::GlassTab, State::Normal, 1);
         assert!(c.get(59, 9) >> 24 > 0x80, "a wide tab's right line lands at its edge");

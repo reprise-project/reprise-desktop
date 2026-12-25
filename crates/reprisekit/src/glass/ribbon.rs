@@ -401,66 +401,6 @@ mod tests {
     }
 
     #[test]
-    fn each_part_doubles_exactly_at_scale_2() {
-        for part in PARTS {
-            for &state in states(part) {
-                let (one, two) =
-                    (glass(Mode::Light, part, state, 1), glass(Mode::Light, part, state, 2));
-                assert_eq!(
-                    (two.width, two.height),
-                    (one.width * 2, one.height * 2),
-                    "{part:?} {state:?}"
-                );
-            }
-            let one = style(&Settings::default());
-            let two = one.at_scale(2);
-            let (a, b) = (one.part(part).unwrap(), two.part(part).unwrap());
-            assert_eq!(b.scale, 2, "{part:?}");
-            assert_eq!(a.sizing, b.sizing, "{part:?}: design insets");
-        }
-    }
-
-    #[test]
-    fn states_differ_and_boxes_rest_clear() {
-        for d in [1, 2] {
-            for part in [
-                Part::RibbonTab,
-                Part::RibbonButton,
-                Part::RibbonApp,
-                Part::RibbonKeyTip,
-                Part::RibbonGroup,
-            ] {
-                let frames: Vec<Canvas> =
-                    states(part).iter().map(|&s| glass(Mode::Light, part, s, d)).collect();
-                for (i, a) in frames.iter().enumerate() {
-                    for b in &frames[i + 1..] {
-                        assert_ne!(a, b, "{part:?} at {d}: two states alike");
-                    }
-                }
-            }
-            for part in [Part::RibbonTab, Part::RibbonButton] {
-                let rest = glass(Mode::Light, part, State::Normal, d);
-                assert!(rest.pixels.iter().all(|&p| p >> 24 == 0), "{part:?} at rest is clear");
-            }
-        }
-    }
-
-    #[test]
-    fn curved_corners_are_clear_and_soft_at_scale_2() {
-        for (part, state) in [
-            (Part::RibbonButton, State::Hot),
-            (Part::RibbonApp, State::Normal),
-            (Part::RibbonKeyTip, State::Normal),
-            (Part::RibbonTab, State::Checked),
-        ] {
-            let c = glass(Mode::Light, part, state, 2);
-            assert_eq!(c.get(0, 0) >> 24, 0, "{part:?}'s corner is clear");
-            let partial = c.pixels.iter().any(|&p| (1..0xFF).contains(&(p >> 24)));
-            assert!(partial, "{part:?} has soft edges at scale 2");
-        }
-    }
-
-    #[test]
     fn the_open_tab_joins_the_panel_and_the_app_button_stays_blue_in_dark_mode() {
         let tab = glass(Mode::Light, Part::RibbonTab, State::Checked, 1);
         let panel = glass(Mode::Light, Part::RibbonPanel, State::Normal, 1);

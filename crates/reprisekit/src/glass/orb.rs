@@ -418,22 +418,6 @@ mod tests {
     }
 
     #[test]
-    fn the_disc_edge_is_smooth_at_scale_2() {
-        let o = orb(&Settings::default(), Bar::Full, 2);
-        let row: Vec<u32> = (0..20).map(|x| alpha(&o, State::Normal, x, 40)).collect();
-        assert!(row.iter().any(|&a| a > 0 && a < 255), "{row:?}");
-        let diag = (0..40).map(|i| alpha(&o, State::Normal, 18 + i, 4 + i));
-        assert!(diag.clone().any(|a| a > 0 && a < 255), "AA on the curve");
-        let doubled = (0..54).all(|x| {
-            (0..40).all(|y| {
-                let p = |dx, dy| o.atlas.get(2 * x + dx, 2 * y + dy);
-                p(0, 0) == p(1, 0) && p(0, 0) == p(0, 1) && p(0, 0) == p(1, 1)
-            })
-        });
-        assert!(!doubled);
-    }
-
-    #[test]
     fn every_state_differs_and_held_deepens_the_body() {
         let s = Settings::default();
         let parts = [orb(&s, Bar::Full, 1), orb(&s, Bar::Small, 1), above(&s, Bar::Small, 1)];

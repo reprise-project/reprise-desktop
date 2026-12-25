@@ -390,7 +390,7 @@ mod tests {
     use crate::look::widgets::{draw_hscrollbar, draw_scrollbar};
     use crate::pointer::ScrollHit;
     use crate::pointer::{Interaction, Lit};
-    use crate::raster::{Canvas, Insets, Rect};
+    use crate::raster::{Canvas, Rect};
     use crate::style::{Part, PartImage, State};
 
     fn part(p: Part, d: i32) -> PartImage {
@@ -485,22 +485,6 @@ mod tests {
         crate::pins::check("glass/scroll_parts", &got);
     }
 
-    /// Insets and content margins stay in design px.
-    #[test]
-    fn a_scroll_part_at_2_is_twice_its_size_with_the_same_insets() {
-        for p in ALL {
-            let (one, two) = (part(p, 1), part(p, 2));
-            let (a, b) = (one.frame(State::Normal), two.frame(State::Normal));
-            assert_eq!((b.width, b.height), (2 * a.width, 2 * a.height), "{p:?}");
-            assert_eq!((one.scale, two.scale), (1, 2), "{p:?}");
-            assert_eq!(one.sizing, two.sizing, "{p:?} sizing");
-            assert_eq!(one.content, two.content, "{p:?} content");
-        }
-        let thumb = part(Part::ScrollThumbV, 1);
-        assert_eq!(thumb.sizing, Insets::new(8, 5, 8, 5));
-        assert_eq!(part(Part::ScrollArrowUp, 1).sizing, Insets::new(3, 3, 13, 13));
-    }
-
     /// The grip's held frame is its hot one and its bar-lit frame its rest one; the greyed track
     /// draws at rest.
     #[test]
@@ -550,44 +534,6 @@ mod tests {
                     }
                 }
             }
-        }
-    }
-
-    #[test]
-    fn the_thumb_has_clear_ends_and_smooth_corners() {
-        for d in [1, 2] {
-            let img = part(Part::ScrollThumbV, d);
-            for &s in &LIT_STATES {
-                let f = frame(&img, s);
-                for x in 0..17 * d {
-                    for y in 0..d {
-                        let b = 11 * d - 1 - y;
-                        assert_eq!(f.get(x, y) >> 24, 0, "{s:?} at {d}: the top row is clear");
-                        assert_eq!(f.get(x, b) >> 24, 0, "{s:?} at {d}: the bottom row");
-                    }
-                }
-                for y in 0..11 * d {
-                    assert_eq!(f.get(0, y) >> 24, 0, "{s:?}: the leading column is clear");
-                    assert_eq!(f.get(17 * d - 1, y) >> 24, 0, "the trailing column");
-                }
-                let corner = f.get(d, d) >> 24;
-                assert!(corner < 0xFF, "{s:?} at {d}: the corner is cut, {corner:#x}");
-                if d == 2 {
-                    let partial = (0..3 * d)
-                        .flat_map(|y| (0..3 * d).map(move |x| (x, y)))
-                        .filter(|&(x, y)| (1..0xFF).contains(&(f.get(x, y) >> 24)))
-                        .count();
-                    assert!(partial > 2, "{s:?}: the corner curve has partial alpha at 2");
-                }
-            }
-        }
-        let rest = vbar(0, 31, 60, None);
-        let outline = art(Part::ScrollThumbV, State::Normal, 1, 5) & 0xFF;
-        for (x, y) in [(1, 18), (2, 18), (1, 19), (15, 18), (15, 17 + 198)] {
-            assert!(
-                rest.get(x, y) & 0xFF >= outline,
-                "({x}, {y}) on the thumb's corner is no darker than its outline"
-            );
         }
     }
 

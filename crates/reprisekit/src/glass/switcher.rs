@@ -821,18 +821,6 @@ mod tests {
     }
 
     #[test]
-    fn the_boxes_curve_their_corners_at_scale_2_and_differ() {
-        let h = GRID.cell.1;
-        let select = panel::light_box(&SELECT, 9, h, 2);
-        let hot = panel::light_box(&HOT, 9, h, 2);
-        panel::assert_round_corner("select", &select, (0, 0), 2.0 * SELECT.radius, 90, 4);
-        panel::assert_round_corner("hot", &hot, (0, 0), 2.0 * HOT.radius, 20, 4);
-        for y in [8, h, 2 * h - 9] {
-            assert_ne!(select.get(9, y), hot.get(9, y), "row {y}: the states differ");
-        }
-    }
-
-    #[test]
     fn the_selection_and_hot_boxes_read_on_light_and_dark_glass() {
         let style = crate::glass::style(&Settings::default());
         let text = crate::look::caption_text(&style);

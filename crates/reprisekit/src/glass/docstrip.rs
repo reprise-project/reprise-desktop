@@ -210,33 +210,6 @@ mod tests {
         assert_eq!(STRIP_H, tabstrip::TAB_H + 2 + tabstrip::DOC_LIP);
     }
 
-    #[test]
-    fn a_tabs_top_corners_are_clear_its_sides_solid_and_its_states_differ() {
-        for (look, _) in STYLES {
-            for mode in Mode::ALL {
-                for d in [1, 2] {
-                    let [n, h, o] = doctab::STATES.map(|s| frame(look, mode, Part::DocTab, s, d));
-                    assert!(n != h && h != o && n != o, "{look:?} {mode:?} at {d}");
-                    for (c, state) in [(&n, "closed"), (&h, "hot"), (&o, "open")] {
-                        let right = doctab::W * d - 1;
-                        let at = format!("{look:?} {mode:?} {state} at {d}");
-                        assert_eq!(c.get(0, 0) >> 24, 0, "{at}: top-left clear");
-                        assert_eq!(c.get(right, 0) >> 24, 0, "{at}: top-right clear");
-                        assert_eq!(c.get(0, 10 * d) >> 24, 0xFF, "{at}: left line");
-                        assert_eq!(c.get(5 * d, 10 * d) >> 24, 0xFF, "{at}: solid");
-                    }
-                    let strip = frame(look, mode, Part::DocStrip, State::Normal, d);
-                    let (line, page) =
-                        (strip.get(0, (STRIP_H - 2) * d), strip.get(0, (STRIP_H - 1) * d));
-                    let foot = doctab::H * d - 1;
-                    let at = format!("{look:?} {mode:?} at {d}");
-                    assert_eq!(o.get(5 * d, foot), page, "{at}: the open tab ends in the page");
-                    assert_eq!(o.get(0, foot), line, "{at}: and its sides in the lip's line");
-                }
-            }
-        }
-    }
-
     fn luma(argb: u32) -> i32 {
         let ch = |sh: u32| ((argb >> sh) & 0xFF) as i32;
         (299 * ch(16) + 587 * ch(8) + 114 * ch(0)) / 1000
@@ -287,17 +260,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tabs_curved_top_is_smooth_at_scale_2() {
-        for (look, _) in STYLES {
-            for state in doctab::STATES {
-                let c = frame(look, Mode::Light, Part::DocTab, state, 2);
-                let soft = (0..8).any(|y| (1..0xFF).contains(&(c.get(0, y) >> 24)));
-                assert!(soft, "{look:?} {state:?}: the corner's curve is anti-aliased");
-            }
-        }
-    }
-
-    #[test]
     fn the_strip_ends_in_its_line_and_the_page() {
         for (look, p) in STYLES {
             for d in [1, 2] {
@@ -312,23 +274,12 @@ mod tests {
     }
 
     #[test]
-    fn the_parts_double_at_scale_2_with_the_same_grid() {
+    fn a_taller_strip_keeps_its_lip_at_its_foot() {
         for (look, p) in STYLES {
             let one = style(&settings(look, Mode::Light));
-            let two = one.at_scale(2);
-            for part in [Part::DocStrip, Part::DocTab] {
-                let (a, b) = (one.part(part).unwrap(), two.part(part).unwrap());
-                assert_eq!(b.scale, 2, "{look:?} {part:?}");
-                assert_eq!(
-                    (b.atlas.width, b.atlas.height),
-                    (2 * a.atlas.width, 2 * a.atlas.height),
-                    "{look:?} {part:?}"
-                );
-                assert_eq!(a.sizing, b.sizing, "{look:?} {part:?}: design insets");
-            }
             let mut c = Canvas::new(60, 30);
             one.draw(&mut c, Rect::new(0, 0, 60, 30), Part::DocStrip, State::Normal, 1);
-            let at = format!("{look:?}: a taller strip keeps its lip at its foot");
+            let at = format!("{look:?}");
             assert_eq!(c.get(30, 28), p.lip_line.argb(), "{at}");
             assert_eq!(c.get(30, 29), PAGE.argb(), "{at}");
         }

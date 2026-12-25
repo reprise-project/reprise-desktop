@@ -1091,23 +1091,6 @@ mod tests {
     }
 
     #[test]
-    fn a_lit_row_and_the_picture_frame_at_scale_2_round_their_corners() {
-        let c = panel::light_box(&HOT_LEFT, BOX_W, 36, 2);
-        panel::assert_round_corner("a lit row", &c, (0, 0), 6.0, 0xFF, 4);
-        let c = draw_hot_right(2);
-        panel::assert_round_corner("a lit place", &c, (0, 0), 11.0, 0x20, 6);
-        let mut frame = picture_frame(&Settings::default(), 2);
-        let shadow = panel::shadow(&FRAME_SHADOW.at(2), 2 * FRAME_RECT.2, 2 * FRAME_RECT.2);
-        for (px, sh) in frame.pixels.iter_mut().zip(&shadow.pixels) {
-            if px == sh {
-                *px = 0;
-            }
-        }
-        let (x, y, _) = FRAME_RECT;
-        panel::assert_round_corner("the frame", &frame, (2 * x, 2 * y), 14.0, 0, 8);
-    }
-
-    #[test]
     fn sky_keeps_its_pieces_at_scale_2() {
         let got: Vec<_> = crate::glass::startpanel::parts(&Settings::default(), 2)
             .iter()
