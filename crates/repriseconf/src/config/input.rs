@@ -126,7 +126,7 @@ pub struct TabletConfig {
 }
 
 pub fn find_tablet<'a>(list: &'a [TabletConfig], name: &str) -> Option<&'a TabletConfig> {
-    list.iter().find(|t| crate::glob::glob(&t.name, name))
+    list.iter().find(|t| reprisekit::glob::whole(&t.name, name))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

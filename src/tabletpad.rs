@@ -144,7 +144,7 @@ impl PadConfig {
 }
 
 pub fn find<'a>(list: &'a [PadConfig], name: &str) -> Option<&'a PadConfig> {
-    list.iter().find(|p| repriseconf::glob::glob(&p.name, name))
+    list.iter().find(|p| reprisekit::glob::whole(&p.name, name))
 }
 
 #[derive(Deserialize)]

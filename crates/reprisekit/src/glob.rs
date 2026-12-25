@@ -108,7 +108,24 @@ fn class(p: &[char], c: char) -> Option<(bool, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{matches, name_matches};
+    use super::{matches, name_matches, whole};
+
+    #[test]
+    fn whole_matches_stars_and_question_marks_over_the_whole_text() {
+        assert!(whole("foot", "foot"));
+        assert!(!whole("foot", "footclient"));
+        assert!(whole("foot*", "footclient"));
+        assert!(whole("*", ""));
+        assert!(whole("org.*.Nautilus", "org.gnome.Nautilus"));
+        assert!(whole("*a", "*ba"), "a star in the text is an ordinary char");
+        assert!(whole("a*b*c", "axxbyybc"));
+        assert!(!whole("a*b*c", "axxbyyb"));
+        assert!(whole("f??t", "foot"));
+        assert!(!whole("f?t", "foot"));
+        assert!(!whole("Foot", "foot"), "case counts");
+        assert!(whole("Übersicht*", "Übersicht – Datei"));
+        assert!(!whole("", "x"));
+    }
 
     #[test]
     fn a_star_or_question_mark_makes_a_search_a_glob_over_the_whole_name() {

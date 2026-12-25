@@ -191,7 +191,7 @@ pub fn rows_of(pad: &Pad) -> Vec<Row> {
 pub fn entry_for(list: &[PadEntry], name: &str) -> Option<usize> {
     list.iter().position(|e| {
         let glob = if e.name.is_empty() { "*" } else { &e.name };
-        repriseconf::glob::glob(glob, name)
+        reprisekit::glob::whole(glob, name)
     })
 }
 

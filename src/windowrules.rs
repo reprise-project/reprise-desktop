@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::outputset::MonitorId;
 
-pub use repriseconf::glob::glob;
+use reprisekit::glob::whole;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowState {
@@ -58,7 +58,7 @@ pub struct WindowRule {
 
 impl WindowRule {
     pub fn matches(&self, app_id: &str, title: &str) -> bool {
-        glob(&self.app_id, app_id) && self.title.as_deref().is_none_or(|t| glob(t, title))
+        whole(&self.app_id, app_id) && self.title.as_deref().is_none_or(|t| whole(t, title))
     }
 
     /// `at` is the normal frame relative to the screen, `monitor`; on top and sticky are set only

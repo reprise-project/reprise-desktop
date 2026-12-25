@@ -600,7 +600,6 @@ pub mod config;
 pub mod displays;
 pub mod fields;
 pub mod filedialog;
-pub mod glob;
 pub mod keybind;
 pub mod location;
 pub mod outputs;
