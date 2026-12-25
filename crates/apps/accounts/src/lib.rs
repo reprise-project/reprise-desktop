@@ -24,7 +24,9 @@ use std::time::Duration;
 use repriseapp::asks::{self, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::formscroll;
-use repriseapp::keys::{dialog_key, form_clipboard, form_input, has_password_field, sheet_input};
+use repriseapp::keys::{
+    dialog_input, dialog_key, form_input, has_password_field, sheet_dialog_input,
+};
 use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{
     App, BTN_LEFT, Child, Ctx, DropForm, Event, FileDrop, MAIN, PointerInput, Reader, Reply, WinId,
@@ -373,19 +375,11 @@ impl AccountsApp {
     }
 
     fn add_finger_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(d) = self.add_finger.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => d.event(form::Event::Cancel),
-                ev => match form_input(&mut d.form, &ev, ctx) {
-                    Some(e) => d.event(e),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(d) = self.add_finger.as_mut() else {
+            return Reply::none();
         };
-        match out {
+        let e = dialog_input(&mut d.form, &ev, ctx);
+        match d.event(e) {
             addfinger::Outcome::None => Reply::none(),
             addfinger::Outcome::Redraw => Reply::redraw(),
             addfinger::Outcome::Start(f) => {
@@ -445,22 +439,11 @@ impl AccountsApp {
     }
 
     fn rd_password_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(d) = self.rd_password.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => rdpassword::Outcome::Cancel,
-                Event::Blink => {
-                    d.form.blink(ctx.caret_on);
-                    return Reply::redraw();
-                }
-                ev => match form_input(&mut d.form, &ev, ctx) {
-                    Some(e) => d.event(e),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(d) = self.rd_password.as_mut() else {
+            return Reply::none();
         };
+        let e = dialog_input(&mut d.form, &ev, ctx);
+        let out = d.event(e);
         self.rd_password_outcome(out)
     }
 
@@ -997,18 +980,8 @@ impl AccountsApp {
         let Some(p) = self.props.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => props::Outcome::Close,
-            Event::Blink => {
-                p.sheet.open_mut().blink(ctx.caret_on);
-                return Reply::redraw();
-            }
-            ev => match sheet_input(&mut p.sheet, &ev, ctx) {
-                Some(e) => return self.sheet_event(e, ctx),
-                None => return Reply::none(),
-            },
-        };
-        self.props_outcome(out, ctx)
+        let e = sheet_dialog_input(&mut p.sheet, &ev, ctx);
+        self.sheet_event(e, ctx)
     }
 
     fn sheet_event(&mut self, e: propsheet::Event, ctx: &mut Ctx) -> Reply {
@@ -1072,18 +1045,8 @@ impl AccountsApp {
             return r;
         }
         let before = formscroll::focus(&d.form);
-        let out = match &ev {
-            Event::CloseRequest => adduser::Outcome::Cancel,
-            Event::Blink => {
-                d.form.blink(ctx.caret_on);
-                return Reply::redraw();
-            }
-            ev => match form_input(&mut d.form, ev, ctx) {
-                Some(e) => d.event(e),
-                None => adduser::Outcome::None,
-            },
-        };
-        let reply = match out {
+        let e = dialog_input(&mut d.form, &ev, ctx);
+        let reply = match d.event(e) {
             adduser::Outcome::None => Reply::none(),
             adduser::Outcome::Redraw => Reply::redraw(),
             out => return self.add_outcome(out),
@@ -1125,16 +1088,15 @@ impl AccountsApp {
             return Reply::none();
         };
         let out = match ev {
-            Event::CloseRequest => keepfiles::Outcome::Cancel,
             Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. }) => {
                 let px = d.form.units().px(ctx.base_px());
                 let hit = d.form.hit(x, y, &ctx.text, px);
                 d.press(hit, ctx.theme.metrics.click(x, y, time))
             }
-            ev => match form_input(&mut d.form, &ev, ctx) {
-                Some(e) => d.event(e),
-                None => return Reply::none(),
-            },
+            ev => {
+                let e = dialog_input(&mut d.form, &ev, ctx);
+                d.event(e)
+            }
         };
         match out {
             keepfiles::Outcome::None => return Reply::none(),
@@ -1229,15 +1191,6 @@ impl AccountsApp {
             None => {
                 self.fail_over(PROPS, welcome::not_a_picture(path));
             }
-        }
-    }
-
-    fn focused_edit(&self, win: WinId) -> Option<form::FocusedEdit<'_>> {
-        match win {
-            PROPS => self.props.as_ref()?.sheet.open().focused_edit(),
-            ADD => self.add.as_ref()?.form.focused_edit(),
-            RD_PASSWORD => self.rd_password.as_ref()?.form.focused_edit(),
-            _ => None,
         }
     }
 }
@@ -1549,7 +1502,6 @@ impl AccountsApp {
                 false => woke,
             };
         }
-        let clip = form_clipboard(self.focused_edit(win), &ev);
         match win {
             PROPS => self.props_event(ev, ctx),
             ADD => self.add_event(ev, ctx),
@@ -1561,7 +1513,6 @@ impl AccountsApp {
             w if self.error.owns(w) => self.error_event(w, ev),
             _ => self.main_event(ev, ctx),
         }
-        .with_clipboard(clip)
     }
 }
 
