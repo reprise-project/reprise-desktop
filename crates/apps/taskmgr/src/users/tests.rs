@@ -182,3 +182,10 @@ fn ids_sort_as_numbers() {
     let ids: Vec<&str> = ids.iter().map(|r| r.session.id.as_str()).collect();
     assert_eq!(ids, ["2", "5", "12"]);
 }
+
+#[test]
+fn a_failed_call_to_the_desktop_is_not_told_as_the_bus_words_it() {
+    let late = reprisebus::error::reply("org.freedesktop.DBus.Error.NoReply", "Remote peer gone");
+    let told = Told::Text(tr!("own-session-no-answer"));
+    assert_eq!(own_session(Err(late), "log-off"), Err(Some(told)));
+}
