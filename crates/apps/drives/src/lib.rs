@@ -1556,6 +1556,7 @@ mod tests {
         app.open_unlock(&mut ctx);
         let win = app.unlock_win();
         let _ = app.event(win, Event::Focus(true), &mut ctx);
+        let _ = app.event(win, ctrl_v(), &mut ctx);
         let _ = app.event(win, Event::Pasted("secret".into()), &mut ctx);
         let _ = app.event(win, enter(), &mut ctx);
         assert!(app.unlocking.is_empty(), "no unlock was asked for");

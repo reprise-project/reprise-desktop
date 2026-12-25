@@ -2556,6 +2556,7 @@ pub(crate) fn trusted_good(dir: &Path) -> PathBuf {
     std::fs::write(&path, GOOD).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     set_trusted(&path).unwrap();
+    assert!(is_trusted(&path));
     path
 }
 
@@ -2720,6 +2721,7 @@ fn a_program_dropped_as_a_launcher_written_over_as_it_lands_trusts_only_the_menu
     let src = t.path().join("app.desktop");
     std::fs::write(&src, GOOD).unwrap();
     set_trusted(&src).unwrap();
+    assert!(is_trusted(&src));
     for n in 0..200 {
         let folder = t.path().join(format!("drop{n}"));
         std::fs::create_dir(&folder).unwrap();

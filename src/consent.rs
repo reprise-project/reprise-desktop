@@ -1549,6 +1549,10 @@ pub(crate) mod tests {
         tap(&mut h, InputSource::Physical, KEY_A);
         h.roundtrip(&mut gcr);
         assert_eq!(gcr.side.keys, [], "a key right after the unlock types nothing");
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        tap(&mut h, InputSource::Physical, KEY_A);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.keys, [(KEY_A, true), (KEY_A, false)]);
     }
 
     #[test]
@@ -2194,6 +2198,10 @@ pub(crate) mod tests {
         tap(&mut h, InputSource::Physical, KEY_A);
         h.roundtrip(&mut gcr);
         assert_eq!(gcr.side.keys, [], "back with the keyboard, it waits again");
+        age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
+        tap(&mut h, InputSource::Physical, KEY_A);
+        h.roundtrip(&mut gcr);
+        assert_eq!(gcr.side.keys, [(KEY_A, true), (KEY_A, false)]);
     }
 
     #[test]
