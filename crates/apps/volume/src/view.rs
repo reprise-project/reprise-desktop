@@ -63,10 +63,6 @@ pub fn scale(boost: bool) -> Scale {
     Scale::new(mixer::STEPS - 1, boost)
 }
 
-pub fn volume_pos(v: f64) -> usize {
-    scale(false).pos(v)
-}
-
 fn balance(ch: &Channels) -> Option<usize> {
     ch.stereo().then(|| mixer::balance_pos(ch.balance()))
 }
@@ -117,7 +113,7 @@ pub fn all_lines(snap: &Snapshot, o: &Options) -> Vec<Line> {
                 .map(|d| Line {
                     key: source_key(&d.name),
                     title: device_name(d),
-                    volume: volume_pos(d.volume),
+                    volume: scale(false).pos(d.volume),
                     balance: balance(&d.channels),
                     check: Check::Select,
                     checked: Some(d.name.as_str()) == picked,

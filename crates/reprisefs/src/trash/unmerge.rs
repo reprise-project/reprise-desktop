@@ -195,8 +195,9 @@ pub(crate) fn unmerge(
         }
     };
     let undo_made = || undo_made(&bin, &name, made, &dirs);
-    let out =
-        || with_owner_write(into.as_fd(), || rename(into.as_fd(), &leaf, folder.as_fd(), &leaf));
+    let out = || {
+        with_owner_write(into.as_fd(), || rename_free(into.as_fd(), &leaf, folder.as_fd(), &leaf))
+    };
     let moved =
         with_owner_write(into.as_fd(), || move_in(folder.as_fd(), &leaf, into.as_fd(), &leaf));
     if let Err(e) = moved {
@@ -429,11 +430,7 @@ pub(super) fn put_back(
     Ok(Ok(()))
 }
 
-fn rename(from_dir: BorrowedFd, from: &CStr, to_dir: BorrowedFd, to: &CStr) -> io::Result<()> {
-    rename_free(from_dir, from, to_dir, to)
-}
-
-/// [`rename`] that tests fail with [`ENTRY_CROSSES`].
+/// [`rename_free`] that tests fail with [`ENTRY_CROSSES`].
 fn move_in(
     from_dir: BorrowedFd,
     from: &CString,
@@ -444,14 +441,14 @@ fn move_in(
     if ENTRY_CROSSES.get() {
         return Err(io::Error::from_raw_os_error(libc::EXDEV));
     }
-    rename(from_dir, from, to_dir, to)
+    rename_free(from_dir, from, to_dir, to)
 }
 
-/// [`rename`] that tests fail with [`super::CROSS_MOUNTS`].
+/// [`rename_free`] that tests fail with [`super::CROSS_MOUNTS`].
 fn put_rename(from_dir: BorrowedFd, from: &CStr, to_dir: BorrowedFd, to: &CStr) -> io::Result<()> {
     #[cfg(test)]
     if super::CROSS_MOUNTS.get() {
         return Err(io::Error::from_raw_os_error(libc::EXDEV));
     }
-    rename(from_dir, from, to_dir, to)
+    rename_free(from_dir, from, to_dir, to)
 }

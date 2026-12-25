@@ -24,20 +24,6 @@ pub struct HelperDecoder {
 }
 
 impl HelperDecoder {
-    /// JPEG XL's first frame, under [`HELPER_TIME_LIMIT`].
-    pub fn jxl() -> HelperDecoder {
-        HelperDecoder::installed(Format::Jxl, HELPER_TIME_LIMIT)
-    }
-
-    pub fn avif() -> HelperDecoder {
-        HelperDecoder::installed(Format::Avif, HELPER_TIME_LIMIT)
-    }
-
-    /// [`Unread::NoDecoder`] without libde265.
-    pub fn heic() -> HelperDecoder {
-        HelperDecoder::installed(Format::Heic, HELPER_TIME_LIMIT)
-    }
-
     /// Uses the reprise-decode beside this program or in /usr/bin.
     pub fn installed(format: Format, deadline: Duration) -> HelperDecoder {
         HelperDecoder::new(format, helper::find(PROGRAM), deadline)

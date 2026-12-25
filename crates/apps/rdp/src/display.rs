@@ -487,7 +487,7 @@ impl RdpServerDisplay for Display {
             let (picture, lock) = self.decided().await;
             // Watched from before the grant, so a monitor plugged in meanwhile is shared too once
             // the watch (started by the first connection) has listed the outputs.
-            let outputs = regrant::Watched::start();
+            let outputs = regrant::Watched::from(crate::outputs::changes());
             let serving = tokio::task::spawn_blocking(crate::wayland::portal_ready).await;
             (serving.unwrap_or_else(|e| Err(e.to_string())))
                 .map_err(|e| unshared("the screen is not shared", e))?;

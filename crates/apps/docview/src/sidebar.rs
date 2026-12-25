@@ -70,10 +70,6 @@ fn side_most(width: i32) -> i32 {
     (width / 2).max(explorerbar::MIN_W)
 }
 
-fn thumb_scale(size: (f32, f32), side: i32) -> f32 {
-    side as f32 / size.0.max(size.1).max(1.0)
-}
-
 impl Viewer {
     /// `None` while closed. At most half the window, so a narrow window keeps room for the pages.
     pub(crate) fn side_layout(&self, ctx: &Ctx) -> Option<BarLayout> {
@@ -179,7 +175,7 @@ impl Viewer {
         c.with_clip(t.lay.view, |c| {
             for i in t.shown() {
                 let r = moved(t.col.rects[i], t.origin);
-                let scale = thumb_scale(sizes[i], side);
+                let scale = side as f32 / sizes[i].0.max(sizes[i].1).max(1.0);
                 let (w, h) = proto::page_px(sizes[i], scale);
                 let need = [0, 0, w, h];
                 let picture = self.cache.find(i as u32, scale, need);

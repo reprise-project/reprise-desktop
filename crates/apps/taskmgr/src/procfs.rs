@@ -239,10 +239,6 @@ pub fn read_cmdline_bytes(file: impl std::io::Read) -> std::io::Result<Vec<u8>> 
     Ok(b)
 }
 
-fn lossy_text(path: &Path) -> std::io::Result<String> {
-    Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned())
-}
-
 /// The name is raw bytes a process picks, cut by the kernel at [`COMM_MAX`]: a letter split there
 /// is dropped, any other byte outside UTF-8 reads as U+FFFD.
 pub fn stat_text(b: &[u8]) -> String {
@@ -327,7 +323,8 @@ pub fn parse_swap(s: &str) -> Option<u64> {
 }
 
 pub fn read_swap(root: &Path, pid: i32) -> Option<u64> {
-    parse_swap(&lossy_text(&root.join(pid.to_string()).join("status")).ok()?)
+    let status = std::fs::read(root.join(pid.to_string()).join("status")).ok()?;
+    parse_swap(&String::from_utf8_lossy(&status))
 }
 
 /// None for a relative path or a deleted file. The path is never looked up, since it may lead

@@ -260,10 +260,6 @@ impl Folder {
         self.shell.cmdbar.set_items(items);
     }
 
-    pub fn search_text(&self) -> &str {
-        self.shell.nav.row.search.text()
-    }
-
     fn bar_out(&mut self, out: cmdbar::Out, s: &nm::Snapshot, ctx: &Ctx) -> Outcome {
         match out {
             cmdbar::Out::None => Outcome::None,
@@ -518,7 +514,7 @@ impl Folder {
         let key_at = |i: usize| self.rows.get(i).map(|r| r.key().to_string());
         let keep = self.list.selected().and_then(key_at);
         let edit = (self.list.view.edit.as_ref()).and_then(|(i, _)| key_at(*i));
-        let want = self.search_text().to_lowercase();
+        let want = self.shell.nav.row.search.text().to_lowercase();
         let shown: Vec<usize> = (0..self.all_rows.len())
             .filter(|&i| {
                 let name = self.all_cells[i].cells.first().map_or("", String::as_str);

@@ -10,6 +10,7 @@ use std::io;
 use crate::add::{Run, plain_hash, set_password};
 use crate::plain_login;
 use crate::remote::{Account, Group, takes};
+use crate::why;
 
 pub const SWITCH: &str = "--switch";
 
@@ -236,10 +237,6 @@ impl Switch {
             .map_err(|e| format!("shadow of {login}: {}", why(&e)))?
             .ok_or_else(|| format!("{login} has no entry in shadow"))
     }
-}
-
-fn why(e: &io::Error) -> String {
-    crate::why(e)
 }
 
 fn primary(gid: u32) -> io::Result<Vec<String>> {

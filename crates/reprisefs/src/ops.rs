@@ -26,8 +26,8 @@ pub use erase::erase;
 #[cfg(test)]
 pub(crate) use erase::{BREAKS_OFF, LISTED};
 pub(crate) use erase::{
-    Failures, Mount, OPEN_LEVELS, entries_at, erase_all_at, erase_at, erase_counted, erase_made,
-    erase_wholly_at, parent_and_name, remove_built, unlink_at,
+    Failures, Mount, OPEN_LEVELS, entries_at, erase_at, erase_counted, erase_made, erase_wholly_at,
+    parent_and_name, remove_built, unlink_at,
 };
 #[cfg(test)]
 pub(crate) use fileio::AFTER_STAT;

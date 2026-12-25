@@ -133,7 +133,7 @@ impl BinDir {
         let Sub::Dir(fd) = &self.files else {
             return Err(io::ErrorKind::NotFound.into());
         };
-        crate::ops::erase_at(fd.as_fd(), &c_name(name)?, path, meter)
+        crate::ops::erase_at(fd.as_fd(), &c_name(name)?, path, meter, None)
     }
 
     /// Remove `info/NAME`, a file or a link, never a folder.

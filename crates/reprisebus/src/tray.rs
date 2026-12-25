@@ -282,7 +282,7 @@ pub async fn activation_for(conn: &zbus::Connection, caller: &str) -> Option<Str
 /// Asks the windows of processes `pids` (host pids) to close, without End Program for one not
 /// answering: Task Manager offers End Now itself. How many were asked.
 pub fn close_windows(pids: &[i32]) -> zbus::Result<u32> {
-    windows_call("CloseWindows", pids)
+    call("CloseWindows", &(pids,))?.body().deserialize()
 }
 
 /// What Task Manager does to one window it lists, by [`AppWindow::id`]: two windows may share an
@@ -320,10 +320,6 @@ pub fn window_act(id: u64, act: WindowAct) -> zbus::Result<bool> {
 /// Every mapped window, for Task Manager's Applications and Processes.
 pub fn windows_by_app() -> zbus::Result<Vec<AppWindow>> {
     call("TaskWindows", &())?.body().deserialize()
-}
-
-fn windows_call(method: &str, pids: &[i32]) -> zbus::Result<u32> {
-    call(method, &(pids,))?.body().deserialize()
 }
 
 /// The icon of the window a program plays sound from, as `WindowIcon` finds it.

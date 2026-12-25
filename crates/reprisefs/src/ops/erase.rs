@@ -61,18 +61,7 @@ pub(crate) fn erase_made(path: &Path, made: &Made) -> io::Result<LeftOut> {
     }
 }
 
-/// [`erase`] of `name` in the folder open as `dir`, counted on `meter` as [`erase_counted`] or
-/// else stepped; `path` names it for the mount checks.
-pub(crate) fn erase_at(
-    dir: BorrowedFd,
-    name: &CStr,
-    path: &Path,
-    meter: Option<&Meter>,
-) -> io::Result<()> {
-    erase_entry_at(dir, name, path, meter, None)
-}
-
-/// What [`erase_all_at`] could not remove: how many entries, and the first one's error. `left`
+/// What [`erase_at`] could not remove: how many entries, and the first one's error. `left`
 /// names them, with what [`erase_made`] kept as changed.
 #[derive(Debug, Default)]
 pub(crate) struct Failures {
@@ -94,18 +83,6 @@ impl Failures {
     }
 }
 
-/// [`erase_at`] that goes on past an entry it cannot remove, counting it in `failed`; such an entry
-/// keeps the folders above it. The error is `name` itself failing, or what stops the walk part way,
-/// as a folder replaced on the way.
-pub(crate) fn erase_all_at(
-    dir: BorrowedFd,
-    name: &CStr,
-    path: &Path,
-    failed: &mut Failures,
-) -> io::Result<()> {
-    erase_entry_at(dir, name, path, None, Some(failed))
-}
-
 /// Erases `name`, which no one is to see again, as far as it goes: folders its owner cannot write
 /// are opened up first, and mounted drives stay. The error is the first of what stays.
 pub(crate) fn erase_wholly_at(dir: BorrowedFd, name: &CStr) -> io::Result<()> {
@@ -124,7 +101,9 @@ pub(crate) fn erase_wholly_at(dir: BorrowedFd, name: &CStr) -> io::Result<()> {
     }
 }
 
-fn erase_entry_at(
+/// `path` names it for the mount checks. With `failed` it goes on past what it cannot remove: the
+/// error is then `name` itself failing, or what stops the walk, as a folder replaced meanwhile.
+pub(crate) fn erase_at(
     dir: BorrowedFd,
     name: &CStr,
     path: &Path,
