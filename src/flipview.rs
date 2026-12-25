@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use reprisekit::anim::{Ease, Tween};
-use reprisekit::controls::flip::{self, Card, GEOMETRY, Homography};
+use reprisekit::controls::flip::{self, Card, Homography};
 use reprisekit::switcher;
 use reprisekit::tr;
 use reprisescene::{CustomElement, CustomNode, Input, RectId, TreeId};
@@ -107,7 +107,7 @@ impl Stack {
     fn picture_scale(&self, k: usize) -> f64 {
         match self.flats[k] {
             Some(_) => 1.0,
-            None => flip::stack_scale(self.local(), self.sizes[k], &GEOMETRY).min(1.0),
+            None => flip::stack_scale(self.local(), self.sizes[k]).min(1.0),
         }
     }
 
@@ -529,8 +529,7 @@ impl State {
         let local = st.local();
         let out = st.out.value(now);
         st.stepping = st.moving(now);
-        let cards =
-            flip::fly(local, &st.sizes, &st.flats, st.top, st.roll.value(now), out, &GEOMETRY);
+        let cards = flip::fly(local, &st.sizes, &st.flats, st.top, st.roll.value(now), out);
         let scale = st.output.current_scale().fractional_scale();
         let (entries, dims) = (st.entries.clone(), st.dims.clone());
         let pictures: Vec<(i32, i32)> = (st.sizes.iter().enumerate())
