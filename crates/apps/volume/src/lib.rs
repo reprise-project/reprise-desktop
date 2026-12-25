@@ -21,7 +21,6 @@ use std::time::{Duration, Instant};
 use reprise_sound::appicons::Resolver;
 use repriseapp::about::{ABOUT, AboutBox, HELP_ABOUT, help_menu};
 use repriseapp::keys::{AltArm, dialog_input};
-use repriseapp::oneshot;
 use repriseapp::tip::Rest;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
 use repriseaudio::Snapshot;
@@ -36,7 +35,6 @@ use reprisekit::controls::scrollview::ScrollView;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::controls::tooltip;
 use reprisekit::raster::{Canvas, Rect, ReportedTip};
-use reprisekit::text::TextRenderer;
 use reprisekit::textedit::keysym;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
@@ -123,9 +121,6 @@ struct Volume {
     props: Option<dialogs::Props>,
     advanced: Option<Form>,
     about: AboutBox,
-    app_icon: Option<Canvas>,
-    /// The forms theme at the last event, which `children` sizes the dialogs with.
-    forms: Theme,
     waker: Option<repriseapp::Waker>,
     /// A refused Select or Mute: the boxes go back to the snapshot at once, as no update will come.
     refused: Receiver<()>,
@@ -181,8 +176,6 @@ impl Volume {
             props: None,
             advanced: None,
             about: AboutBox::default(),
-            app_icon: None,
-            forms: Theme::default(),
             waker: None,
             refused,
             refused_tx,
@@ -322,7 +315,7 @@ impl Volume {
 
     /// The size the window asks for: [`fit::window`], wider by the body's bar while the window
     /// is too short for the columns.
-    fn refit(&mut self, theme: &Theme) -> Option<(i32, i32)> {
+    fn refit(&mut self, theme: &Theme) {
         let (w, h) = fit::window(&self.mixer, theme, self.room, &self.opts.view.title());
         // A window the compositor holds shorter than asked stays that short.
         let tall = match self.main_size.1 < self.asked.1 {
@@ -330,12 +323,8 @@ impl Volume {
             false => h,
         };
         let bars = menubar::bar_h(&theme.controls()) + fit::status_h(theme);
-        let want = (w + scroll::bar_room(&self.mixer, theme, tall - bars), h);
-        self.asked = want;
-        (want != self.main_size).then(|| {
-            self.main_size = (want.0, tall);
-            want
-        })
+        self.asked = (w + scroll::bar_room(&self.mixer, theme, tall - bars), h);
+        self.main_size = (self.asked.0, tall);
     }
 
     fn body(&self, ctx: &Ctx) -> Rect {
@@ -394,39 +383,37 @@ impl Volume {
         (bar, r)
     }
 
-    fn resync(&mut self, ctx: &Ctx) -> Option<(i32, i32)> {
+    fn resync(&mut self, ctx: &Ctx) {
         let lines = view::lines(&self.snapshot, &self.opts, &self.recent);
         let lay = self.mixer_layout(ctx);
         self.mixer.sync(&lay, &lines);
-        let size = self.refit(&ctx.theme);
+        self.refit(&ctx.theme);
         // A line that came or went moves the columns: sync again on the new layout
         // so the part under the pointer is found on it.
         let lay = self.mixer_layout(ctx);
         self.mixer.sync(&lay, &lines);
         self.dress(ctx);
-        size
     }
 
-    fn set_options(&mut self, opts: Options, ctx: &Ctx) -> Option<(i32, i32)> {
+    fn set_options(&mut self, opts: Options, ctx: &Ctx) {
         let view_changed = opts.view != self.opts.view;
         let before = self.kept();
         self.opts = opts;
         self.bar = Bar::new(menus(self.opts.advanced));
         self.mixer.set_advanced(self.opts.advanced);
-        let size = if view_changed {
+        if view_changed {
             let lines = view::lines(&self.snapshot, &self.opts, &self.recent);
             let speaker = self.mixer.speaker.take();
             self.mixer = Mixer::new(&lines, self.opts.advanced);
             self.mixer.speaker = speaker;
-            self.refit(&ctx.theme)
+            self.refit(&ctx.theme);
         } else {
-            self.resync(ctx)
-        };
+            self.resync(ctx);
+        }
         if self.kept() != before {
             self.save();
         }
         self.dress(ctx);
-        size
     }
 
     fn wake(&mut self, ctx: &Ctx) -> Reply {
@@ -449,11 +436,11 @@ impl Volume {
         if !(moved || refused || landed) {
             return Reply::none();
         }
-        let size = (moved || refused).then(|| self.resync(ctx)).flatten();
-        if landed && !(moved || refused) {
-            self.dress(ctx);
+        match moved || refused {
+            true => self.resync(ctx),
+            false => self.dress(ctx),
         }
-        Reply { size, ..Reply::redraw_all() }
+        Reply::redraw_all()
     }
 
     fn mixer_outcome(&mut self, ev: mixer::Event, ctx: &Ctx) -> Reply {
@@ -463,15 +450,14 @@ impl Volume {
             E::Redraw => Reply::redraw(),
             E::Volume(key, _) => self.write_level(&key, Slid::Volume),
             E::Balance(key, _) => self.write_level(&key, Slid::Balance),
-            E::Check(key, on) => Reply {
-                size: match self.write_check(&key, on) {
-                    true => None,
-                    false => self.resync(ctx),
-                },
-                ..Reply::redraw()
-            },
+            E::Check(key, on) => {
+                if !self.write_check(&key, on) {
+                    self.resync(ctx);
+                }
+                Reply::redraw()
+            }
             E::Advanced => {
-                self.advanced = Some(dialogs::advanced(self.app_icon.clone()));
+                self.advanced = Some(dialogs::advanced(repriseapp::program_icon(ICON)));
                 Reply::redraw_all()
             }
             E::Output(key, sink) => {
@@ -535,11 +521,13 @@ impl Volume {
             (title::OPTIONS, row::ADVANCED) => {
                 let mut o = self.opts.clone();
                 o.advanced = !o.advanced;
-                Reply { size: self.set_options(o, ctx), ..Reply::redraw() }
+                self.set_options(o, ctx);
+                Reply::redraw()
             }
             (title::OPTIONS, row::EXIT) => Reply::quit(),
             (title::HELP, row::ABOUT) => {
-                (self.about).open(tr!("about-title"), &tr!("title"), self.app_icon.clone());
+                let icon = repriseapp::program_icon(ICON);
+                self.about.open(tr!("about-title"), &tr!("title"), icon);
                 Reply::redraw_all()
             }
             _ => Reply::redraw(),
@@ -701,7 +689,8 @@ impl Volume {
             form::Event::Default | form::Event::Pressed(form::OK) => {
                 let o = p.options(&self.opts);
                 self.props = None;
-                Reply { size: self.set_options(o, ctx), ..Reply::redraw_all() }
+                self.set_options(o, ctx);
+                Reply::redraw_all()
             }
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
                 self.props = None;
@@ -753,12 +742,6 @@ impl Volume {
         }
     }
 
-    fn draw_form(c: &mut Canvas, forms: &Theme, f: &Form, text: &TextRenderer) {
-        let p = forms.paint();
-        c.fill_rect(c.bounds(), p.cs.button_face);
-        form::draw(c, text, &p, f, true, forms.fonts.size_px);
-    }
-
     /// `App::event` for anything but a wake: takes a change of look first.
     fn styled_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         let glass = ctx.theme.glass().is_some();
@@ -781,7 +764,7 @@ impl Volume {
         let mut reply = self.dispatch(win, ev, ctx);
         if restyled {
             reply.redraw = true;
-            reply.size = reply.size.or_else(|| self.refit(&ctx.theme));
+            self.refit(&ctx.theme);
         }
         reply
     }
@@ -791,12 +774,15 @@ impl Volume {
         match win {
             PROPS_WIN => self.props_event(ev, ctx),
             ADVANCED_WIN => self.advanced_event(ev, ctx),
-            ABOUT => self.about.event(&ev, &ctx.text, &self.forms),
+            ABOUT => self.about.event(&ev, &ctx.text, &ctx.forms()),
             _ => match ev {
                 Event::Key(k) => self.key(k, ctx),
                 Event::KeyUp(k) => self.key_up(k, ctx),
                 Event::Pointer(p) => self.pointer(p, ctx),
-                Event::Resized => Reply { size: self.refit(&ctx.theme), ..Reply::redraw() },
+                Event::Resized => {
+                    self.refit(&ctx.theme);
+                    Reply::none()
+                }
                 Event::Tick if self.down.ticking() => {
                     let placed = self.placed(ctx);
                     self.down.tick(&placed.frame, Instant::now());
@@ -805,7 +791,8 @@ impl Volume {
                 Event::Tick => self.tip_tick(),
                 Event::Output((w, _)) => {
                     self.room = Some(w);
-                    Reply { size: self.refit(&ctx.theme), ..Reply::none() }
+                    self.refit(&ctx.theme);
+                    Reply::none()
                 }
                 Event::Focus(false) => {
                     self.alt_arm.interrupt();
@@ -835,13 +822,9 @@ impl App for Volume {
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
-        let mut kids = Vec::new();
+        let (u, mut kids) = (ctx.form_units(), Vec::new());
         if self.props.is_some() {
-            kids.push(Child::modal(
-                PROPS_WIN,
-                tr!("properties-title"),
-                self.forms.text.size(dialogs::PROPS),
-            ));
+            kids.push(Child::modal(PROPS_WIN, tr!("properties-title"), u.size(dialogs::PROPS)));
         }
         if self.advanced.is_some() {
             kids.push(Child::modal(
@@ -854,7 +837,7 @@ impl App for Volume {
                         .first()
                         .map_or_else(|| tr!("title"), |c| c.title.clone())
                 ),
-                self.forms.text.size(dialogs::ADVANCED),
+                u.size(dialogs::ADVANCED),
             ));
         }
         kids.extend(self.about.child(ctx));
@@ -873,15 +856,11 @@ impl App for Volume {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        if self.app_icon.is_none() {
-            self.app_icon = ctx.icons.get(ICON, 32);
-        }
         let speaker_px = mixer::speaker_px(ctx.theme.text);
         if self.mixer.speaker.is_none() || speaker_px != self.speaker_px {
             self.speaker_px = speaker_px;
             self.mixer.speaker = ctx.icons.get(SPEAKER, speaker_px);
         }
-        self.forms = ctx.forms();
         if let (repriseapp::MAIN, Event::Suspended(on)) = (win, &ev) {
             self.suspended = *on;
         }
@@ -907,21 +886,9 @@ impl App for Volume {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
         match win {
-            PROPS_WIN => {
-                if let Some(p) = &self.props {
-                    Volume::draw_form(c, &forms, &p.form, &ctx.text);
-                }
-            }
-            ADVANCED_WIN => {
-                if let Some(f) = &self.advanced {
-                    Volume::draw_form(c, &forms, f, &ctx.text);
-                }
-            }
-            ABOUT => {
-                self.about.draw(c, &forms, &ctx.text);
-            }
+            PROPS_WIN | ADVANCED_WIN => repriseapp::draw_form_of(self, win, c, ctx),
+            ABOUT => self.about.draw(c, &ctx.forms(), &ctx.text),
             _ => self.draw_main(c, ctx),
         }
     }
@@ -964,22 +931,9 @@ impl repriseapp::Extended for Volume {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        let forms = ctx.forms();
-        let (dt, dpx) = (&ctx.text, forms.fonts.size_px);
         match win {
-            PROPS_WIN => {
-                if let Some(p) = &self.props {
-                    oneshot::access_form(&p.form, tree, dt, dpx);
-                }
-            }
-            ADVANCED_WIN => {
-                if let Some(f) = &self.advanced {
-                    oneshot::access_form(f, tree, dt, dpx);
-                }
-            }
-            ABOUT => {
-                self.about.access(tree, &ctx.text, &forms);
-            }
+            PROPS_WIN | ADVANCED_WIN => repriseapp::access_form_of(self, win, tree, ctx),
+            ABOUT => self.about.access(tree, &ctx.text, &ctx.forms()),
             _ => {
                 let menus = self.bar.access(&self.bar_layout(ctx), tree, ROOT);
                 let focus = self.mixer.access(
@@ -1012,6 +966,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 mod tests {
     use super::*;
     use repriseapp::Extended;
+    use reprisekit::text::TextRenderer;
     use reprisekit::theme::FontConfig;
 
     fn label_at(t: usize, r: usize) -> String {
@@ -1189,10 +1144,11 @@ mod tests {
         assert_eq!((w, h), v.main_size);
         assert_eq!(w, mixer::DEVICE_W + mixer::COL_W);
         v.snapshot.apps = playing(&["mpv", "vlc"]);
-        assert_eq!(v.resync(&ctx), Some((w + mixer::COL_W, h)));
+        v.resync(&ctx);
+        assert_eq!(v.initial_size(&ctx), (w + mixer::COL_W, h));
         v.snapshot = snap;
-        assert_eq!(v.resync(&ctx), Some((w, h)));
-        assert_eq!(v.resync(&ctx), None, "nothing moved");
+        v.resync(&ctx);
+        assert_eq!(v.initial_size(&ctx), (w, h));
     }
 
     #[test]
@@ -1267,12 +1223,12 @@ mod tests {
         ctx.theme = Theme::default().with_text_size(200);
         let (w, h) = fit::window(&v.mixer, &ctx.theme, None, "Volume Control");
         ctx.size = v.initial_size(&ctx);
-        let reply = v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        assert_eq!(reply.size, Some((w, h)));
+        v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+        assert_eq!(v.initial_size(&ctx), (w, h));
         ctx.size = (w, 400);
-        let reply = v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+        v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
         let bar = ctx.theme.controls().scroll;
-        assert_eq!(reply.size, Some((w + bar, h)));
+        assert_eq!(v.initial_size(&ctx), (w + bar, h));
         ctx.size = (w + bar, 400);
         v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
         let placed = v.placed(&ctx);
@@ -1308,8 +1264,8 @@ mod tests {
         assert!(v.down.offset().1 > 0, "Tab scrolled the body");
 
         ctx.size = (w + bar, h);
-        let reply = v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        assert_eq!(reply.size, Some((w, h)), "a whole window drops the bar");
+        v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+        assert_eq!(v.initial_size(&ctx), (w, h), "a whole window drops the bar");
         assert_eq!(v.down.offset().1, 0);
     }
 
@@ -1329,10 +1285,10 @@ mod tests {
             ctx.theme = reprisekit::interfaces::theme_for(i).with_text_size(200);
             ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
             ctx.size = v.initial_size(&ctx);
-            let (w, _) = v.event(repriseapp::MAIN, Event::Resized, &mut ctx).size.unwrap();
-            ctx.size = (w, 400);
-            let (w, _) = v.event(repriseapp::MAIN, Event::Resized, &mut ctx).size.unwrap();
-            ctx.size = (w, 400);
+            v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+            ctx.size = (v.initial_size(&ctx).0, 400);
+            v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
+            ctx.size = (v.initial_size(&ctx).0, 400);
             v.event(repriseapp::MAIN, Event::Resized, &mut ctx);
             assert!(v.placed(&ctx).scrolls(), "{name}");
             for end in ["top", "bottom"] {
