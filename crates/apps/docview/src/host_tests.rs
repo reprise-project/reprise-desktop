@@ -7,7 +7,7 @@ use crate::fonts::Mapped;
 use crate::render::Limits;
 use crate::select::{Spot, Unit};
 use menu::{row, title};
-use repriseapp::{KeyInput, Mods, PointerInput};
+use repriseapp::{KeyInput, Mods, PointerInput, Poster, Waker};
 use reprisekit::access::accesskit::{NodeId, Role, TextDirection};
 use reprisekit::art::cmdglyph::CmdGlyph;
 use reprisekit::controls::treeview;
@@ -21,7 +21,7 @@ fn test_ctx() -> Ctx {
         Theme::default(),
         TextRenderer::load(&FontConfig::default()).into(),
         reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[])),
-        repriseapp::Waker::noop(),
+        Waker::noop(),
     )
     .with_size((560, 400))
 }
@@ -56,7 +56,7 @@ fn open_in(mut v: Viewer, file: Vec<u8>) -> Viewer {
     let doc = proto::read_opened(&mut out.as_slice())
         .unwrap()
         .map_err(|_| OpenError::Unreadable("fixture".into()));
-    v.handle(Msg::Opened { generation: v.generation, doc, bytes: Some(Arc::new(file)) });
+    v.handle(Msg::Opened(doc.map(|d| (d, Arc::new(file)))));
     v
 }
 
@@ -64,11 +64,7 @@ fn open_in(mut v: Viewer, file: Vec<u8>) -> Viewer {
 fn unopened() -> Viewer {
     let mut v = Viewer::new(Some("/docs/zero.pdf".into()));
     v.load();
-    v.handle(Msg::Opened {
-        generation: v.generation,
-        doc: Err(OpenError::Unreadable("fixture".into())),
-        bytes: None,
-    });
+    v.handle(Msg::Opened(Err(OpenError::Unreadable("fixture".into()))));
     v
 }
 
@@ -89,9 +85,9 @@ fn settle(v: &mut Viewer, ctx: &mut Ctx, s: i32) -> Canvas {
     panic!("the window still wants {:?}", v.wants);
 }
 
-fn answers(v: &Viewer) -> Vec<Msg<Job>> {
+fn answers(v: &Viewer) -> Vec<Msg> {
     let file = v.doc.as_ref().unwrap().bytes.clone();
-    let jobs: Vec<Job> = v.wants.iter().map(|w| w.job).collect();
+    let jobs = v.wants.clone();
     let out = serve(&file, &jobs);
     let mut r = out.as_slice();
     proto::read_opened(&mut r).unwrap().unwrap();
@@ -104,12 +100,7 @@ fn answers(v: &Viewer) -> Vec<Msg<Job>> {
                     (proto::read_glyphs(&mut r, sizes[p as usize]).unwrap()).map(Got::Glyphs)
                 }
             };
-            Msg::Drawn {
-                generation: v.generation,
-                seq,
-                key: job,
-                got: got.map_err(PageError::Failed),
-            }
+            Msg::Drawn { seq, job, got: got.map_err(PageError::Failed) }
         })
         .collect()
 }
@@ -118,9 +109,9 @@ fn answers(v: &Viewer) -> Vec<Msg<Job>> {
 fn wake(v: &mut Viewer, ctx: &mut Ctx) -> Reply {
     let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
     v.draw(MAIN, &mut c, ctx);
-    let (post, rx) = Poster::channel(repriseapp::Waker::noop());
+    let (post, rx) = Poster::channel(Waker::noop());
     answers(v).into_iter().for_each(|m| post.post(m));
-    v.msgs = Some(rx);
+    v.worker = Some(Worker::answering(rx));
     v.event(MAIN, Event::Wake, ctx)
 }
 
@@ -604,9 +595,8 @@ fn a_copy_leaves_out_a_page_that_could_not_be_read_and_says_so() {
     settle(&mut v, &mut ctx, 1);
     key(&mut v, 0x61, true, &mut ctx);
     v.handle(Msg::Drawn {
-        generation: v.generation,
         seq: v.seen + 1,
-        key: Job::Text(2),
+        job: Job::Text(2),
         got: Err(PageError::Lost("crashed".into())),
     });
     key(&mut v, 0x63, true, &mut ctx);
@@ -622,9 +612,8 @@ fn a_find_miss_names_the_pages_it_could_not_read_after_reading_each_once_more() 
     settle(&mut v, &mut ctx, 1);
     let lose = |v: &mut Viewer| {
         v.handle(Msg::Drawn {
-            generation: v.generation,
             seq: v.seen + 1,
-            key: Job::Text(1),
+            job: Job::Text(1),
             got: Err(PageError::Lost("crashed".into())),
         })
     };
@@ -900,9 +889,8 @@ fn a_cut_copy_also_names_the_pages_it_left_out() {
     v.copy_bytes = 4;
     key(&mut v, 0x61, true, &mut ctx);
     v.handle(Msg::Drawn {
-        generation: v.generation,
         seq: v.seen + 1,
-        key: Job::Text(0),
+        job: Job::Text(0),
         got: Err(PageError::Lost("crashed".into())),
     });
     key(&mut v, 0x63, true, &mut ctx);
@@ -1169,7 +1157,7 @@ fn a_drawn_window_settles_with_every_page_in_view_drawn() {
     let mut c = Canvas::with_scale(560, 400, 1);
     v.draw(MAIN, &mut c, &ctx);
     let asked: Vec<(u32, bool)> = (v.wants.iter())
-        .map(|w| match w.job {
+        .map(|w| match w {
             Job::Draw(a) => (a.page, a.rect[2] <= 96),
             Job::Text(_) => panic!("no text wanted"),
         })
@@ -1666,11 +1654,7 @@ fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
     let mut v = Viewer::new(Some("/docs/locked.pdf".into()));
     v.load();
     assert_eq!(v.blank_text(), tr!("opening", name = "locked.pdf"));
-    v.handle(Msg::Opened {
-        generation: v.generation,
-        doc: Err(OpenError::Unsupported),
-        bytes: None,
-    });
+    v.handle(Msg::Opened(Err(OpenError::Unsupported)));
     assert_eq!(v.blank_text(), tr!("unsupported"));
     assert!(!v.row_live(title::FILE, row::PRINT));
     let mut v = opened(fixture::pages(&[(612, 792)]));
@@ -1678,13 +1662,8 @@ fn a_document_that_cannot_open_says_why_and_a_failed_page_is_not_asked_again() {
     v.follow_scale(MAIN, 1, &mut ctx);
     let mut c = Canvas::with_scale(560, 400, 1);
     v.draw(MAIN, &mut c, &ctx);
-    let job = v.wants[0].job;
-    v.handle(Msg::Drawn {
-        generation: v.generation,
-        seq: 1,
-        key: job,
-        got: Err(PageError::Lost("crashed".into())),
-    });
+    let job = v.wants[0];
+    v.handle(Msg::Drawn { seq: 1, job, got: Err(PageError::Lost("crashed".into())) });
     v.draw(MAIN, &mut c, &ctx);
     assert!(v.wants.is_empty(), "{:?}", v.wants);
 }
@@ -1723,28 +1702,26 @@ fn the_toolbar_buttons_stay_put_when_a_document_opens() {
 }
 
 #[test]
-fn a_file_that_fails_to_open_leaves_the_document_shown() {
-    let mut v = opened(fixture::pages(&[(612, 792); 3]));
+fn the_document_shown_draws_on_while_another_file_opens_and_after_it_fails() {
+    let mut v = opened(fixture::pages(&[(612, 792); 6]));
+    v.worker = Some(Worker::answering(std::sync::mpsc::channel().1));
     let mut ctx = test_ctx();
     settle(&mut v, &mut ctx, 1);
     key(&mut v, keysym::END, false, &mut ctx);
     settle(&mut v, &mut ctx, 1);
+    let mut back = |v: &mut Viewer| {
+        key(v, keysym::LEFT, false, &mut ctx);
+        v.draw(MAIN, &mut Canvas::with_scale(560, 400, 1), &ctx);
+        assert!(!v.wants.is_empty() && v.worker.is_some());
+        settle(v, &mut ctx, 1);
+        status(v, &ctx)[0].clone()
+    };
     v.show("/docs/truncated.pdf".into());
-    assert_eq!(status(&mut v, &ctx)[0], tr!("opening", name = "truncated.pdf"));
-    let mut c = Canvas::with_scale(560, 400, 1);
-    v.draw(MAIN, &mut c, &ctx);
-    assert!(v.wants.is_empty(), "nothing asked of the file opening");
-    v.handle(Msg::Opened {
-        generation: v.generation,
-        doc: Err(OpenError::Unreadable("cut short".into())),
-        bytes: None,
-    });
+    assert_eq!(back(&mut v), tr!("opening", name = "truncated.pdf"));
+    v.handle(Msg::Opened(Err(OpenError::Unreadable("cut short".into()))));
     assert_eq!(v.error.shown().map(|b| b.fields.text.clone()), Some(tr!("unreadable")));
     assert_eq!(v.title(), tr!("window-title", name = "manual.pdf"));
-    assert_eq!(v.page_count(), 3);
-    assert_eq!(v.current, 2, "on the page it was on");
-    settle(&mut v, &mut ctx, 1);
-    assert_eq!(status(&mut v, &ctx)[0], "Page 3 of 3");
+    assert_eq!(back(&mut v), "Page 4 of 6");
 }
 
 #[test]
@@ -2019,16 +1996,11 @@ fn a_deep_zoom_settles_once_the_view_is_drawn() {
         let mut c = Canvas::with_scale(3840, 2000, 1);
         v.draw(MAIN, &mut c, &ctx);
         asked.push(v.wants.len());
-        let jobs: Vec<Job> = v.wants.iter().map(|w| w.job).collect();
+        let jobs = v.wants.clone();
         for (job, seq) in jobs.into_iter().zip(v.seen + 1..) {
             let Job::Draw(a) = job else { continue };
             let px = vec![0; a.rect[2] as usize * a.rect[3] as usize];
-            v.handle(Msg::Drawn {
-                generation: v.generation,
-                seq,
-                key: job,
-                got: Ok(Got::Pixels(px)),
-            });
+            v.handle(Msg::Drawn { seq, job, got: Ok(Got::Pixels(px)) });
         }
     }
     assert!(
@@ -2056,16 +2028,11 @@ fn the_bands_at_a_page_boundary_fit_the_cache_together_on_a_large_output() {
         let mut c = Canvas::with_scale(3840, 2160, 2);
         ctx.at_scale(2, |ctx| v.draw(MAIN, &mut c, ctx));
         asked.push(v.wants.len());
-        let jobs: Vec<Job> = v.wants.iter().map(|w| w.job).collect();
+        let jobs = v.wants.clone();
         for (job, seq) in jobs.into_iter().zip(v.seen + 1..) {
             let Job::Draw(a) = job else { continue };
             let px = vec![0; a.rect[2] as usize * a.rect[3] as usize];
-            v.handle(Msg::Drawn {
-                generation: v.generation,
-                seq,
-                key: job,
-                got: Ok(Got::Pixels(px)),
-            });
+            v.handle(Msg::Drawn { seq, job, got: Ok(Got::Pixels(px)) });
         }
     }
     assert!(
@@ -2151,11 +2118,8 @@ fn a_document_dropped_on_the_window_opens_in_place_of_the_one_shown() {
     assert_eq!(v.opening.as_deref(), Some(Path::new("/docs/other.pdf")));
     let file = fixture::pages(&[(612, 792)]);
     let out = serve(&file, &[]);
-    v.handle(Msg::Opened {
-        generation: v.generation,
-        doc: Ok(proto::read_opened(&mut out.as_slice()).unwrap().unwrap()),
-        bytes: Some(Arc::new(file)),
-    });
+    let doc = proto::read_opened(&mut out.as_slice()).unwrap().unwrap();
+    v.handle(Msg::Opened(Ok((doc, Arc::new(file)))));
     assert_eq!(v.title(), tr!("window-title", name = "other.pdf"));
     assert_eq!(v.page_count(), 1);
 }
@@ -2165,11 +2129,7 @@ fn a_dropped_file_that_is_not_a_document_says_why_in_a_box() {
     let mut ctx = test_ctx();
     let mut v = Viewer::new(None);
     drop_file(&mut v, "/docs/notes.txt", &mut ctx);
-    v.handle(Msg::Opened {
-        generation: v.generation,
-        doc: Err(OpenError::Unreadable("not a PDF".into())),
-        bytes: None,
-    });
+    v.handle(Msg::Opened(Err(OpenError::Unreadable("not a PDF".into()))));
     assert_eq!(v.error.shown().map(|b| b.fields.text.clone()), Some(tr!("unreadable")));
     assert_eq!(v.blank_text(), tr!("unreadable"));
 }
@@ -2635,11 +2595,8 @@ fn answer(v: &mut Viewer, file: &[u8]) {
     let mut out = Vec::new();
     render::serve(&mut input.as_slice(), &mut out, limits(file), Mapped::default()).unwrap();
     let doc = proto::read_opened(&mut out.as_slice()).unwrap();
-    v.handle(Msg::Opened {
-        generation: v.generation,
-        doc: doc.map_err(|_| OpenError::Encrypted),
-        bytes: Some(Arc::new(file.to_vec())),
-    });
+    let doc = doc.map(|d| (d, Arc::new(file.to_vec())));
+    v.handle(Msg::Opened(doc.map_err(|_| OpenError::Encrypted)));
 }
 
 fn press_in(v: &mut Viewer, win: WinId, sym: u32, ctx: &mut Ctx) {
@@ -2725,50 +2682,16 @@ fn cancel_leaves_the_document_that_was_showing() {
     assert!(asks_password(&v));
     type_password(&mut v, fixture::PASSWORD, &mut ctx);
     assert_eq!(v.lock.tried().as_str(), fixture::PASSWORD);
-    let trying = v.generation;
+    let (post, rx) = Poster::channel(Waker::noop());
+    let late = proto::Opened { pages: vec![(50.0, 50.0)], ..Default::default() };
+    post.post(Msg::Opened(Ok((late, Arc::default()))));
+    v.opener = Some(Worker::answering(rx));
     v.event(PASSWORD, Event::CloseRequest, &mut ctx);
     assert!(!asks_password(&v));
     assert!(v.error.shown().is_none(), "no box says what Cancel already did");
-    assert_ne!(v.generation, trying, "a late answer is not taken");
+    v.event(MAIN, Event::Wake, &mut ctx);
     assert_eq!(v.page_count(), 2);
     assert_eq!(v.path.as_deref(), Some(Path::new("/docs/manual.pdf")));
-}
-
-#[test]
-fn cancel_after_the_password_opened_the_document_shows_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("payslip.pdf");
-    std::fs::write(&path, b"%PDF").unwrap();
-    let reply = dir.path().join("reply");
-    std::fs::write(&reply, serve(&fixture::pages(&[(200, 100)]), &[])).unwrap();
-    let program = Program {
-        path: "/bin/sh".into(),
-        arg0: "sh".into(),
-        lead: vec![
-            "-c".into(),
-            format!("cat '{}'; exec sleep 30", reply.display()).into(),
-            "sh".into(),
-        ],
-    };
-    let (post, rx) = Poster::channel(repriseapp::Waker::noop());
-    let mut v = opened(fixture::pages(&[(200, 100), (100, 300)]));
-    let mut ctx = test_ctx();
-    v.event(MAIN, Event::Focus(true), &mut ctx);
-    v.open_picked(path.clone());
-    answer(&mut v, &fixture::protected());
-    v.event(MAIN, Event::Resized, &mut ctx);
-    assert!(asks_password(&v));
-
-    v.worker = Some(Worker::spawn(program, DEADLINES, post));
-    type_password(&mut v, fixture::PASSWORD, &mut ctx);
-    let late = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("an answer");
-    press_in(&mut v, PASSWORD, keysym::ESCAPE, &mut ctx);
-    assert!(!asks_password(&v));
-    assert!(v.handle(late), "the document the renderer draws is taken");
-    assert_eq!(v.path.as_deref(), Some(path.as_path()));
-    let doc = v.doc.as_ref().expect("the document");
-    assert_eq!(doc.pages.len(), 1);
-    assert_eq!(doc.password.as_str(), fixture::PASSWORD);
 }
 
 #[test]

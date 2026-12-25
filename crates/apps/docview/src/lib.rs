@@ -42,7 +42,6 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::Receiver;
 
 use client::{DEADLINES, OpenError, PageError, Program};
 use menu::menus;
@@ -54,9 +53,7 @@ use repriseapp::keys::AltArm;
 use repriseapp::oneshot::NoticeBox;
 use repriseapp::print::Printing;
 use repriseapp::recent::Recent;
-use repriseapp::{
-    App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Poster, Reply, WinId,
-};
+use repriseapp::{App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Reply, Waker, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::explorerbar::ExplorerBar;
 use reprisekit::controls::filedlg::{CLIENT, FileDlg};
@@ -79,7 +76,7 @@ use select::{Copying, Hits, Query, Seek, Selection};
 use text::{PageText, Texts};
 use turn::Turn;
 use view::{Cache, Zoom};
-use worker::{Got, Job, Msg, Want, Worker};
+use worker::{Got, Job, Msg, Worker};
 
 /// The name the viewer runs as, and the renderer too.
 pub const PROGRAM: &str = "reprise-docview";
@@ -151,7 +148,7 @@ struct Viewer {
     doc: Option<Doc>,
     blank: Blank,
     lock: password::Lock,
-    /// Counts opens, so a reply about the last document is dropped.
+    /// Counts the documents shown, so none has the layer key of the one before.
     generation: u64,
     /// The document opening came from File > Open or a drop: a failure shows in the error box too.
     from_dialog: bool,
@@ -168,10 +165,14 @@ struct Viewer {
     cache: Cache,
     /// Pages the renderer could not draw, until the next open.
     failed: HashSet<u32>,
-    worker: Option<Worker<Job>>,
-    msgs: Option<Receiver<Msg<Job>>>,
-    /// The pictures and texts wanted at the last draw, and the last `seq` taken in.
-    wants: Vec<Want<Job>>,
+    /// The document's.
+    worker: Option<Worker>,
+    /// The one of the file being opened.
+    opener: Option<Worker>,
+    /// None before [`App::start`].
+    waker: Option<Waker>,
+    /// The pictures and texts wanted at the last draw.
+    wants: Vec<Job>,
     /// Pages' text as read, within [`text::TEXT_BYTES`].
     texts: Texts,
     /// The pages whose text could not be read that a Find Next has read again.
@@ -202,6 +203,7 @@ struct Viewer {
     /// The page whose match the next draw scrolls into view: the main window's size lays the
     /// pages out, and a Find in its own window has only that window's.
     to_reveal: Option<u32>,
+    /// The last `seq` of `worker` taken in.
     seen: u64,
     bar: Bar,
     /// The File > Menu Bar check: the menu bar stays shown over the command bar.
@@ -280,7 +282,8 @@ impl Viewer {
             cache: Cache::new(view::CACHE_BYTES),
             failed: HashSet::new(),
             worker: None,
-            msgs: None,
+            opener: None,
+            waker: None,
             wants: Vec::new(),
             texts: Texts::new(text::TEXT_BYTES),
             retried: HashSet::new(),
@@ -354,13 +357,17 @@ impl Viewer {
             self.load();
             return;
         }
-        self.generation += 1;
         self.lock.reset();
-        self.wants.clear();
         self.opening = Some(path.clone());
-        if let Some(w) = &self.worker {
-            w.open(self.generation, path);
-        }
+        self.start_opening(path);
+    }
+
+    /// With the password tried last, in place of another open under way. The worker answers with
+    /// [`Msg::Opened`].
+    fn start_opening(&mut self, path: PathBuf) {
+        let tried = self.lock.tried().clone();
+        self.opener = (self.waker.clone())
+            .map(|waker| Worker::open(Program::this(), DEADLINES, path, tried, waker));
     }
 
     fn forget(&mut self) {
@@ -371,6 +378,8 @@ impl Viewer {
             b.place = None;
         }
         self.doc = None;
+        self.worker = None;
+        self.seen = 0;
         self.cache.clear();
         self.failed.clear();
         self.wants.clear();
@@ -388,9 +397,7 @@ impl Viewer {
         self.outline = TreeView::new(Vec::new(), Style::Outline);
     }
 
-    /// The worker answers with [`Msg::Opened`].
     fn load(&mut self) {
-        self.generation += 1;
         self.lock.reset();
         self.opening = None;
         self.forget();
@@ -399,28 +406,17 @@ impl Viewer {
             return;
         };
         self.blank = Blank::Opening;
-        if let Some(w) = &self.worker {
-            w.open(self.generation, path);
-        }
+        self.start_opening(path);
     }
 
-    fn handle(&mut self, msg: Msg<Job>) -> bool {
+    fn handle(&mut self, msg: Msg) {
         match msg {
-            Msg::Opened { generation, doc, bytes } => {
-                if generation != self.generation {
-                    return false;
-                }
-                if let (Ok(_), Some(w)) = (&doc, &self.worker) {
-                    w.took(generation);
-                }
-                self.opened(doc.map(|d| Doc::new(d.pages, d.outline, bytes.unwrap_or_default())));
+            Msg::Opened(doc) => {
+                self.opened(doc.map(|(d, bytes)| Doc::new(d.pages, d.outline, bytes)));
             }
-            Msg::Drawn { generation, seq, key, got } => {
-                self.seen = self.seen.max(seq);
-                if generation != self.generation {
-                    return false;
-                }
-                match (key, got) {
+            Msg::Drawn { seq, job, got } => {
+                self.seen = seq;
+                match (job, got) {
                     (Job::Draw(ask), Ok(Got::Pixels(px))) => self.drawn(ask, Ok(px)),
                     (Job::Draw(ask), Err(e)) => self.drawn(ask, Err(e)),
                     (Job::Text(page), got) => {
@@ -439,13 +435,13 @@ impl Viewer {
                 }
             }
         }
-        true
     }
 
     /// A file that fails while another document shows says why in a box and leaves that one be.
     fn opened(&mut self, doc: Result<Doc, OpenError>) {
         let dialog = std::mem::take(&mut self.from_dialog);
         let replacing = self.opening.take();
+        let opener = self.opener.take();
         match doc {
             Ok(mut doc) => {
                 doc.password = self.lock.opened();
@@ -453,6 +449,8 @@ impl Viewer {
                     self.forget();
                     self.path = Some(path);
                 }
+                self.worker = opener;
+                self.generation += 1;
                 if let Some(path) = &self.path {
                     self.recent.record(path);
                 }
@@ -479,7 +477,6 @@ impl Viewer {
                 };
                 self.lock.reset();
                 if replacing.is_some() {
-                    self.wants.clear();
                     self.fail(&text);
                     return;
                 }
@@ -506,15 +503,16 @@ impl Viewer {
         }
     }
 
+    /// True when a worker had an answer.
     fn drain(&mut self) -> bool {
-        let Some(rx) = self.msgs.take() else {
-            return false;
-        };
         let mut changed = false;
-        while let Ok(m) = rx.try_recv() {
-            changed |= self.handle(m);
+        let next = |v: &Viewer| {
+            [&v.worker, &v.opener].into_iter().flatten().find_map(|w| w.msgs.try_recv().ok())
+        };
+        while let Some(m) = next(self) {
+            self.handle(m);
+            changed = true;
         }
-        self.msgs = Some(rx);
         changed
     }
 
@@ -587,10 +585,8 @@ impl App for Viewer {
         (800, 600)
     }
 
-    fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        let (post, rx) = Poster::channel(waker);
-        self.worker = Some(Worker::spawn(Program::this(), DEADLINES, post));
-        self.msgs = Some(rx);
+    fn start(&mut self, waker: Waker) -> repriseapp::Start {
+        self.waker = Some(waker);
         self.load();
         repriseapp::Start::Continue
     }

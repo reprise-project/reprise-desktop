@@ -83,11 +83,8 @@ impl Viewer {
     }
 
     /// Hands the renderer the pictures the draw lacked and the pages' text, most wanted first,
-    /// when they changed; none while another file opens, whose renderer would draw them.
+    /// when they changed.
     fn want(&mut self, mut jobs: Vec<Job>) {
-        if self.opening.is_some() {
-            return;
-        }
         let mut seen = HashSet::new();
         jobs.retain(|j| {
             seen.insert(match *j {
@@ -95,14 +92,13 @@ impl Viewer {
                 Job::Text(page) => (page, None),
             })
         });
-        let wants: Vec<Want<Job>> = jobs.into_iter().map(|job| Want { key: job, job }).collect();
-        if wants == self.wants {
+        if jobs == self.wants {
             return;
         }
         if let Some(w) = &self.worker {
-            w.want(wants.clone(), self.seen);
+            w.want(jobs.clone(), self.seen);
         }
-        self.wants = wants;
+        self.wants = jobs;
     }
 
     /// The file being opened, also while a document shows.
