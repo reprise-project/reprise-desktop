@@ -72,12 +72,8 @@ fn a_session_s_status_and_client_follow_logind() {
     let row = |s: Session| Row { session: s, full_name: String::new(), viewer: None };
     let s = session("3", 1000, "u", 2);
     let locked_at_screen = Session { active: true, ..s.clone() };
-    assert_eq!(row(locked_at_screen).status(), Status::Locked);
-    assert_eq!(
-        row(s.clone()).status(),
-        Status::Disconnected,
-        "behind another session, locked or not"
-    );
+    assert_eq!(row(locked_at_screen).status(), "locked");
+    assert_eq!(row(s.clone()).status(), "disconnected", "behind another session, locked or not");
     let rdp = Session {
         remote: true,
         remote_host: "10.0.0.5".into(),
