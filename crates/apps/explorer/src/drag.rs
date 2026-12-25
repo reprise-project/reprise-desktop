@@ -109,7 +109,7 @@ pub(crate) enum Rest {
     /// A closed tab, by its [`crate::tabs::TabState::id`].
     Tab(u64),
     /// A collapsed Folders node with folders under it.
-    Node(treeview::Path),
+    Node(crate::foldertree::NodeRef),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -920,7 +920,7 @@ impl Explorer {
             let row = self.tree_row_at(x, y, ctx)?;
             let path = self.tree.visible().get(row)?.path.clone();
             let opens = self.tree.node(&path).is_some_and(|n| n.has_children && !n.expanded);
-            opens.then_some(Rest::Node(path))
+            self.node_at(&path).filter(|_| opens).map(Rest::Node)
         });
         if self.resting.as_ref().map(|(r, _)| r) != rest.as_ref() {
             self.resting = rest.map(|r| (r, Instant::now()));
@@ -949,14 +949,13 @@ impl Explorer {
                 };
                 self.switch_tab(tab, ctx)
             }
-            Rest::Node(path) => {
-                let row = self.tree.visible().iter().position(|r| r.path == path);
+            Rest::Node(node) => {
+                let row = (self.node_path(&node))
+                    .filter(|p| self.tree.node(p).is_some_and(|n| !n.expanded))
+                    .and_then(|p| self.tree.visible().iter().position(|r| r.path == p));
                 let (Some(i), Some(tl)) = (row, self.tree_layout(ctx)) else {
                     return Reply::none();
                 };
-                if self.tree.node(&path).is_none_or(|n| n.expanded) {
-                    return Reply::none();
-                }
                 if let Some(p) = self.tree.toggle(i, &tl).fill {
                     self.fill_node(p, ctx);
                 }

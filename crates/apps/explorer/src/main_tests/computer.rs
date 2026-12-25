@@ -1756,7 +1756,7 @@ fn eject_on_a_drives_node_acts_on_the_drive_its_menu_opened_on() {
         Some(reprisefs::udisks::Udisks::on(client)),
         &mut ctx,
     );
-    let node = (Place::Folder("/dev/sdz1".into()), vec![0]);
+    let node = (Place::Folder("/dev/sdz1".into()), 0);
     for (now, came_off) in [("Other", false), ("Stick", true)] {
         ex.volumes = stick_snapshot("Stick", "uuid-stick");
         ex.node_subject = Some(node.clone());

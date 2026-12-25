@@ -111,9 +111,11 @@ fn the_pickers_new_folder_and_rename_refill_the_folders_other_node() {
             panic!("the picker is up");
         };
         let at = b.bf.tree.selected.clone().expect("the picker picks the folder");
-        assert_eq!(foldertree::place_of(&b.bf.tree, &b.places, &at), Some(here));
+        assert_eq!(foldertree::place_of(&b.bf.tree, &b.places, &at).as_ref(), Some(&here));
         let node = b.bf.tree.node(&at).cloned().expect("the folder's node");
-        b.bf.tree.roots.push(node);
+        let id = b.places.len() as u64;
+        b.places.push(here);
+        b.bf.tree.roots.push(Node { id, ..node });
         vec![b.bf.tree.roots.len() - 1]
     };
     let twin_kids = |ex: &Explorer| -> Vec<String> {

@@ -292,6 +292,22 @@ impl TreeView {
         Some(n)
     }
 
+    /// Where the node with the host's handle `id` is.
+    pub fn path_to(&self, id: u64) -> Option<Path> {
+        fn walk(nodes: &[Node], id: u64, path: &mut Path) -> bool {
+            nodes.iter().enumerate().any(|(i, n)| {
+                path.push(i);
+                let found = n.id == id || walk(&n.children, id, path);
+                if !found {
+                    path.pop();
+                }
+                found
+            })
+        }
+        let mut path = Path::new();
+        walk(&self.roots, id, &mut path).then_some(path)
+    }
+
     /// Depth first, with `Style::Nav`'s gap rows. Built once per tree shape: a deep Folders pane is
     /// thousands of rows.
     pub fn visible(&self) -> Rc<Vec<VisibleRow>> {
