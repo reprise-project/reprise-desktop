@@ -578,8 +578,7 @@ pub fn scan(
     let mut followed =
         listing::follow_links(links.collect(), Look::of, listing::LINK_WAIT, None).into_iter();
     let (mut folders, mut files) = (Vec::new(), Vec::new());
-    for mut it in items {
-        it.describe(globs);
+    for it in items {
         let look = match has_look(&it) {
             true if it.is_link => followed.next().unwrap_or_default(),
             true => Look::of(&it.path),

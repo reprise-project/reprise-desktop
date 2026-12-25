@@ -314,13 +314,10 @@ fn read(
     sizes: [i32; 4],
 ) -> Read {
     let globs = reprisefs::apps::mime_globs();
-    let (mut rows, unread) = match reprisefs::listing::dialog_rows(&path, &globs, hidden, keep) {
+    let (rows, unread) = match reprisefs::listing::dialog_rows(&path, &globs, hidden, keep) {
         Ok(rows) => (rows, None),
         Err(e) => (Vec::new(), Some(e)),
     };
-    for r in &mut rows {
-        r.item.describe(&globs);
-    }
     let icons = ReadIcons::read(rows.iter().map(|r| &r.item), sizes, scale);
     let device = reprisefs::portable::mount_holding(&path);
     Read { path, rows, unread, icons, sizes, device }

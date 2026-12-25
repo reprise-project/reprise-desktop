@@ -221,7 +221,6 @@ mod tests {
             modified,
             mime: None,
             kind: if is_dir { "File folder" } else { "Text Document" }.into(),
-            describing: None,
             drive: None,
             mount_root: false,
             trashed: None,

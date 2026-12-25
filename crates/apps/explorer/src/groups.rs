@@ -376,7 +376,6 @@ mod tests {
             modified,
             mime: None,
             kind: kind.into(),
-            describing: None,
             drive: None,
             mount_root: false,
             takes_writes: false,

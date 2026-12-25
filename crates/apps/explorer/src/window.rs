@@ -1297,7 +1297,6 @@ mod tests {
             modified: Some(1_158_329_100),
             mime: None,
             kind: kind.to_string(),
-            describing: None,
             drive: None,
             mount_root: false,
             takes_writes: false,

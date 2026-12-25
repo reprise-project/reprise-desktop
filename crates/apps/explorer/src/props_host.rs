@@ -359,7 +359,6 @@ impl Explorer {
             p.sheet.tabs.open = i;
         }
         self.props = props;
-        self.land_type_reads(ctx);
         match (&read, self.props.as_ref().and_then(|p| p.set.clone())) {
             (SheetRead::Set(..), Some(set)) => self.walk_set_for_props(set, ctx),
             (SheetRead::One(g, _) | SheetRead::Bin(g, _), _) if g.drive.is_none() => {
@@ -430,7 +429,7 @@ impl Explorer {
             icon => icon,
         };
         if by_record {
-            (info.type_name, info.describing) = (facts.type_name.clone(), it.describing.clone());
+            info.type_name = facts.type_name.clone();
         }
         let icon = props_icon(sheet_icon, ICON_PX, waits, ctx);
         let page = bin_page(&facts, it.label(), icon);
@@ -1830,17 +1829,10 @@ impl SheetReader {
     /// Each of `chosen` (path and label) that answers, for the combined sheet.
     fn set(&self, chosen: &[(PathBuf, String)]) -> Vec<FileInfo> {
         let SheetReader { apps, globs, defaults, .. } = self;
-        // A set's Type line does not fill in later, so a type only home's database describes
-        // reads as the generic one.
         let glance = |(path, label): &(PathBuf, String)| {
-            let mut info =
-                reprisefs::props::glance_among(path, label, apps, globs, defaults.as_deref())
-                    .inspect_err(|e| log::warn!("properties: {}: {e}", path.display()))
-                    .ok()?;
-            if info.type_name.is_empty() {
-                info.type_name = reprisefs::props::generic_type_name(path);
-            }
-            Some(info)
+            reprisefs::props::glance_among(path, label, apps, globs, defaults.as_deref())
+                .inspect_err(|e| log::warn!("properties: {}: {e}", path.display()))
+                .ok()
         };
         chosen.iter().filter_map(glance).collect()
     }
@@ -1875,39 +1867,6 @@ pub(crate) fn menu_entry_in<'a>(
     (apps.iter())
         .filter(|e| e.id.as_str().ends_with(file.as_str()))
         .find(|e| reprisefs::apps::find_file_in(dirs, &e.id).as_deref() == Some(path))
-}
-
-/// Puts the description a read landed (None: the generic type) into the sheet's blank Type line
-/// or, for a symlink or a document's shortcut, its Target type.
-pub(crate) fn fill_type(p: &mut Props, described: Option<String>) -> bool {
-    use reprisefs::launcher::Kind;
-    use reprisekit::text::escape_mnemonic;
-    let generic = reprisefs::props::generic_type_name;
-    p.info.describing = None;
-    let target = (p.info.launcher.as_mut()).filter(|l| l.kind != Kind::Web);
-    if let Some(l) = target {
-        let to = l.opens().unwrap_or_else(|| PathBuf::from(&l.target));
-        l.target_type = described.unwrap_or_else(|| generic(&to));
-        let shown = escape_mnemonic(&l.target_type);
-        for page in &mut p.sheet.pages {
-            page.set_text("sc_type", &shown);
-        }
-        return true;
-    }
-    let text = match (described, &p.restore) {
-        (Some(d), _) => d,
-        // A Recycle Bin item keeps the generic type of its original name.
-        (None, Some(_)) => return false,
-        (None, None) => generic(&p.info.path),
-    };
-    // The Recycle Bin item's page shows its Type as plain lines, the General page as a label.
-    let shown = match p.restore {
-        Some(_) => text.clone(),
-        None => escape_mnemonic(&text),
-    };
-    p.general_mut().set_text("v_type", &shown);
-    p.info.type_name = text;
-    true
 }
 
 /// The sheet's picture of `icon`: the first name the theme has that decodes, a blank

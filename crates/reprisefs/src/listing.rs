@@ -38,8 +38,6 @@ pub struct Item {
     pub mime: Option<String>,
     /// The Type column's text.
     pub kind: String,
-    /// A type only home's mime database can describe: `kind` is generic until [`Item::describe`].
-    pub describing: Option<String>,
     pub drive: Option<crate::places::DriveKind>,
     /// A file system is mounted here, or it is a row of Computer for a folder of another person. It
     /// may never answer, so the listing gives its cached attributes and reads nothing inside it.
@@ -60,13 +58,6 @@ pub struct Item {
 }
 
 impl Item {
-    /// Reads the description [`Item::describing`] names, which may wait on home's mime database.
-    pub fn describe(&mut self, db: &MimeDb) {
-        if let Some(d) = self.describing.take().and_then(|m| db.description(&m)) {
-            self.kind = d;
-        }
-    }
-
     /// A shortcut's own name, a Recycle Bin item's original one, else the file name.
     pub fn label(&self) -> &str {
         match (&self.shortcut, &self.trashed) {
@@ -130,8 +121,7 @@ pub fn read_bin(dir: &Path, globs: &MimeDb) -> Vec<Item> {
             && it.shortcut.is_none()
         {
             it.mime = (!globs.is_empty()).then(|| globs.mime_of_name(&t.name)).flatten();
-            (it.kind, it.describing) =
-                kind_outside_home(globs, Path::new(&t.name), false, it.mime.as_deref());
+            it.kind = kind_text_in(globs, Path::new(&t.name), false, it.mime.as_deref());
         }
     }
     items
@@ -602,15 +592,9 @@ fn item_with(
         && mime.as_deref() == Some("application/zip")
         && crate::archive::zip_flags_encryption(p);
     let shortcut = shortcut.map(Box::new);
-    let (kind, describing) = match is_link && gone {
-        true => (broken_shortcut_text(), None),
-        false => type_text_outside_home(
-            globs,
-            p,
-            (is_dir, is_link),
-            shortcut.as_deref(),
-            mime.as_deref(),
-        ),
+    let kind = match is_link && gone {
+        true => broken_shortcut_text(),
+        false => type_text(globs, p, (is_dir, is_link), shortcut.as_deref(), mime.as_deref()),
     };
     Item {
         name,
@@ -626,7 +610,6 @@ fn item_with(
         changed,
         mime,
         kind,
-        describing,
         drive: None,
         mount_root,
         takes_writes,
@@ -776,20 +759,19 @@ pub fn web_shortcut_text() -> String {
     tr!("type-web-shortcut")
 }
 
-/// The Type column's text for `p` and [`Item::describing`]: a shortcut's own (a symlink is one),
-/// else [`kind_outside_home`].
-fn type_text_outside_home(
+/// The Type column's text for `p`: a shortcut's own (a symlink is one), else [`kind_text_in`].
+fn type_text(
     globs: &MimeDb,
     p: &Path,
     (is_dir, is_link): (bool, bool),
     shortcut: Option<&crate::apps::Shortcut>,
     mime: Option<&str>,
-) -> (String, Option<String>) {
+) -> String {
     match shortcut {
-        Some(crate::apps::Shortcut::Link(_)) => (web_shortcut_text(), None),
-        Some(crate::apps::Shortcut::App(_)) => (shortcut_text(), None),
-        None if is_link => (shortcut_text(), None),
-        None => kind_outside_home(globs, p, is_dir, mime),
+        Some(crate::apps::Shortcut::Link(_)) => web_shortcut_text(),
+        Some(crate::apps::Shortcut::App(_)) => shortcut_text(),
+        None if is_link => shortcut_text(),
+        None => kind_text_in(globs, p, is_dir, mime),
     }
 }
 
@@ -799,38 +781,6 @@ pub fn kind_text_in(db: &MimeDb, path: &Path, is_dir: bool, mime: Option<&str>) 
         return tr!("type-folder");
     }
     mime.and_then(|m| db.description(m)).unwrap_or_else(|| props::generic_type_name(path))
-}
-
-/// [`kind_text_in`] with no read under home: None while only the user's mime database could
-/// describe `mime` ([`MimeDb::description_outside_home`]).
-pub fn kind_text_outside_home(
-    db: &MimeDb,
-    path: &Path,
-    is_dir: bool,
-    mime: Option<&str>,
-) -> Option<String> {
-    if is_dir {
-        return Some(tr!("type-folder"));
-    }
-    let described = match mime {
-        Some(m) => db.description_outside_home(m)?,
-        None => None,
-    };
-    Some(described.unwrap_or_else(|| props::generic_type_name(path)))
-}
-
-/// A listing's type text and [`Item::describing`]: [`kind_text_outside_home`]'s, or the generic
-/// type and `mime` while only home's mime database could describe it.
-pub fn kind_outside_home(
-    db: &MimeDb,
-    path: &Path,
-    is_dir: bool,
-    mime: Option<&str>,
-) -> (String, Option<String>) {
-    match kind_text_outside_home(db, path, is_dir, mime) {
-        Some(text) => (text, None),
-        None => (props::generic_type_name(path), mime.map(str::to_string)),
-    }
 }
 
 /// The Date Modified text.
@@ -843,11 +793,11 @@ pub fn date_text(secs: i64, is_12h: bool) -> String {
 mod tests {
     use super::*;
     #[test]
-    fn a_type_only_homes_database_describes_lists_as_the_generic_type_until_it_is_read() {
+    fn a_type_only_homes_database_describes_lists_as_the_generic_type_while_home_does_not_answer() {
         const INSIDE: &str = "REPRISE_LISTING_HOME_TYPE_TEST";
         if std::env::var_os(INSIDE).is_none() {
             crate::testfs::in_own_namespace(
-                "listing::tests::a_type_only_homes_database_describes_lists_as_the_generic_type_until_it_is_read",
+                "listing::tests::a_type_only_homes_database_describes_lists_as_the_generic_type_while_home_does_not_answer",
                 INSIDE,
             );
             return;
@@ -866,33 +816,15 @@ mod tests {
         std::fs::write(local.join("notes.rhome"), "x").unwrap();
         std::os::unix::fs::symlink("notes.rhome", local.join("link")).unwrap();
         let db = Arc::new(MimeDb::parse(["50:application/x-reprise-home:*.rhome\n"]));
-        let kinds = |items: &[Item]| -> Vec<(String, Option<String>)> {
-            (items.iter().map(|it| (it.kind.clone(), it.describing.clone()))).collect()
+        let kinds = {
+            let (db, local) = (db.clone(), local.clone());
+            move || read_dir(&local, &db).into_iter().map(|it| it.kind).collect::<Vec<_>>()
         };
         let Some(stopped) = crate::testfs::StoppedMount::over(&home) else {
             return;
         };
-        let mut listed = {
-            let (db, local) = (db.clone(), local.clone());
-            crate::testfs::within(move || read_dir(&local, &db))
-        };
-        let pending = Some("application/x-reprise-home".to_string());
-        assert_eq!(
-            kinds(&listed),
-            [(shortcut_text(), None), ("RHOME File".to_string(), pending)],
-            "the link, then the file by its generic type"
-        );
-        let system = t.path().join("system/mime/application/x-reprise-home.xml");
-        std::fs::create_dir_all(system.parent().unwrap()).unwrap();
-        let xml =
-            "<mime-type type=\"application/x-reprise-home\">\n<comment>System Notes</comment>\n";
-        std::fs::write(&system, xml).unwrap();
-        let again = {
-            let (db, local) = (db.clone(), local.clone());
-            crate::testfs::within(move || read_dir(&local, &db))
-        };
-        assert_eq!(kinds(&again), kinds(&listed), "the system's folders are read once per type");
-        std::fs::remove_file(&system).unwrap();
+        let unread = crate::testfs::within(kinds.clone());
+        assert_eq!(unread, [shortcut_text(), "RHOME File".to_string()], "the link first");
         drop(stopped);
 
         let described = home.join(".local/share/mime/application/x-reprise-home.xml");
@@ -900,10 +832,12 @@ mod tests {
         let xml =
             "<mime-type type=\"application/x-reprise-home\">\n<comment>Home Notes</comment>\n";
         std::fs::write(&described, xml).unwrap();
-        listed.iter_mut().for_each(|it| it.describe(&db));
-        let read = [(shortcut_text(), None), ("Home Notes".to_string(), None)];
-        assert_eq!(kinds(&listed), read);
-        assert_eq!(kinds(&read_dir(&local, &db)), read, "the read is kept");
+        // The read given up on ends now that home answers.
+        let until = Instant::now() + Duration::from_secs(10);
+        while kinds() != [shortcut_text(), "Home Notes".to_string()] {
+            assert!(Instant::now() < until, "a later listing has the text");
+            std::thread::yield_now();
+        }
     }
 
     #[test]
