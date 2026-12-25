@@ -7,7 +7,7 @@ use super::tint::{Recolour, Surface};
 use super::{SWATCHES, Settings};
 use crate::art::glyph::Glyph;
 use crate::raster::Canvas;
-use crate::shape::{self, Px, Stops, centre, over, pack, rounded, smooth};
+use crate::shape::{self, Px, Stops, centre, hsv, hsv_of, over, pack, rgb_of, rounded, smooth};
 use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
 
@@ -251,43 +251,9 @@ pub(super) struct Hue {
     scale: f64,
 }
 
-fn hsv(c: [f64; 3]) -> (f64, f64, f64) {
-    let hi = c[0].max(c[1]).max(c[2]);
-    let lo = c[0].min(c[1]).min(c[2]);
-    let d = hi - lo;
-    let h = if d == 0.0 {
-        0.0
-    } else if hi == c[0] {
-        60.0 * ((c[1] - c[2]) / d).rem_euclid(6.0)
-    } else if hi == c[1] {
-        60.0 * ((c[2] - c[0]) / d + 2.0)
-    } else {
-        60.0 * ((c[0] - c[1]) / d + 4.0)
-    };
-    let s = if hi == 0.0 { 0.0 } else { d / hi };
-    (h, s, hi / 255.0)
-}
-
-fn rgb((h, s, v): (f64, f64, f64)) -> [f64; 3] {
-    let h = h.rem_euclid(360.0) / 60.0;
-    let c = v * s;
-    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
-    let (r, g, b) = match h as i32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = v - c;
-    [r, g, b].map(|u| (u + m) * 255.0)
-}
-
 impl Hue {
     pub(super) fn to(c: Color) -> Hue {
-        let of = |c: Color| hsv([c.r, c.g, c.b].map(f64::from));
-        let ((h0, s0, _), (h1, s1, _)) = (of(SWATCHES[0].color), of(c));
+        let ((h0, s0, _), (h1, s1, _)) = (hsv_of(SWATCHES[0].color), hsv_of(c));
         if c == SWATCHES[0].color {
             return Hue { turn: 0.0, scale: 1.0 };
         }
@@ -299,7 +265,7 @@ impl Hue {
             return c;
         }
         let (h, s, v) = hsv(c);
-        rgb((h + self.turn, (s * self.scale).min(1.0), v))
+        rgb_of((h + self.turn, (s * self.scale).min(1.0), v))
     }
 
     fn layer(&self, p: Px) -> Px {
@@ -673,7 +639,8 @@ fn frames_of_shape(
     PartImage::new(c, &states, n)
 }
 
-const GROUP_FRAMES: [(State, Option<usize>); 11] = [
+/// Which cell is lit, if one is.
+pub(super) const GROUP_FRAMES: [(State, Option<usize>); 11] = [
     (State::Normal, None),
     (State::Inactive, None),
     (State::Hot, Some(0)),
@@ -719,7 +686,7 @@ pub fn min_close(s: &Settings, n: i32) -> PartImage {
     frames(s, MIN_CLOSE, &HELP_FRAMES, false, (0, n))
 }
 
-const HELP_FRAMES: [(State, Option<usize>); 8] = [
+pub(super) const HELP_FRAMES: [(State, Option<usize>); 8] = [
     (State::Normal, None),
     (State::Inactive, None),
     (State::Hot, Some(0)),

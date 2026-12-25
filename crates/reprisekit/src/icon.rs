@@ -249,16 +249,7 @@ pub fn inked_greys(icon: &Canvas, ink: Color) -> Option<Canvas> {
 
 /// Degrees; 0 for a grey.
 fn hue(p: u32) -> f64 {
-    let [r, g, b] = [16, 8, 0].map(|s| f64::from((p >> s) & 0xFF));
-    let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
-    let d = hi - lo;
-    let h = match () {
-        _ if d == 0.0 => 0.0,
-        _ if hi == r => (g - b) / d,
-        _ if hi == g => 2.0 + (b - r) / d,
-        _ => 4.0 + (r - g) / d,
-    };
-    (60.0 * h).rem_euclid(360.0)
+    crate::shape::hsv([16, 8, 0].map(|s| f64::from((p >> s) & 0xFF))).0
 }
 
 pub fn inked(icon: &Canvas, ink: Color) -> Canvas {

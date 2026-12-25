@@ -1,5 +1,6 @@
 //! Reprise Glass's Square frame (`[glass] frame = "square"`): square corners, flat caption buttons.
 
+use super::buttons::{GROUP_FRAMES, HELP_FRAMES};
 use super::glyph;
 use super::shadow;
 use crate::art::glyph::Glyph;
@@ -238,22 +239,6 @@ fn edge_alpha(dots: &[(i32, i32, f64)], r: Rect, peak: u8, n: i32) -> Vec<(i32, 
     out
 }
 
-/// As `Part::CaptionGroup` lists them: the state and, for a one-button state, which button is lit
-/// (0 minimize, 1 maximize, 2 close).
-const GROUP_FRAMES: [(State, Option<usize>); 11] = [
-    (State::Normal, None),
-    (State::Inactive, None),
-    (State::Hot, Some(0)),
-    (State::Hot, Some(1)),
-    (State::Hot, Some(2)),
-    (State::Pressed, Some(0)),
-    (State::Pressed, Some(1)),
-    (State::Pressed, Some(2)),
-    (State::InactiveHot, Some(0)),
-    (State::InactiveHot, Some(1)),
-    (State::InactiveHot, Some(2)),
-];
-
 fn lit_of(state: State) -> (Lit, bool) {
     match state {
         State::Hot => (Lit::Hot, true),
@@ -275,22 +260,10 @@ fn group(ink: &Ink, maximized: bool, grow: i32, n: i32) -> PartImage {
     strip(ink, &cells, (place.height, grow), &GROUP_FRAMES, n)
 }
 
-/// Minimize and close only, for `Part::MinCloseGroup`.
-const MIN_CLOSE_FRAMES: [(State, Option<usize>); 8] = [
-    (State::Normal, None),
-    (State::Inactive, None),
-    (State::Hot, Some(0)),
-    (State::Hot, Some(1)),
-    (State::Pressed, Some(0)),
-    (State::Pressed, Some(1)),
-    (State::InactiveHot, Some(0)),
-    (State::InactiveHot, Some(1)),
-];
-
 fn min_close(ink: &Ink, grow: i32, n: i32) -> PartImage {
     let g = CAPTION_GROUP.grown(grow);
     let cells = [(Glyph::Minimize, g.widths[0]), (Glyph::Close, g.widths[2])];
-    strip(ink, &cells, (g.restored.height, grow), &MIN_CLOSE_FRAMES, n)
+    strip(ink, &cells, (g.restored.height, grow), &HELP_FRAMES, n)
 }
 
 /// `cells` (glyph, width) side by side, filled [`FILL_H`] + `grow` rows from the bottom, one frame

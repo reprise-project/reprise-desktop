@@ -10,8 +10,8 @@ use crate::pointer::{Interaction, Lit, lit_of};
 use crate::powerpanel::{BORDER, Choice, ICON, Layout, Panel, Part, SEPARATOR};
 use crate::raster::{Canvas, Rect};
 use crate::shape::{
-    self, CLEAR, Px, Stops, centre, ellipse, over, polygon, premul, radial, rounded, rounded4,
-    shares, stroke,
+    self, CLEAR, Px, Stops, centre, ellipse, hsv_of, over, polygon, premul, radial, rgb_of,
+    rounded, rounded4, shares, stroke,
 };
 use crate::style::{State, TextSpec};
 use crate::text::{Align, TextRenderer};
@@ -52,7 +52,9 @@ fn greyed_label(back: &Canvas, label: Rect) -> Color {
 }
 
 fn inks(v: Tone) -> Inks {
-    let (h, s, _) = hsl_of(v.scheme().system.active_title);
+    let (h, s, value) = hsv_of(v.scheme().system.active_title);
+    // From HSV's saturation to HSL's.
+    let s = value * s / (1.0 - (value * (2.0 - s) - 1.0).abs());
     Inks {
         band: hsl(h, s, BAND_L),
         edge: hsl(h, s * LIT_EDGE.0, LIT_EDGE.1),
@@ -75,39 +77,11 @@ fn at_luminance(h: f64, s: f64, lum: f64) -> Color {
     hsl(h, s, hi)
 }
 
-fn hsl_of(c: Color) -> (f64, f64, f64) {
-    let [r, g, b] = [c.r, c.g, c.b].map(|v| f64::from(v) / 255.0);
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let l = (max + min) / 2.0;
-    let d = max - min;
-    if d == 0.0 {
-        return (0.0, 0.0, l);
-    }
-    let s = d / (1.0 - (2.0 * l - 1.0).abs());
-    let h = if max == r {
-        ((g - b) / d).rem_euclid(6.0)
-    } else if max == g {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    (h * 60.0, s.min(1.0), l)
-}
-
+/// Lightness is never 0.
 fn hsl(h: f64, s: f64, l: f64) -> Color {
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
-    let (r, g, b) = match (h / 60.0) as i32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = l - c / 2.0;
-    let ch = |v: f64| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
-    Color::rgb(ch(r), ch(g), ch(b))
+    let v = l + s * l.min(1.0 - l);
+    let [r, g, b] = rgb_of((h, 2.0 * (1.0 - l / v), v)).map(|v| v.round() as u8);
+    Color::rgb(r, g, b)
 }
 
 fn mix(a: Color, b: Color, k: f64) -> Color {
