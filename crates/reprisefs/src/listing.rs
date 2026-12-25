@@ -160,8 +160,8 @@ fn folder_of(link: &Path) -> PathBuf {
     link.parent().unwrap_or(Path::new("/")).to_path_buf()
 }
 
-/// Folders that listed a link unfollowed are due a fresh listing once the blocked follow returns;
-/// [`Relist::take`] gives them. Dropping it stops the calls.
+/// Folders to list again: one that listed a link unfollowed, once that follow returns, and one that
+/// holds a file whose gvfs metadata changed. Dropping it stops the calls.
 pub struct Relist(Arc<Listener>);
 
 struct Listener {
@@ -172,8 +172,9 @@ struct Listener {
 static RELISTS: Mutex<Vec<std::sync::Weak<Listener>>> = Mutex::new(Vec::new());
 
 impl Relist {
-    /// `wake` runs on the thread whose follow returned, so it only wakes the host's loop.
+    /// `wake` runs on the thread that found the folder due, so it only wakes the host's loop.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Relist {
+        crate::gvfsmeta::follow();
         let l = Arc::new(Listener { due: Mutex::default(), wake: Box::new(wake) });
         let mut all = lock(&RELISTS);
         all.retain(|w| w.strong_count() > 0);
@@ -186,7 +187,7 @@ impl Relist {
     }
 }
 
-fn relist(dirs: BTreeSet<PathBuf>) {
+pub(crate) fn relist(dirs: BTreeSet<PathBuf>) {
     if dirs.is_empty() {
         return;
     }

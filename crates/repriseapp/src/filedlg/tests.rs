@@ -828,7 +828,7 @@ fn a_paste_that_moves_files_of_type_lists_its_rows_before_the_next_event() {
 }
 
 #[test]
-fn a_metadata_change_in_the_folder_shown_reads_it_again() {
+fn only_the_folder_shown_is_read_again() {
     let t = tmp("gvfs");
     let mut h = host_in(&t);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
@@ -840,11 +840,10 @@ fn a_metadata_change_in_the_folder_shown_reads_it_again() {
         multiple: false,
     });
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
-    let none = BTreeSet::new();
-    h.read_again(&none, &BTreeSet::from([PathBuf::from("/srv/elsewhere/sub")]));
+    h.read_again(&BTreeSet::from([PathBuf::from("/srv/elsewhere")]));
     assert!(h.reading.is_none(), "a change in another folder is left");
-    h.read_again(&none, &BTreeSet::from([t.join("sub")]));
-    assert!(h.reading.is_some(), "a change to a subfolder reads the folder again");
+    h.read_again(&BTreeSet::from([t.clone()]));
+    assert!(h.reading.is_some());
     std::fs::remove_dir_all(&t).ok();
 }
 

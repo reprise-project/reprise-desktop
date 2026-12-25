@@ -730,10 +730,8 @@ pub struct Host {
     listed_theme: Option<Arc<IconTheme>>,
     /// The shown folder read again for a new icon theme's icons ([`Host::restyle`]).
     restyling: Option<Job<Read>>,
-    /// The last [`Host::list`] and how to start it again: a link it listed unfollowed that
-    /// answers since (`relist`), a gvfs metadata change in the folder (`gvfs`, a folder icon
-    /// `gio set` gives), or an entry made, deleted or renamed in it (`watch`), reads the folder
-    /// anew.
+    /// The last [`Host::list`] and how to start it again, once `relist` or `watch` finds the folder
+    /// due.
     again: Option<(ReadKey, PathBuf, StartRead)>,
     watch: Option<reprisefs::folderwatch::Watch>,
     /// The folder shown when `watch` saw it go, and the nearest folder at or above where it went
@@ -742,7 +740,6 @@ pub struct Host {
     /// The folder `watch` is on.
     watched: Option<PathBuf>,
     relist: Option<reprisefs::listing::Relist>,
-    gvfs: Option<reprisefs::gvfsmeta::Changes>,
     /// A typed path whose folders did not answer within [`RESOLVE_WAIT`]; the next resolve of the
     /// same path takes its answer instead of starting another probe.
     probing: Option<(PathBuf, Job<Probed>)>,
@@ -1315,10 +1312,6 @@ impl Host {
             let wake = wake.clone();
             reprisefs::listing::Relist::new(move || wake.wake())
         });
-        self.gvfs.get_or_insert_with(|| {
-            let wake = wake.clone();
-            reprisefs::gvfsmeta::Changes::new(move || wake.wake())
-        });
         if self.watch.is_none() {
             let wake = wake.clone();
             match reprisefs::folderwatch::Watch::new(move || wake.wake()) {
@@ -1831,7 +1824,7 @@ impl Host {
     fn refresh(&mut self) {
         if let Some((_, path, _)) = &self.again {
             let due = BTreeSet::from([path.clone()]);
-            self.read_again(&due, &BTreeSet::new());
+            self.read_again(&due);
         }
     }
 
@@ -2136,21 +2129,20 @@ impl Host {
     /// metadata changed for a file in it, or the watch saw an entry in it change.
     fn read_due(&mut self) {
         let mut due = self.relist.as_ref().map(|r| r.take()).unwrap_or_default();
-        let changed = self.gvfs.as_ref().map(|g| g.take()).unwrap_or_default();
         if self.watch.as_mut().is_some_and(|w| w.take_changed())
             && let Some(dir) = &self.watched
         {
             due.insert(dir.clone());
         }
-        self.read_again(&due, &changed);
+        self.read_again(&due);
     }
 
-    /// Reads the last listed folder again when it is one of `due` or holds one of `changed`,
-    /// unless a read is under way already.
-    fn read_again(&mut self, due: &BTreeSet<PathBuf>, changed: &BTreeSet<PathBuf>) {
+    /// Reads the last listed folder again when it is one of `due`, unless a read is under way
+    /// already.
+    fn read_again(&mut self, due: &BTreeSet<PathBuf>) {
         if self.reading.is_none()
             && let Some((key, path, start)) = &self.again
-            && (due.contains(path) || changed.iter().any(|f| f.parent() == Some(path)))
+            && due.contains(path)
         {
             self.reading = Some((key.clone(), start(path, key.hidden)));
         }

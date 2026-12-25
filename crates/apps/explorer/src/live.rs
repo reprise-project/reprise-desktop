@@ -531,9 +531,6 @@ impl Explorer {
             return put.unwrap_or_default().and(r).and(drawn(dirty));
         }
         let due = self.relist.take();
-        let metadata = self.gvfs.take();
-        let holders: BTreeSet<PathBuf> =
-            (metadata.iter()).filter_map(|f| f.parent().map(Path::to_path_buf)).collect();
         // Subfolders that came or went under an open Folders node. While an Undo or Redo renames a
         // folder holding one they wait, so none closes the node before it follows the new name.
         let regrown =
@@ -547,7 +544,7 @@ impl Explorer {
             self.tree_watched.clear();
         }
         let mut picker = false;
-        for dir in holders.iter().chain(&regrown).collect::<BTreeSet<_>>() {
+        for dir in due.iter().chain(&regrown).collect::<BTreeSet<_>>() {
             let place = Place::from_path(dir);
             self.refill_tree_node(&place, ctx);
             picker |= self.refill_browse_node(&place, ctx);
@@ -556,16 +553,14 @@ impl Explorer {
             true => Some(put.unwrap_or_default().and(Reply::redraw_all())),
             false => put,
         };
-        dirty |= !holders.is_empty() || !regrown.is_empty();
+        dirty |= !due.is_empty() || !regrown.is_empty();
         let shown = self.place.path();
         let watched = self.watch.as_mut().is_some_and(|w| w.take_changed());
         let timed = self.archives.take_timed();
         let retimed = matches!(&self.place, Place::Archive(file, _) if timed.contains(file));
         let homes = self.place == Place::Computer && self.late_homes.take();
-        let relisted = broken
-            || retimed
-            || homes
-            || shown.as_ref().is_some_and(|p| due.contains(p) || holders.contains(p));
+        let relisted =
+            broken || retimed || homes || shown.as_ref().is_some_and(|p| due.contains(p));
         // A folder made or removed here gives or takes its Folders node's +; the refresh reads
         // the node again itself.
         if (watched || relisted) && !self.search.hold_change() {

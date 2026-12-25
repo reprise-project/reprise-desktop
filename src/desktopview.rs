@@ -15,7 +15,7 @@ mod select;
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use reprisefs::{apps, places, sendto};
@@ -367,7 +367,6 @@ fn set_up(
     let watch = match DirWatch::on_loop(&state.handle, State::desktop_watch_ready) {
         Ok(w) => {
             mounts_on_loop(state);
-            gvfs_on_loop(state);
             Some(w)
         }
         Err(e) => {
@@ -490,21 +489,6 @@ fn create_with(
     });
 }
 
-/// Rescan the desktop when gvfs metadata changes for a file in its folder: a folder icon Nautilus
-/// or `gio set` sets.
-fn gvfs_on_loop(state: &mut State) {
-    on_ping(&state.handle, "desktop icons", |ping| {
-        let changes = reprisefs::gvfsmeta::Changes::new(move || ping.ping());
-        move |state| {
-            let folders: BTreeSet<PathBuf> =
-                (changes.take().iter()).filter_map(|f| f.parent().map(Path::to_path_buf)).collect();
-            if (state.desktop.as_ref()).is_some_and(|v| folders.contains(&v.dir)) {
-                state.settle_rescan();
-            }
-        }
-    });
-}
-
 /// A drive mounted later has its trash watched. `/proc/self/mounts` wakes its pollers on every
 /// mount change and is always readable, so only edge mode tells the changes apart.
 fn mounts_on_loop(state: &mut State) {
@@ -523,7 +507,7 @@ fn mounts_on_loop(state: &mut State) {
     }
 }
 
-/// Lists the desktop again when its folder listed a link unfollowed whose target has since answered.
+/// Lists the desktop again when its folder is due it ([`reprisefs::listing::Relist`]).
 pub fn relist_on_loop(state: &mut State) {
     on_ping(&state.handle, "desktop icons", |ping| {
         let relist = reprisefs::listing::Relist::new(move || ping.ping());
