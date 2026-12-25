@@ -398,10 +398,9 @@ impl State {
                 self.interaction = Interaction::Idle;
                 let before = std::mem::take(&mut self.bar_shared.row_before);
                 // The drop moves the window, so the row goes back to its order before the drag.
-                let key = match drop {
-                    Some(_) => self.put_row_places(tree, key, before),
-                    None => key,
-                };
+                if drop.is_some() {
+                    self.put_row_places(tree, key, before);
+                }
                 self.slide_release(tree);
                 self.quick_store_order();
                 if let Some(n) = drop {
@@ -532,11 +531,7 @@ impl State {
         }
         self.anchor_units(moved);
         self.redraw_taskbars();
-        // A pin is named by its place in the order.
-        let Some(key) = crate::taskbar::pin_renamed(key, &order) else {
-            return i;
-        };
-        self.slide_row_moved(tree, &before, &order, key);
+        self.slide_row_moved(tree, &before, key);
         self.bar(tree).and_then(|b| crate::taskbar::find_task(&b.slots, &key)).unwrap_or(i)
     }
 
@@ -546,7 +541,6 @@ impl State {
             std::mem::take(&mut self.quicklaunch).into_iter().map(Some).collect();
         self.quicklaunch = order.iter().filter_map(|&k| old[k].take()).collect();
         self.bar_shared.quick_moved = true;
-        self.pins_reordered(order);
     }
 
     fn row_places(&self) -> super::RowPlaces {
@@ -559,14 +553,8 @@ impl State {
         }
     }
 
-    /// Pins, windows and dialogs that came since `p` was taken go after the others. Returns `key`
-    /// named by the pins' new order.
-    fn put_row_places(
-        &mut self,
-        tree: TreeId,
-        key: TaskKey<WindowId>,
-        p: super::RowPlaces,
-    ) -> TaskKey<WindowId> {
+    /// Pins, windows and dialogs that came since `p` was taken go after the others.
+    fn put_row_places(&mut self, tree: TreeId, key: TaskKey<WindowId>, p: super::RowPlaces) {
         let before = self.bar(tree).map(taskslide::row).unwrap_or_default();
         let mut taken = vec![false; self.quicklaunch.len()];
         let mut order: Vec<usize> = (p.pins.iter())
@@ -609,9 +597,7 @@ impl State {
         }
         crate::session::rerank(self);
         self.redraw_taskbars();
-        let key = crate::taskbar::pin_renamed(key, &order).unwrap_or(key);
-        self.slide_row_moved(tree, &before, &order, key);
-        key
+        self.slide_row_moved(tree, &before, key);
     }
 
     /// The Quick Launch slot for `n` launchers dropped into `gap`, and the unpinned buttons with
@@ -644,23 +630,6 @@ impl State {
                 v.anchor = anchor;
                 v.seq = seq;
             }
-        }
-    }
-
-    fn pins_reordered(&mut self, order: &[usize]) {
-        for b in &mut self.bars {
-            crate::taskbar::pins_renamed(
-                &mut b.task_hot,
-                &mut b.task_float,
-                &mut b.task_slides,
-                order,
-            );
-        }
-        self.task_preview.pins_reordered(order);
-        if let Interaction::TaskPress { key, .. } = &mut self.interaction
-            && let Some(k) = crate::taskbar::pin_renamed(*key, order)
-        {
-            *key = k;
         }
     }
 

@@ -264,23 +264,12 @@ fn slide_state(bar: &mut Bar, now: Instant) -> (Vec<i32>, Option<(usize, i32)>) 
 }
 
 impl State {
-    /// `old` is the row before the drag moved it ([`row`]), and `order` the pins' old indices in
-    /// new order. Each button outside the `dragged` unit whose x changed slides from where it is
-    /// drawn.
-    pub fn slide_row_moved(
-        &mut self,
-        tree: TreeId,
-        old: &[(Key, i32)],
-        order: &[usize],
-        dragged: Key,
-    ) {
+    /// `old` is the row before the drag moved it ([`row`]). Each button outside the `dragged` unit
+    /// whose x changed slides from where it is drawn.
+    pub fn slide_row_moved(&mut self, tree: TreeId, old: &[(Key, i32)], dragged: Key) {
         if !self.config.effects.taskbar_slide {
             return;
         }
-        let old: Vec<(Key, i32)> = old
-            .iter()
-            .filter_map(|&(k, x)| Some((crate::taskbar::pin_renamed(k, order)?, x)))
-            .collect();
         let now = crate::animclock::now();
         let Some(bar) = self.bar_mut(tree) else {
             return;
@@ -292,7 +281,7 @@ impl State {
             .unwrap_or_default();
         bar.task_slides.retain(|(k, _)| !unit.contains(k));
         let mut started = false;
-        for (k, from, to) in crate::taskbar::moved_buttons(&old, &row(bar)) {
+        for (k, from, to) in crate::taskbar::moved_buttons(old, &row(bar)) {
             if k == dragged || unit.contains(&k) {
                 continue;
             }

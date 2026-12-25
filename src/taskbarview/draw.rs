@@ -1,4 +1,10 @@
-use std::{borrow::Cow, collections::HashSet, sync::Arc, time::Instant};
+use std::{
+    borrow::Cow,
+    collections::HashSet,
+    hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
+    sync::Arc,
+    time::Instant,
+};
 
 use reprisekit::taskbar::{Attention, BarSpan, ClockText, StateDamage};
 use reprisescene::{Input, NodeId, TreeId};
@@ -308,10 +314,12 @@ impl State {
                 _ => None,
             }
         });
+        let by_file = BuildHasherDefault::<DefaultHasher>::default();
         bar.slots = (slots.iter())
             .map(|s| crate::taskbar::Slot {
                 windows: s.windows.iter().map(|&i| windows[i]).collect(),
                 pin: s.pin,
+                pin_id: s.pin.map(|k| by_file.hash_one(&self.quicklaunch[k].file)),
                 run: match (group, s.pin, s.windows.first()) {
                     (true, None, Some(&w)) => apps.get(w).filter(|a| !a.is_empty()).cloned(),
                     _ => None,

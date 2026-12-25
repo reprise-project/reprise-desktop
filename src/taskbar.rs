@@ -243,6 +243,8 @@ pub fn next_seq() -> u64 {
 pub struct Slot<W = usize> {
     pub windows: Vec<W>,
     pub pin: Option<usize>,
+    /// On the bar, a hash of the pin's file name, which no pin beside it changes.
+    pub pin_id: Option<u64>,
     pub run: Option<String>,
     pub dialog: Option<u64>,
 }
@@ -768,29 +770,6 @@ pub fn row_change<W: PartialEq + Copy>(
     Some(RowChange { slides, wrapped, added, removed })
 }
 
-/// `order` holds the pins' old indices in new order; None for a pin absent from it.
-pub fn pin_renamed<W>(key: TaskKey<W>, order: &[usize]) -> Option<TaskKey<W>> {
-    match key {
-        TaskKey::Pin(k) => order.iter().position(|&o| o == k).map(TaskKey::Pin),
-        other => Some(other),
-    }
-}
-
-/// [`pin_renamed`] for a bar's pin-keyed state; a pin gone from `order` drops out.
-pub fn pins_renamed<W: Copy, S>(
-    hot: &mut Option<TaskKey<W>>,
-    float: &mut Option<(TaskKey<W>, S)>,
-    slides: &mut Vec<(TaskKey<W>, S)>,
-    order: &[usize],
-) {
-    *hot = hot.and_then(|k| pin_renamed(k, order));
-    *float = float.take().and_then(|(k, s)| Some((pin_renamed(k, order)?, s)));
-    *slides = std::mem::take(slides)
-        .into_iter()
-        .filter_map(|(k, s)| Some((pin_renamed(k, order)?, s)))
-        .collect();
-}
-
 /// Where dragged button `i` is drawn along the bar: under `pointer`, grabbed `grab` px in, its
 /// `unit` inside the row's span. None for a stale `i`.
 pub fn float_x(
@@ -865,7 +844,8 @@ pub fn spot_fade<K: PartialEq>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskKey<W> {
     Window(W),
-    Pin(usize),
+    /// Its [`Slot::pin_id`].
+    Pin(u64),
     Dialog(u64),
 }
 
@@ -875,9 +855,9 @@ pub fn task_key<W: Copy>(slots: &[Slot<W>], i: usize) -> Option<TaskKey<W>> {
     if let Some(id) = s.dialog {
         return Some(TaskKey::Dialog(id));
     }
-    match s.pin {
+    match s.pin_id {
         Some(k) if slots.iter().filter(|o| o.pin == s.pin).count() == 1 => Some(TaskKey::Pin(k)),
-        _ => (s.windows.first().map(|&w| TaskKey::Window(w))).or(s.pin.map(TaskKey::Pin)),
+        _ => (s.windows.first().map(|&w| TaskKey::Window(w))).or(s.pin_id.map(TaskKey::Pin)),
     }
 }
 
@@ -898,7 +878,7 @@ pub fn follow_task<W: PartialEq + Copy>(
 pub fn find_task<W: PartialEq>(slots: &[Slot<W>], key: &TaskKey<W>) -> Option<usize> {
     match key {
         TaskKey::Window(w) => slots.iter().position(|s| s.windows.contains(w)),
-        TaskKey::Pin(k) => slots.iter().position(|s| s.pin == Some(*k)),
+        TaskKey::Pin(k) => slots.iter().position(|s| s.pin_id == Some(*k)),
         TaskKey::Dialog(id) => slots.iter().position(|s| s.dialog == Some(*id)),
     }
 }

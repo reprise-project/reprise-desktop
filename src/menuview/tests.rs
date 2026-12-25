@@ -486,7 +486,7 @@ fn an_overflow_row_finds_its_button_after_the_row_changes() {
     let [a, b, c] = [WindowId::next(), WindowId::next(), WindowId::next()];
     let row = |ws: &[WindowId]| -> Vec<Slot<WindowId>> {
         (ws.iter())
-            .map(|&w| Slot { windows: vec![w], pin: None, run: None, dialog: None })
+            .map(|&w| Slot { windows: vec![w], pin: None, pin_id: None, run: None, dialog: None })
             .collect()
     };
     let opened = row(&[a, b, c]);
