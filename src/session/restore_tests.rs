@@ -394,10 +394,10 @@ fn a_snap_group_whose_monitor_is_gone_opens_its_windows_unsnapped() {
 #[test]
 fn windows_that_name_their_argument_each_start_their_program_with_it() {
     let (mut h, mut c) = desk();
-    let reopen = c.bind_reopen();
+    let m = c.bind_window();
     for arg in ["/d/a.txt", "/d/b.txt"] {
         h.map_toplevel_after(&mut c, "foot", 500, 400, |h, c, t| {
-            reopen.set(&c.side.shells[t.shell].toplevel, Some(arg.into()));
+            m.set_reopen(&c.side.shells[t.shell].toplevel, Some(arg.into()));
             h.roundtrip(c);
         });
     }
@@ -542,10 +542,10 @@ fn a_program_whose_windows_name_nothing_starts_once() {
 #[test]
 fn a_restored_window_naming_its_argument_goes_back_to_its_desktop() {
     let (mut h, mut c) = desk();
-    let reopen = c.bind_reopen();
+    let m = c.bind_window();
     let named = |h: &mut Harness, c: &mut TestClient, arg: &str| {
         h.map_toplevel_after(c, "foot", 500, 400, |h, c, t| {
-            reopen.set(&c.side.shells[t.shell].toplevel, Some(arg.into()));
+            m.set_reopen(&c.side.shells[t.shell].toplevel, Some(arg.into()));
             h.roundtrip(c);
         })
     };
@@ -557,10 +557,10 @@ fn a_restored_window_naming_its_argument_goes_back_to_its_desktop() {
     let s = saved(&mut h);
     let (mut h, mut c) = restoring(s);
     h.state.desktops.count = 3;
-    let reopen = c.bind_reopen();
+    let m = c.bind_window();
     let named = |h: &mut Harness, c: &mut TestClient, arg: &str| {
         h.map_toplevel_after(c, "foot", 500, 400, |h, c, t| {
-            reopen.set(&c.side.shells[t.shell].toplevel, Some(arg.into()));
+            m.set_reopen(&c.side.shells[t.shell].toplevel, Some(arg.into()));
             h.roundtrip(c);
         })
     };
@@ -679,9 +679,9 @@ fn a_program_in_no_group_whose_own_windows_come_back_late_is_not_started_again()
 #[test]
 fn two_windows_naming_one_folder_each_start_and_come_back_on_their_desktop_in_their_frame() {
     let named = |h: &mut Harness, c: &mut TestClient| {
-        let reopen = c.bind_reopen();
+        let m = c.bind_window();
         h.map_toplevel_after(c, "foot", 500, 400, |h, c, t| {
-            reopen.set(&c.side.shells[t.shell].toplevel, Some("/etc".into()));
+            m.set_reopen(&c.side.shells[t.shell].toplevel, Some("/etc".into()));
             h.roundtrip(c);
         })
         .id
@@ -699,9 +699,9 @@ fn two_windows_naming_one_folder_each_start_and_come_back_on_their_desktop_in_th
     let (mut h, mut c) = restoring(s);
     h.state.desktops.count = 2;
     // Both start at once: each plans the maximized window's place before either maps.
-    let reopen = c.bind_reopen();
+    let m = c.bind_window();
     let [one, two] =
-        [(); 2].map(|_| h.open_toplevel(&mut c, "foot", |t| reopen.set(t, Some("/etc".into()))));
+        [(); 2].map(|_| h.open_toplevel(&mut c, "foot", |t| m.set_reopen(t, Some("/etc".into()))));
     for t in [one, two] {
         let (w, ht) = c.side.shells[t.shell].asked();
         h.resize_self(&mut c, t, w.max(500), ht.max(400));

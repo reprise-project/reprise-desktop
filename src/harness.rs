@@ -1679,24 +1679,10 @@ impl TestClient {
         self.side.globals.iter().any(|(_, i, _)| i == interface)
     }
 
-    /// Bind `reprise_tool_window_v1`; its `frame` events land in [`ClientSide::tool_frames`].
-    pub fn bind_tool_window(
-        &self,
-    ) -> tool_window_client::reprise_tool_window_v1::RepriseToolWindowV1 {
-        let name = (self.side.globals.iter())
-            .find(|(_, i, _)| i == "reprise_tool_window_v1")
-            .map(|(n, _, _)| *n)
-            .expect("reprise_tool_window_v1 is advertised");
-        (self.side.registry.as_ref()).expect("wl_registry").bind(name, 1, &self.qh(), ())
-    }
-
-    /// Bind `reprise_on_top_v1`; its `changed` events land in [`ClientSide::on_top`].
-    pub fn bind_on_top(&self) -> on_top_client::reprise_on_top_v1::RepriseOnTopV1 {
-        let name = (self.side.globals.iter())
-            .find(|(_, i, _)| i == "reprise_on_top_v1")
-            .map(|(n, _, _)| *n)
-            .expect("reprise_on_top_v1 is advertised");
-        (self.side.registry.as_ref()).expect("wl_registry").bind(name, 1, &self.qh(), ())
+    /// Bind `reprise_window_v1`; its events land in [`ClientSide::on_top`] and
+    /// [`ClientSide::tool_frames`].
+    pub fn bind_window(&self) -> window_client::reprise_window_v1::RepriseWindowV1 {
+        self.bind("reprise_window_v1", 1)
     }
 
     pub fn bind_tabs(&self) -> tabs_client::reprise_tabs_v1::RepriseTabsV1 {
@@ -1704,14 +1690,6 @@ impl TestClient {
             .find(|(_, i, _)| i == "reprise_tabs_v1")
             .map(|(n, _, _)| *n)
             .expect("reprise_tabs_v1 is advertised");
-        (self.side.registry.as_ref()).expect("wl_registry").bind(name, 1, &self.qh(), ())
-    }
-
-    pub fn bind_reopen(&self) -> reopen_client::reprise_reopen_v1::RepriseReopenV1 {
-        let name = (self.side.globals.iter())
-            .find(|(_, i, _)| i == "reprise_reopen_v1")
-            .map(|(n, _, _)| *n)
-            .expect("reprise_reopen_v1 is advertised");
         (self.side.registry.as_ref()).expect("wl_registry").bind(name, 1, &self.qh(), ())
     }
 
@@ -2420,9 +2398,9 @@ pub struct ClientSide {
     pub sandboxed: Vec<Option<String>>,
     /// Each `reprise_focus_v1.follow`, oldest first.
     pub focus_follow: Vec<u32>,
-    /// Each `reprise_on_top_v1.changed` heard: whether its toplevel is on top.
+    /// Each `reprise_window_v1.on_top_changed` heard: whether its toplevel is on top.
     pub on_top: Vec<bool>,
-    /// Each `reprise_tool_window_v1.frame` heard.
+    /// Each `reprise_window_v1.tool_frame` heard.
     pub tool_frames: Vec<reprisekit::raster::Rect>,
     /// Each `zxdg_toplevel_decoration_v1.configure` heard: the mode it named.
     pub decoration_modes: Vec<wc::WEnum<zxdg_toplevel_decoration_v1::Mode>>,
@@ -2747,34 +2725,20 @@ wc::delegate_noop!(ClientSide: ignore input_client::reprise_input_capture_v1::Re
 wc::delegate_noop!(ClientSide: ignore wayland_protocols::wp::pointer_warp::v1::client::wp_pointer_warp_v1::WpPointerWarpV1);
 
 client_protocol!(
-    on_top_client,
-    "protocols/reprise-on-top-v1.xml",
+    window_client,
+    "protocols/reprise-window-v1.xml",
     wayland_protocols::xdg::shell::client
 );
 
-heard!(ClientSide, on_top_client::reprise_on_top_v1::RepriseOnTopV1, |st, _, ev| {
-    let on_top_client::reprise_on_top_v1::Event::Changed { on_top, .. } = ev;
-    st.on_top.push(on_top != 0);
+heard!(ClientSide, window_client::reprise_window_v1::RepriseWindowV1, |st, _, ev| {
+    use window_client::reprise_window_v1::Event;
+    match ev {
+        Event::OnTopChanged { on_top, .. } => st.on_top.push(on_top != 0),
+        Event::ToolFrame { x, y, width, height, .. } => {
+            st.tool_frames.push(reprisekit::raster::Rect::new(x, y, width, height));
+        }
+    }
 });
-
-client_protocol!(
-    tool_window_client,
-    "protocols/reprise-tool-window-v1.xml",
-    wayland_protocols::xdg::shell::client
-);
-
-heard!(ClientSide, tool_window_client::reprise_tool_window_v1::RepriseToolWindowV1, |st, _, ev| {
-    let tool_window_client::reprise_tool_window_v1::Event::Frame { x, y, width, height, .. } = ev;
-    st.tool_frames.push(reprisekit::raster::Rect::new(x, y, width, height));
-});
-
-client_protocol!(
-    reopen_client,
-    "protocols/reprise-reopen-v1.xml",
-    wayland_protocols::xdg::shell::client
-);
-
-wc::delegate_noop!(ClientSide: ignore reopen_client::reprise_reopen_v1::RepriseReopenV1);
 
 client_protocol!(
     tabs_client,
@@ -2783,14 +2747,6 @@ client_protocol!(
 );
 
 wc::delegate_noop!(ClientSide: ignore tabs_client::reprise_tabs_v1::RepriseTabsV1);
-
-client_protocol!(
-    caption_client,
-    "protocols/reprise-caption-v1.xml",
-    wayland_protocols::xdg::shell::client
-);
-
-wc::delegate_noop!(ClientSide: ignore caption_client::reprise_caption_v1::RepriseCaptionV1);
 
 client_protocol!(focus_client, "protocols/reprise-focus-v1.xml");
 

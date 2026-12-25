@@ -4,6 +4,7 @@ use crate::hands::LIFE;
 use crate::reply::{by_reprise, spawn_handing, spawn_reported};
 use crate::runloop::NoEvents;
 use crate::sizing::{Fit, bounded, opening_size, sane_side, sane_size};
+use crate::windowproto::reprise_window_v1::{Caption as CaptionShows, RepriseWindowV1};
 use crate::wire;
 use crate::{
     Caption, Child, Event, Flyout, FlyoutPoint, Host, MAIN, MIN_SIZE, Scaling, Shell, Slot, WinId,
@@ -334,7 +335,7 @@ impl Host {
         self.send_tag(&window, MAIN, caption, None);
         let reopen = self.app.reopen(MAIN);
         if reopen.is_some() {
-            send_reopen(self.reopen_manager.as_ref(), &window, reopen.as_deref());
+            send_reopen(self.window_manager.as_ref(), &window, reopen.as_deref());
         }
         let bare = self.ask_bare_caption(&window, MAIN);
         window.commit();
@@ -570,7 +571,7 @@ impl Host {
             self.send_tag(&window, c.id, caption, None);
             let reopen = self.app.reopen(c.id);
             if reopen.is_some() {
-                send_reopen(self.reopen_manager.as_ref(), &window, reopen.as_deref());
+                send_reopen(self.window_manager.as_ref(), &window, reopen.as_deref());
             }
             let bare = self.ask_bare_caption(&window, c.id);
             window.commit();
@@ -687,8 +688,8 @@ impl Host {
             return;
         };
         let main = self.slots.iter().find(|s| s.id == MAIN);
-        if let (Some(m), Some(w)) = (&self.on_top_manager, main.and_then(|s| s.window.toplevel())) {
-            m.set(w.xdg_toplevel(), u32::from(want));
+        if let (Some(m), Some(w)) = (&self.window_manager, main.and_then(|s| s.window.toplevel())) {
+            m.set_on_top(w.xdg_toplevel(), u32::from(want));
             self.on_top = want;
         }
     }
@@ -702,7 +703,7 @@ impl Host {
             if want != s.reopen
                 && let Some(w) = s.window.toplevel()
             {
-                send_reopen(self.reopen_manager.as_ref(), w, want.as_deref());
+                send_reopen(self.window_manager.as_ref(), w, want.as_deref());
                 self.slots[i].reopen = want;
             }
         }
@@ -717,7 +718,7 @@ impl Host {
             if want != s.bare
                 && let Some(w) = s.window.toplevel()
             {
-                send_bare(self.caption_manager.as_ref(), w, want);
+                send_bare(self.window_manager.as_ref(), w, want);
                 self.slots[i].bare = want;
             }
         }
@@ -727,7 +728,7 @@ impl Host {
     fn ask_bare_caption(&self, window: &Window, id: WinId) -> bool {
         let bare = self.app.bare_caption(id, &self.ctx.theme);
         if bare {
-            send_bare(self.caption_manager.as_ref(), window, true);
+            send_bare(self.window_manager.as_ref(), window, true);
         }
         bare
     }
@@ -1039,25 +1040,19 @@ pub(crate) fn decoration_mode(caption: Caption) -> DecorationMode {
 
 /// Name `window`'s session-restore argument, or none; one over [`wire::TEXT_MAX`] names none,
 /// as a cut one would open something else.
-fn send_reopen(
-    manager: Option<&crate::reopen::reprise_reopen_v1::RepriseReopenV1>,
-    window: &Window,
-    arg: Option<&str>,
-) {
+fn send_reopen(manager: Option<&RepriseWindowV1>, window: &Window, arg: Option<&str>) {
     if let Some(m) = manager {
         let arg = arg.filter(|a| a.len() <= wire::TEXT_MAX);
-        m.set(window.xdg_toplevel(), arg.map(String::from));
+        m.set_reopen(window.xdg_toplevel(), arg.map(String::from));
     }
 }
 
-fn send_bare(
-    manager: Option<&crate::caption::reprise_caption_v1::RepriseCaptionV1>,
-    window: &Window,
-    bare: bool,
-) {
-    use crate::caption::reprise_caption_v1::Style;
+fn send_bare(manager: Option<&RepriseWindowV1>, window: &Window, bare: bool) {
     if let Some(m) = manager {
-        m.set(window.xdg_toplevel(), if bare { Style::Bare } else { Style::Full });
+        m.set_caption(
+            window.xdg_toplevel(),
+            if bare { CaptionShows::Bare } else { CaptionShows::Full },
+        );
     }
 }
 

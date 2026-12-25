@@ -44,11 +44,8 @@ pub const PRIVILEGED_GLOBALS: &[&str] = &[
     "zwlr_virtual_pointer_manager_v1",
     "ext_session_lock_manager_v1",
     "wp_security_context_manager_v1",
-    "reprise_on_top_v1",
-    "reprise_reopen_v1",
-    "reprise_caption_v1",
+    "reprise_window_v1",
     "reprise_focus_v1",
-    "reprise_tool_window_v1",
     "ext_idle_notifier_v1",
 ];
 

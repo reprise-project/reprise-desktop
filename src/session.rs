@@ -1,6 +1,6 @@
 //! Session restore. The apps open when the session ends start again at the next login or the
 //! restart after a crash (`crash`), each from its desktop entry: once per window that named an
-//! argument through `reprise_reopen_v1`, and once plainly for all those naming none. Each window
+//! argument through `reprise_window_v1`, and once plainly for all those naming none. Each window
 //! that comes back takes the place of one of its app's saved windows ([`Pending`]).
 //!
 //! The list is taken before an end asks the windows to close (`sessionend`), and a while after a
@@ -125,7 +125,7 @@ impl From<TitleMark> for String {
 /// One window of a saved app.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedWindow {
-    /// What it named through `reprise_reopen_v1`.
+    /// What it named through `reprise_window_v1`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reopen: Option<String>,
     /// Of its title.

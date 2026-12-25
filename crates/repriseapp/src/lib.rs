@@ -10,7 +10,6 @@ pub mod about;
 mod access;
 mod app;
 pub mod asks;
-mod caption;
 mod changed;
 mod clipboard;
 pub mod cmdbar;
@@ -53,7 +52,6 @@ pub mod menutools;
 mod motion;
 pub mod navrow;
 pub mod oneshot;
-mod ontop;
 mod opaque;
 pub mod opendrop;
 pub mod openwith;
@@ -66,7 +64,6 @@ mod pool;
 mod primary;
 pub mod print;
 pub mod recent;
-mod reopen;
 mod reply;
 pub mod resizeform;
 mod runloop;
@@ -81,8 +78,8 @@ mod textinput;
 pub mod thumbs;
 mod timers;
 pub mod tip;
-mod toolwin;
 pub mod unlock;
+mod windowproto;
 mod windows;
 mod wire;
 
@@ -528,9 +525,7 @@ struct Host {
     system_bell: Option<xdg_system_bell_v1::XdgSystemBellV1>,
     effects: Option<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1>,
     tab_groups: Option<reprise_tabs_v1::RepriseTabsV1>,
-    on_top_manager: Option<ontop::reprise_on_top_v1::RepriseOnTopV1>,
-    reopen_manager: Option<reopen::reprise_reopen_v1::RepriseReopenV1>,
-    caption_manager: Option<caption::reprise_caption_v1::RepriseCaptionV1>,
+    window_manager: Option<windowproto::reprise_window_v1::RepriseWindowV1>,
     focus_reports: Option<focusreport::proto::reprise_focus_v1::RepriseFocusV1>,
     /// The compositor asks each window for its focused control (`focusreport`).
     focus_follow: bool,
