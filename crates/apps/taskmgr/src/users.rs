@@ -25,25 +25,18 @@ pub struct Viewer {
     pub locked: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Status {
-    Active,
-    Locked,
-    /// Running behind another session on its seat.
-    Disconnected,
-}
-
 impl Row {
-    pub fn status(&self) -> Status {
+    /// The `user-status` key that words it: disconnected runs behind another session on its seat.
+    pub fn status(&self) -> &'static str {
         // In lock mode the console keeps its lock, so logind reads the session locked for as long
         // as the client works in it; the server tells the client's side apart.
         if let Some(viewer) = &self.viewer {
-            return if viewer.locked { Status::Locked } else { Status::Active };
+            return if viewer.locked { "locked" } else { "active" };
         }
         match (self.session.active, self.session.locked) {
-            (false, _) => Status::Disconnected,
-            (true, true) => Status::Locked,
-            (true, false) => Status::Active,
+            (false, _) => "disconnected",
+            (true, true) => "locked",
+            (true, false) => "active",
         }
     }
 
@@ -66,16 +59,11 @@ impl Row {
     }
 
     pub fn cells(&self) -> Vec<String> {
-        let status = match self.status() {
-            Status::Active => "active",
-            Status::Locked => "locked",
-            Status::Disconnected => "disconnected",
-        };
         vec![
             self.session.user.clone(),
             self.full_name.clone(),
             self.session.id.clone(),
-            tr!("user-status", status = status),
+            tr!("user-status", status = self.status()),
             self.client(),
         ]
     }
@@ -232,12 +220,7 @@ pub fn follow(post: Post) {
 pub fn run(job: Job, post: Post) {
     std::thread::spawn(move || {
         let r = match (job.route, job.verb) {
-            (Route::Compositor, Verb::LogOff) => {
-                compositor(reprisebus::tray::log_off(&job.id), job.verb)
-            }
-            (Route::Compositor, Verb::Disconnect) => {
-                compositor(reprisebus::tray::disconnect(&job.id), job.verb)
-            }
+            (Route::Compositor, verb) => compositor(&job.id, verb),
             (Route::Logind, Verb::LogOff) => reprisebus::sessions::terminate_session(&job.id),
             (Route::Logind, Verb::Disconnect) => reprisebus::sessions::lock_session(&job.id),
         };
@@ -246,19 +229,14 @@ pub fn run(job: Job, post: Post) {
 }
 
 /// False: the desktop is locked, has no login screen to go to, or runs in another session.
-fn compositor(
-    answer: Result<bool, impl std::fmt::Display>,
-    verb: Verb,
-) -> Result<(), Option<Told>> {
+fn compositor(id: &str, verb: Verb) -> Result<(), Option<Told>> {
+    let (answer, word) = match verb {
+        Verb::LogOff => (reprisebus::tray::log_off(id), "log-off"),
+        Verb::Disconnect => (reprisebus::tray::disconnect(id), "disconnect"),
+    };
     match answer {
         Ok(true) => Ok(()),
-        Ok(false) => {
-            let verb = match verb {
-                Verb::LogOff => "log-off",
-                Verb::Disconnect => "disconnect",
-            };
-            Err(Some(Told::Text(tr!("own-session-refused", verb = verb))))
-        }
+        Ok(false) => Err(Some(Told::Text(tr!("own-session-refused", verb = word)))),
         Err(e) => {
             log::warn!("the compositor: {e}");
             Err(Some(Told::Text(e.to_string())))
