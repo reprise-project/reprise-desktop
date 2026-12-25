@@ -478,7 +478,8 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
         r.rollup = Some(Got::Value(m));
     }
     if let (Got::Denied, Some(files)) = (&r.files, f.files) {
-        let files = (files.into_iter())
+        r.files_cut = files.cut;
+        let files = (files.open.into_iter())
             .filter_map(|o| {
                 let target = String::from_utf8_lossy(&o.target);
                 let socket = (sockets.zip(socket_inode(&o.target)))

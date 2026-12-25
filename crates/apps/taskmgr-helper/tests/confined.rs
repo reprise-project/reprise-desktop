@@ -105,8 +105,10 @@ fn inspecting_keeps_only_cap_sys_ptrace_and_reads_facts_under_its_filter() {
     let exe = f.exe.unwrap();
     assert!(exe.ends_with(b"/reprise-taskmgr-helper"), "{exe:?}");
     let held = [format!("/proc/{pid}"), format!("/proc/{pid}/fd")].map(String::into_bytes);
-    let fds: Vec<u32> =
-        (f.files.unwrap().iter()).filter(|o| !held.contains(&o.target)).map(|o| o.fd).collect();
+    let fds: Vec<u32> = (f.files.unwrap().open.iter())
+        .filter(|o| !held.contains(&o.target))
+        .map(|o| o.fd)
+        .collect();
     assert_eq!(
         fds,
         [0, 1, 2],

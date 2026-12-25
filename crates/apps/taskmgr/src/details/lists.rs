@@ -26,6 +26,9 @@ use crate::sockets::Proto;
 /// In the page's 100% coordinates.
 pub(super) const LIST: Rect = Rect::new(15, 40, 331, 364);
 
+/// Under a list of files that was cut, which ends above it.
+pub(super) const CUT: Rect = Rect::new(LIST.x, LIST.y + LIST.height - 14, LIST.width, 14);
+
 pub trait Line: Clone {
     /// Breaks ties: a thread's TID, a descriptor's number.
     fn id(&self) -> i32;
@@ -408,8 +411,10 @@ impl Sheet {
         self.lists.show(tab);
     }
 
-    fn list_rect(&self) -> Rect {
-        self.sheet.on_page(LIST)
+    pub(super) fn list_rect(&self) -> Rect {
+        let cut = self.files_cut && self.list_tab() == Some(Tab::Files);
+        let height = if cut { CUT.y - 4 - LIST.y } else { LIST.height };
+        self.sheet.on_page(Rect { height, ..LIST })
     }
 
     /// With `on` the list lands on its first row with nothing picked.

@@ -167,6 +167,7 @@ details-gpu-memory = GPU memory:
 details-oom = OOM score:
 details-tab-threads = Threads
 details-tab-files = Files and network
+details-files-cut = Not all open files are listed.
 details-col-name = Name
 details-col-tid = TID
 details-col-state = State
