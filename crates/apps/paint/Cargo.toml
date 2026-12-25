@@ -19,6 +19,7 @@ repriseconf = { path = "../../repriseconf" }
 reprisebus = { path = "../../reprisebus" }
 image.workspace = true
 log.workspace = true
+serde = { workspace = true, features = ["derive"] }
 toml_edit.workspace = true
 
 [dev-dependencies]
