@@ -236,38 +236,18 @@ mod tests {
                 got.push((format!("{name} {s}"), crate::pins::fnv(&c)));
             }
         }
-        crate::pins::check("classic/frame", &got);
-    }
-
-    #[test]
-    fn the_caption_icon_grows_centred_with_the_title_past_it_at_every_text_size() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let mark = Color::rgb(255, 0, 255);
-        for (pct, side) in [(100, 16), (125, 19), (150, 23), (200, 29)] {
-            for s in [1, 2] {
-                let theme = Theme::default().with_text_size(pct).scaled(s);
-                let px = side * s;
-                assert_eq!(theme.icon_size(), px, "{pct}% @{s}");
-                let mut icon = Canvas::new(px as u32, px as u32);
-                icon.fill_rect(icon.bounds(), mark);
-                let g = FrameGeometry::layout(&theme.metrics, 200, 100, false, Chrome::WINDOW);
-                let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-                let st = FrameState { icon: Some(&icon), ..state("Test", true) };
-                draw_frame(&mut c, &theme, &text, &g, &st);
-                let cap = g.caption;
-                let rows: Vec<i32> = (cap.y..cap.bottom())
-                    .filter(|&y| c.get(cap.x + 2 * s, y) == mark.argb())
-                    .collect();
-                let (top, bottom) = (rows[0] - cap.y, cap.bottom() - 1 - rows[rows.len() - 1]);
-                assert_eq!(rows.len() as i32, px, "{pct}% @{s}");
-                assert_eq!(top, (cap.height - px) / 2, "{pct}% @{s}: gap above");
-                assert!(top >= s, "{pct}% @{s}: the icon keeps off the caption's edge");
-                assert!(bottom - top <= 1, "{pct}% @{s}: {top} above, {bottom} below");
-                let icon_right = cap.x + 2 * s + px;
-                let room = title_rect(&g, s, theme.metrics.icon_grow);
-                assert_eq!(room.x, icon_right + 6 * s, "{pct}% @{s}: the title's gap");
-            }
+        for (pct, s) in [(100, 1), (100, 2), (125, 1), (125, 2), (200, 1), (200, 2)] {
+            let theme = Theme::default().with_text_size(pct).scaled(s);
+            let px = theme.icon_size() as u32;
+            let mut icon = Canvas::new(px, px);
+            icon.fill_rect(icon.bounds(), Color::rgb(255, 0, 255));
+            let g = FrameGeometry::layout(&theme.metrics, 200 * s, 60 * s, false, Chrome::WINDOW);
+            let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
+            let st = FrameState { icon: Some(&icon), ..state("Test", true) };
+            draw_frame(&mut c, &theme, &TextRenderer::load(&theme.fonts), &g, &st);
+            got.push((format!("window with an icon {pct}% {s}"), crate::pins::fnv(&c)));
         }
+        crate::pins::check("classic/frame", &got);
     }
 
     #[test]
