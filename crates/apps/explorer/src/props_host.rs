@@ -88,20 +88,11 @@ impl Explorer {
         customize: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        self.app_index.ready();
         self.note_sheet_error_read();
         let shares = self.shares.shares.clone();
-        let (apps, globs) = (self.app_index.clone(), self.globs.clone());
-        let defaults = self.sheet_defaults(ctx);
-        let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
-        let work = move |_: &Gate| {
+        self.read_sheet(ctx, move |r| {
             let (path, name, title) = place_sheet_of(&place, &shares)?;
-            let glanced = glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u);
-            Some((glanced.map(|g| Glanced { customize, ..g }), name, title))
-        };
-        self.act(ctx, Action::reads(tr!("props-title")), work, |ex, read, ctx| match read {
-            Some((glanced, name, title)) => ex.glanced(glanced, &name, &title, ctx),
-            None => Reply::none(),
+            Some(r.one(&path, &name).map(|g| SheetRead::One(Glanced { customize, ..g }, title)))
         })
     }
 
@@ -115,11 +106,42 @@ impl Explorer {
         }
     }
 
-    /// The default programs a sheet's Opens with names: [`Explorer::defaults`] once a read of the
-    /// lists has landed, else None, which leaves the row blank.
-    fn sheet_defaults(&mut self, ctx: &Ctx) -> Option<Arc<Defaults>> {
-        let read = self.defaults(ctx);
-        self.defaults_landed.then_some(read)
+    /// What a sheet's files are read with. The default programs are [`Explorer::defaults`] once a
+    /// read of the lists has landed, else None, which leaves the Opens with row blank.
+    fn sheet_reader(&mut self, ctx: &Ctx) -> SheetReader {
+        self.app_index.ready();
+        let defaults = self.defaults(ctx);
+        SheetReader {
+            apps: self.app_index.clone(),
+            globs: self.globs.clone(),
+            defaults: self.defaults_landed.then_some(defaults),
+            scale: ctx.icons.scale(),
+            u: ctx.forms().text,
+        }
+    }
+
+    /// Puts up the sheet that `read` makes off the loop, or says which name could not be read.
+    fn read_sheet(
+        &mut self,
+        ctx: &mut Ctx,
+        read: impl FnOnce(&SheetReader) -> Option<Result<SheetRead, Unread>> + Send + 'static,
+    ) -> Reply {
+        let reader = self.sheet_reader(ctx);
+        let action = Action::reads(tr!("props-title"));
+        self.act(
+            ctx,
+            action,
+            move |_| read(&reader),
+            |ex, read, ctx| match read {
+                Some(Ok(sheet)) => ex.open_sheet(sheet, ctx),
+                Some(Err((name, e))) => {
+                    let text =
+                        tr!("props-cannot-show", name = name, e = reprisekit::ioerr::why(&e));
+                    ex.message_box(&tr!("props-title"), text, ctx)
+                }
+                None => Reply::none(),
+            },
+        )
     }
 
     /// Names the open sheet's blank Opens with once the first read of the lists lands.
@@ -165,18 +187,9 @@ impl Explorer {
         title: &str,
         ctx: &mut Ctx,
     ) -> Reply {
-        self.app_index.ready();
         self.note_sheet_error_read();
         let (path, name, title) = (path.to_path_buf(), name.to_string(), title.to_string());
-        let (apps, globs) = (self.app_index.clone(), self.globs.clone());
-        let defaults = self.sheet_defaults(ctx);
-        let read = name.clone();
-        let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
-        let work =
-            move |_: &Gate| glance(&path, &read, &apps, &globs, defaults.as_deref(), scale, u);
-        self.act(ctx, Action::reads(tr!("props-title")), work, move |ex, glanced, ctx| {
-            ex.glanced(glanced, &name, &title, ctx)
-        })
+        self.read_sheet(ctx, move |r| Some(r.one(&path, &name).map(|g| SheetRead::One(g, title))))
     }
 
     /// The sheet of Computer's unmounted volume `v`, from what UDisks2 knows of it: nothing is
@@ -189,104 +202,32 @@ impl Explorer {
         self.open_sheet(SheetRead::Volume(v), ctx)
     }
 
-    /// `--properties PATH`'s sheet, for a path no listing shows: its name, a launcher's or a
-    /// Start menu entry's own included, is read with the rest of the sheet.
-    pub(crate) fn open_path_properties(&mut self, path: &Path, ctx: &mut Ctx) -> Reply {
-        self.app_index.ready();
-        let path = path.to_path_buf();
-        let (apps, globs) = (self.app_index.clone(), self.globs.clone());
-        let defaults = self.sheet_defaults(ctx);
-        let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
-        let work = move |_: &Gate| {
-            let name = match menu_entry(&path, &apps) {
-                Some(e) => e.name.clone(),
-                None => reprisefs::listing::label_at(&path),
-            };
-            (glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u), name)
-        };
-        self.act(ctx, Action::reads(tr!("props-title")), work, |ex, (glanced, name), ctx| {
-            ex.glanced(glanced, &name, &name, ctx)
-        })
-    }
-
     /// `--properties PATH...`'s sheet: the combined sheet when two or more of `paths` read, else
     /// the first path's own.
     pub(crate) fn open_paths_properties(&mut self, paths: &[PathBuf], ctx: &mut Ctx) -> Reply {
-        self.app_index.ready();
-        let [first, ..] = paths else {
-            return Reply::none();
-        };
-        if paths.len() == 1 {
-            return self.open_path_properties(first, ctx);
-        }
-        let (paths, globs) = (paths.to_vec(), self.globs.clone());
-        let (apps, defaults) = (self.app_index.clone(), self.sheet_defaults(ctx));
-        let work = move |_: &Gate| {
-            let chosen: Vec<(PathBuf, String)> = (paths.iter())
-                .map(|p| {
-                    let label = reprisefs::listing::label_at(p);
-                    (p.clone(), label)
-                })
-                .collect();
-            (glance_set_items(&chosen, &apps, &globs, defaults.as_deref()), paths)
-        };
-        self.act(
-            ctx,
-            Action::reads(tr!("props-title")),
-            work,
-            |ex, (items, paths), ctx| match items.first() {
-                Some(first) if items.len() > 1 => {
-                    let caption = set_caption(&first.name);
-                    ex.open_sheet(SheetRead::Set(items, caption), ctx)
+        let paths = paths.to_vec();
+        self.read_sheet(ctx, move |r| {
+            if paths.len() > 1 {
+                let named = |p: &PathBuf| (p.clone(), reprisefs::listing::label_at(p));
+                let items = r.set(&paths.iter().map(named).collect::<Vec<_>>());
+                if items.len() > 1 {
+                    let caption = set_caption(&items[0].name);
+                    return Some(Ok(SheetRead::Set(items, caption)));
                 }
-                _ => ex.open_path_properties(&paths[0], ctx),
-            },
-        )
-    }
-
-    fn glanced(
-        &mut self,
-        glanced: std::io::Result<Glanced>,
-        name: &str,
-        title: &str,
-        ctx: &mut Ctx,
-    ) -> Reply {
-        match glanced {
-            Ok(g) => self.open_sheet(SheetRead::One(g, title.to_string()), ctx),
-            Err(e) => {
-                let text = tr!("props-cannot-show", name = name, e = reprisekit::ioerr::why(&e));
-                self.message_box(&tr!("props-title"), text, ctx)
             }
-        }
-    }
-
-    fn open_bin_item_properties(&mut self, it: reprisefs::listing::Item, ctx: &mut Ctx) -> Reply {
-        self.app_index.ready();
-        let (path, name) = (it.path.clone(), it.label().to_string());
-        let (apps, globs) = (self.app_index.clone(), self.globs.clone());
-        let defaults = self.sheet_defaults(ctx);
-        let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
-        let work =
-            move |_: &Gate| glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u);
-        self.act(ctx, Action::reads(tr!("props-title")), work, move |ex, glanced, ctx| {
-            ex.bin_glanced(glanced, &it, ctx)
+            let path = paths.first()?;
+            let name = match menu_entry(path, &r.apps) {
+                Some(e) => e.name.clone(),
+                None => reprisefs::listing::label_at(path),
+            };
+            Some(r.one(path, &name).map(|g| SheetRead::One(g, name)))
         })
     }
 
-    fn bin_glanced(
-        &mut self,
-        glanced: std::io::Result<Glanced>,
-        it: &reprisefs::listing::Item,
-        ctx: &mut Ctx,
-    ) -> Reply {
-        match glanced {
-            Ok(g) => self.open_sheet(SheetRead::Bin(g, it.clone()), ctx),
-            Err(e) => {
-                let text =
-                    tr!("props-cannot-show", name = it.label(), e = reprisekit::ioerr::why(&e));
-                self.message_box(&tr!("props-title"), text, ctx)
-            }
-        }
+    fn open_bin_item_properties(&mut self, it: reprisefs::listing::Item, ctx: &mut Ctx) -> Reply {
+        self.read_sheet(ctx, move |r| {
+            Some(r.one(&it.path, it.label()).map(|g| SheetRead::Bin(g, it)))
+        })
     }
 
     /// Puts up the sheet `read` builds once every theme icon it wears is ready: till then it
@@ -303,9 +244,7 @@ impl Explorer {
         d: reprisefs::places::Drive,
         ctx: &mut Ctx,
     ) -> Reply {
-        let (apps, globs) = (self.app_index.clone(), self.globs.clone());
-        let mut g =
-            glance(dir, "", &apps, &globs, None, 1, TextUnits::ONE).expect("the folder read");
+        let mut g = self.sheet_reader(ctx).one(dir, "").expect("the folder read");
         g.drive = Some(d);
         self.open_sheet(SheetRead::One(g, String::new()), ctx)
     }
@@ -313,8 +252,7 @@ impl Explorer {
     /// The sheet of `path` that is up, read again as after a write.
     #[cfg(test)]
     pub(crate) fn read_sheet_again(&mut self, path: &Path, ctx: &mut Ctx) {
-        let (apps, globs) = (self.app_index.clone(), self.globs.clone());
-        let g = glance(path, "", &apps, &globs, None, 1, TextUnits::ONE).expect("the file read");
+        let g = self.sheet_reader(ctx).one(path, "").expect("the file read");
         let id = self.props.as_ref().expect("a sheet").id();
         let read = SheetRead::One(g, String::new());
         self.refresh_sheet(id, &[path.to_path_buf()], read, ctx);
@@ -777,7 +715,6 @@ impl Explorer {
     }
 
     fn open_set_properties(&mut self, ctx: &mut Ctx) -> Reply {
-        self.app_index.ready();
         if self.no_set_sheet() {
             return Reply::none();
         }
@@ -789,15 +726,10 @@ impl Explorer {
             .filter_map(|i| self.items.get(i))
             .map(|it| (it.path.clone(), it.label().to_string()))
             .collect();
-        let (apps, globs) = (self.app_index.clone(), self.globs.clone());
-        let defaults = self.sheet_defaults(ctx);
-        let work = move |_: &Gate| glance_set_items(&chosen, &apps, &globs, defaults.as_deref());
-        self.act(ctx, Action::reads(tr!("props-title")), work, |ex, items, ctx| {
-            let Some(first) = items.first() else {
-                return Reply::none();
-            };
-            let caption = set_caption(&first.name);
-            ex.open_sheet(SheetRead::Set(items, caption), ctx)
+        self.read_sheet(ctx, move |r| {
+            let items = r.set(&chosen);
+            let caption = set_caption(&items.first()?.name);
+            Some(Ok(SheetRead::Set(items, caption)))
         })
     }
 
@@ -1379,9 +1311,7 @@ impl Explorer {
         )
     }
 
-    /// The folder is read again after a set's write for `was`, now at `now`; sheet `sheet`,
-    /// while it is up, closes on OK, and the sheet showing `was` is read again
-    /// ([`Explorer::sheet_showing`]).
+    /// [`Explorer::finish_props`] for a set's write, its items at `now`.
     fn finish_set_props(
         &mut self,
         now: Vec<PathBuf>,
@@ -1390,35 +1320,57 @@ impl Explorer {
         sheet: SheetId,
         ctx: &mut Ctx,
     ) -> Reply {
-        let reply = self.refresh(ctx);
-        let Some(target) = self.sheet_showing(sheet, was) else {
-            return Reply { redraw_all: true, ..reply };
+        let (reply, target) = self.sheet_written(was, close, sheet, ctx);
+        let Some((p, target)) = self.props.as_ref().zip(target) else {
+            return reply;
         };
-        let caption = self.props.as_ref().map(|p| p.caption.clone());
-        let shown = match caption {
-            Some(caption) if !(close && target == sheet) => {
-                let chosen: Vec<(PathBuf, String)> = (now.iter())
-                    .filter_map(|p| {
-                        Some((p.clone(), p.file_name()?.to_string_lossy().into_owned()))
-                    })
-                    .collect();
-                let (apps, globs) = (self.app_index.clone(), self.globs.clone());
-                let defaults = self.sheet_defaults(ctx);
-                let work =
-                    move |_: &Gate| glance_set_items(&chosen, &apps, &globs, defaults.as_deref());
-                let was = was.to_vec();
-                self.act(
-                    ctx,
-                    Action::reads(tr!("props-title")).of(target),
-                    work,
-                    move |ex, items, ctx| {
-                        ex.refresh_sheet(target, &was, SheetRead::Set(items, caption), ctx)
-                    },
-                )
-            }
-            _ => self.close_props(ctx),
+        let caption = p.caption.clone();
+        let named = |p: PathBuf| {
+            let name = p.file_name()?.to_string_lossy().into_owned();
+            Some((p, name))
         };
-        Reply { redraw_all: true, ..reply.and(shown) }
+        let chosen: Vec<_> = now.into_iter().filter_map(named).collect();
+        let action = Action::reads(tr!("props-title")).of(target);
+        let read = move |r: &SheetReader| Some(SheetRead::Set(r.set(&chosen), caption));
+        reply.and(self.reread_sheet(target, was, action, read, ctx))
+    }
+
+    /// The folder is read again after a write for `was`, and sheet `sheet`, while it is up,
+    /// closes on OK. The sheet to read again, if one is left ([`Explorer::sheet_showing`]).
+    fn sheet_written(
+        &mut self,
+        was: &[PathBuf],
+        close: bool,
+        sheet: SheetId,
+        ctx: &mut Ctx,
+    ) -> (Reply, Option<SheetId>) {
+        let reply = Reply { redraw_all: true, ..self.refresh(ctx) };
+        let target = self.sheet_showing(sheet, was);
+        if close && target == Some(sheet) {
+            return (reply.and(self.close_props(ctx)), None);
+        }
+        (reply, target)
+    }
+
+    /// [`Explorer::refresh_sheet`] with what `read` makes off the loop.
+    fn reread_sheet(
+        &mut self,
+        target: SheetId,
+        was: &[PathBuf],
+        action: Action,
+        read: impl FnOnce(&SheetReader) -> Option<SheetRead> + Send + 'static,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let (reader, was) = (self.sheet_reader(ctx), was.to_vec());
+        self.act(
+            ctx,
+            action,
+            move |_| read(&reader),
+            move |ex, read, ctx| match read {
+                Some(read) => ex.refresh_sheet(target, &was, read, ctx),
+                None => Reply::redraw_all(),
+            },
+        )
     }
 
     /// Writes the name and attributes sheet `sheet` asked for to `info`'s file.
@@ -1588,14 +1540,11 @@ impl Explorer {
         sheet: SheetId,
         ctx: &mut Ctx,
     ) -> Reply {
-        let reply = self.refresh(ctx);
-        let target = self.sheet_showing(sheet, &[was.to_path_buf()]);
+        let was = [was.to_path_buf()];
+        let (reply, target) = self.sheet_written(&was, close, sheet, ctx);
         let Some((p, target)) = self.props.as_ref().zip(target) else {
-            return Reply { redraw_all: true, ..reply };
+            return reply;
         };
-        if close && target == sheet {
-            return self.close_props(ctx);
-        }
         let listed = self.index_of(path).and_then(|j| self.items.get(j));
         // Another sheet's Name field holds the name it opened with, not the one written.
         let name = match (listed, p.name()) {
@@ -1609,27 +1558,14 @@ impl Explorer {
             }),
         };
         let caption = (p.caption != p.info.name).then(|| p.caption.clone());
-        let (path, apps, globs) = (path.to_path_buf(), self.app_index.clone(), self.globs.clone());
-        let defaults = self.sheet_defaults(ctx);
-        let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
-        let work = move |_: &Gate| {
+        let path = path.to_path_buf();
+        let read = move |r: &SheetReader| {
             let name = name.unwrap_or_else(|| reprisefs::listing::label_at(&path));
-            (glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u), name)
+            let g = r.one(&path, &name).ok()?;
+            Some(SheetRead::One(g, caption.unwrap_or(name)))
         };
-        let was = vec![was.to_path_buf()];
-        let sheet = self.act(
-            ctx,
-            Action::reads(tr!("props-title")),
-            work,
-            move |ex, (glanced, name), ctx| match glanced {
-                Ok(g) => {
-                    let caption = caption.unwrap_or(name);
-                    ex.refresh_sheet(target, &was, SheetRead::One(g, caption), ctx)
-                }
-                _ => Reply::redraw_all(),
-            },
-        );
-        Reply { redraw_all: true, ..reply.and(sheet) }
+        let action = Action::reads(tr!("props-title"));
+        reply.and(self.reread_sheet(target, &was, action, read, ctx))
     }
 
     /// The sheet's Change...: the Open With chooser with "always" checked and greyed, since this
@@ -1821,62 +1757,88 @@ enum SheetIcon {
     Program(Option<String>),
 }
 
-fn glance(
-    path: &Path,
-    name: &str,
-    apps: &[reprisefs::apps::AppEntry],
-    globs: &reprisefs::apps::MimeDb,
-    defaults: Option<&Defaults>,
+/// The name of what could not be read, and why.
+type Unread = (String, std::io::Error);
+
+/// What a sheet's files are read with, off the loop.
+struct SheetReader {
+    apps: Vec<reprisefs::apps::AppEntry>,
+    globs: Arc<reprisefs::apps::MimeDb>,
+    defaults: Option<Arc<Defaults>>,
     scale: i32,
     u: TextUnits,
-) -> std::io::Result<Glanced> {
-    let mut info = reprisefs::props::glance_in(path, name, apps, globs, defaults)?;
-    let meta = std::fs::metadata(&info.path).ok();
-    let icon = if info.path.is_dir() {
-        SheetIcon::Folder(reprisefs::meta::folder_icon(&info.path))
-    } else if let Some(sc) =
-        (meta.as_ref()).and_then(|m| reprisefs::apps::shortcut_at(&info.path, m))
-    {
-        SheetIcon::Shortcut(sc.icon().to_string())
-    } else if let Some(e) = menu_entry(&info.path, apps) {
-        SheetIcon::Shortcut(e.icon.clone().unwrap_or_else(|| PROGRAM_ICON.into()))
-    } else {
-        let mime = reprisefs::apps::mime_of_in(globs, &info.path);
-        match meta.and_then(|m| reprisefs::program::program(&info.path, &m)) {
-            Some(_) => SheetIcon::Program(mime),
-            None => SheetIcon::File(mime),
-        }
-    };
-    let own = match &icon {
-        SheetIcon::Folder(own) => own.as_deref(),
-        SheetIcon::Shortcut(name) => Some(name.as_str()),
-        SheetIcon::File(_) | SheetIcon::Program(_) => None,
-    };
-    let mut wanted = vec![
-        (own, u.icon(ICON_PX)),
-        (info.opens_with_icon.as_deref(), u.icon(filesheet::APP_ICON_PX)),
-    ];
-    if info.is_dir {
-        let own = info.own_icon.as_deref();
-        wanted.extend([(own, ICON_PX), (own, filesheet::PREVIEW_PX)]);
-    }
-    let mut files: Vec<(String, i32, Option<Canvas>)> = Vec::new();
-    for (file, px) in wanted {
-        if let Some(f) = file.filter(|f| f.starts_with('/'))
-            && !files.iter().any(|(g, p, _)| g == f && *p == px)
+}
+
+impl SheetReader {
+    fn one(&self, path: &Path, name: &str) -> Result<Glanced, Unread> {
+        let SheetReader { apps, globs, defaults, scale, u } = self;
+        let mut info = reprisefs::props::glance_in(path, name, apps, globs, defaults.as_deref())
+            .map_err(|e| (name.to_string(), e))?;
+        let meta = std::fs::metadata(&info.path).ok();
+        let icon = if info.path.is_dir() {
+            SheetIcon::Folder(reprisefs::meta::folder_icon(&info.path))
+        } else if let Some(sc) =
+            (meta.as_ref()).and_then(|m| reprisefs::apps::shortcut_at(&info.path, m))
         {
-            let art = reprisekit::icontheme::decode_file(Path::new(f), px, scale);
-            files.push((f.to_string(), px, art));
+            SheetIcon::Shortcut(sc.icon().to_string())
+        } else if let Some(e) = menu_entry(&info.path, apps) {
+            SheetIcon::Shortcut(e.icon.clone().unwrap_or_else(|| PROGRAM_ICON.into()))
+        } else {
+            let mime = reprisefs::apps::mime_of_in(globs, &info.path);
+            match meta.and_then(|m| reprisefs::program::program(&info.path, &m)) {
+                Some(_) => SheetIcon::Program(mime),
+                None => SheetIcon::File(mime),
+            }
+        };
+        let own = match &icon {
+            SheetIcon::Folder(own) => own.as_deref(),
+            SheetIcon::Shortcut(name) => Some(name.as_str()),
+            SheetIcon::File(_) | SheetIcon::Program(_) => None,
+        };
+        let mut wanted = vec![
+            (own, u.icon(ICON_PX)),
+            (info.opens_with_icon.as_deref(), u.icon(filesheet::APP_ICON_PX)),
+        ];
+        if info.is_dir {
+            let own = info.own_icon.as_deref();
+            wanted.extend([(own, ICON_PX), (own, filesheet::PREVIEW_PX)]);
         }
+        let mut files: Vec<(String, i32, Option<Canvas>)> = Vec::new();
+        for (file, px) in wanted {
+            if let Some(f) = file.filter(|f| f.starts_with('/'))
+                && !files.iter().any(|(g, p, _)| g == f && *p == px)
+            {
+                let art = reprisekit::icontheme::decode_file(Path::new(f), px, *scale);
+                files.push((f.to_string(), px, art));
+            }
+        }
+        if let SheetIcon::File(Some(mime)) = &icon
+            && mime.starts_with("image/")
+            && let Probe::Read(m) = crate::mediaprobe::read_picture(&info.path)
+        {
+            (info.taken, info.camera) = (m.taken, m.camera);
+        }
+        let drive = info.is_dir.then(|| drive_at(&info.path)).flatten();
+        Ok(Glanced { info, drive, icon, files, scale: *scale, customize: false })
     }
-    if let SheetIcon::File(Some(mime)) = &icon
-        && mime.starts_with("image/")
-        && let Probe::Read(m) = crate::mediaprobe::read_picture(&info.path)
-    {
-        (info.taken, info.camera) = (m.taken, m.camera);
+
+    /// Each of `chosen` (path and label) that answers, for the combined sheet.
+    fn set(&self, chosen: &[(PathBuf, String)]) -> Vec<FileInfo> {
+        let SheetReader { apps, globs, defaults, .. } = self;
+        // A set's Type line does not fill in later, so a type only home's database describes
+        // reads as the generic one.
+        let glance = |(path, label): &(PathBuf, String)| {
+            let mut info =
+                reprisefs::props::glance_among(path, label, apps, globs, defaults.as_deref())
+                    .inspect_err(|e| log::warn!("properties: {}: {e}", path.display()))
+                    .ok()?;
+            if info.type_name.is_empty() {
+                info.type_name = reprisefs::props::generic_type_name(path);
+            }
+            Some(info)
+        };
+        chosen.iter().filter_map(glance).collect()
     }
-    let drive = info.is_dir.then(|| drive_at(&info.path)).flatten();
-    Ok(Glanced { info, drive, icon, files, scale, customize: false })
 }
 
 /// The drive mounted at `path` ([`reprisefs::places::drive_at`]), read only when `path` is a
@@ -1941,27 +1903,6 @@ pub(crate) fn fill_type(p: &mut Props, described: Option<String>) -> bool {
     p.general_mut().set_text("v_type", &shown);
     p.info.type_name = text;
     true
-}
-
-/// Each of `chosen` (path and label) that answers, for the combined sheet.
-fn glance_set_items(
-    chosen: &[(PathBuf, String)],
-    apps: &[reprisefs::apps::AppEntry],
-    globs: &reprisefs::apps::MimeDb,
-    defaults: Option<&Defaults>,
-) -> Vec<FileInfo> {
-    // A set's Type line does not fill in later, so a type only home's database describes
-    // reads as the generic one.
-    let glance = |(path, label): &(PathBuf, String)| {
-        let mut info = reprisefs::props::glance_among(path, label, apps, globs, defaults)
-            .inspect_err(|e| log::warn!("properties: {}: {e}", path.display()))
-            .ok()?;
-        if info.type_name.is_empty() {
-            info.type_name = reprisefs::props::generic_type_name(path);
-        }
-        Some(info)
-    };
-    chosen.iter().filter_map(glance).collect()
 }
 
 /// The sheet's picture of `icon`: the first name the theme has that decodes, a blank
@@ -2043,12 +1984,18 @@ mod tests {
     fn an_executable_script_wears_the_program_icon_and_a_plain_one_its_types() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().expect("a temp dir");
-        let globs = reprisefs::apps::MimeDb::empty();
+        let r = SheetReader {
+            apps: Default::default(),
+            globs: Arc::new(reprisefs::apps::MimeDb::empty()),
+            defaults: None,
+            scale: 1,
+            u: TextUnits::ONE,
+        };
         let icon = |name: &str, mode: u32| {
             let path = dir.path().join(name);
             std::fs::write(&path, "#!/bin/sh\necho hi\n").expect("write");
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("chmod");
-            glance(&path, name, &[], &globs, None, 1, TextUnits::ONE).expect("glance").icon
+            r.one(&path, name).expect("glance").icon
         };
         assert!(matches!(icon("run.sh", 0o755), SheetIcon::Program(_)));
         assert!(matches!(icon("notes.sh", 0o644), SheetIcon::File(_)));

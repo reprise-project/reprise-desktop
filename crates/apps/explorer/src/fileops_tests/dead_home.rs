@@ -573,10 +573,14 @@ fn properties_of_paths_and_a_symlink_open_while_home_alone_types_them() {
     let set = ex.props.as_ref().and_then(|p| p.set.clone()).expect("a set");
     assert_eq!(set.type_text(), "All of type RPT File", "the generic type");
 
-    sheet_of(&mut ex, &mut ctx, |ex, ctx| drop(ex.open_path_properties(&files.join("a.rpt"), ctx)));
+    sheet_of(&mut ex, &mut ctx, |ex, ctx| {
+        drop(ex.open_paths_properties(&[files.join("a.rpt")], ctx))
+    });
     assert_eq!(sheet_label(&ex, "v_type"), "", "blank before home answers");
 
-    sheet_of(&mut ex, &mut ctx, |ex, ctx| drop(ex.open_path_properties(&files.join("link"), ctx)));
+    sheet_of(&mut ex, &mut ctx, |ex, ctx| {
+        drop(ex.open_paths_properties(&[files.join("link")], ctx))
+    });
     assert_eq!(sheet_label(&ex, "v_type"), "Shortcut");
     assert_eq!(sheet_label(&ex, "sc_type"), "", "the target's type is blank");
 
