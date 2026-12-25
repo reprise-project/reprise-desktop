@@ -715,7 +715,7 @@ impl SharedUndo {
         let replaced = std::mem::take(&mut reversed.replaced);
         let passed = reversed.again();
         let failed = undo.failed(done, error, &reversed);
-        let turn = undo.turn(reversed);
+        let turn = undo.turn(reversed, done);
         let mut copies = undo.copies(done);
         let left = undo.leftover(done, error, passed, failed);
         if left.is_none() {

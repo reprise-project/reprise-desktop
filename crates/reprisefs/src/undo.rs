@@ -1043,8 +1043,8 @@ impl Undo {
         }
     }
 
-    /// What its reversed steps leave for the other way ([`UndoStack::turn`]).
-    fn turn(&self, reversed: Reversed) -> Turn {
+    /// What its first `done` steps, reversed, leave for the other way ([`UndoStack::turn`]).
+    fn turn(&self, reversed: Reversed, done: usize) -> Turn {
         Turn {
             history: self.id.history,
             epoch: self.epoch,
@@ -1053,7 +1053,8 @@ impl Undo {
             label: self.label,
             inverses: reversed.inverses,
             // A folder made again brings nothing back by itself ([`Undo::failed`]).
-            lost: reversed.lost || self.steps.iter().any(|s| matches!(s, Undoable::Emptied(..))),
+            lost: reversed.lost
+                || self.steps.iter().take(done).any(|s| matches!(s, Undoable::Emptied(..))),
         }
     }
 
@@ -2348,7 +2349,7 @@ impl UndoStack {
         let (rewrote, replaced) = (reversed.rewrote.clone(), reversed.replaced.clone());
         let passed = reversed.again();
         let failed = undo.failed(done, error.as_ref(), &reversed);
-        let turn = undo.turn(reversed);
+        let turn = undo.turn(reversed, done);
         if let Some(left) = undo.leftover(done, error.as_ref(), passed, failed) {
             self.restore(left);
         }
@@ -4212,6 +4213,10 @@ mod tests {
         u.undo().unwrap().unwrap();
         u.push_all(Vec::new());
         assert_eq!(redo_label(&u), Some(Label::Rename), "an empty push is no action");
+        u.add(Undoable::Emptied(t.path().join("src"), 0o755));
+        let merged = u.take().unwrap();
+        u.turn(merged.turn(Reversed::default(), 0));
+        assert_eq!(redo_label(&u), Some(Label::Rename), "a merged move cancelled before it began");
         let folder = t.path().join("New Folder");
         fs::create_dir(&folder).unwrap();
         u.add(Undoable::New(folder.clone(), item_id(&folder)));
