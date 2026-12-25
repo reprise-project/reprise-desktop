@@ -1,23 +1,49 @@
 use super::*;
 use crate::harness::Harness;
-use std::collections::BTreeMap;
 
 const CELL: desktop::Cell = desktop::Cell::square(desktop::CELL);
 
 #[test]
 fn the_store_reads_back_what_it_wrote_and_starts_over_on_a_bad_file() {
-    let mut s =
-        Store { face: Face::Digital, seconds: true, meter: MeterStyle::Graph, ..Store::default() };
-    s.homes.insert(Kind::Clock, "Reprise|Test|0".into());
-    let cells = BTreeMap::from([("Reprise|Test|0".to_string(), (9, 0)), ("DP-2".into(), (0, 3))]);
-    s.cells.insert(Kind::Clock, cells);
-    s.cells.insert(Kind::Meter, BTreeMap::from([("DP-2".to_string(), (2, 2))]));
-    let text = s.render();
-    assert!(text.contains("face = \"digital\""), "{text}");
-    assert_eq!(Store::parse(&text), s);
+    let cells = |at: &[(&str, (i32, i32))]| at.iter().map(|&(id, c)| (id.to_string(), c)).collect();
+    let clock = store::Widget {
+        face: Face::Digital,
+        seconds: true,
+        monitor: Some("Reprise|Test|0".into()),
+        cells: cells(&[("Reprise|Test|0", (9, 0)), ("DP-2", (0, 3))]),
+        ..Default::default()
+    };
+    let meter = store::Widget {
+        style: MeterStyle::Graph,
+        cells: cells(&[("DP-2", (2, 2))]),
+        ..Default::default()
+    };
+    let s = Store { clock, meter, ..Default::default() };
+    // Every table with the keys of its own widget alone.
+    let sparse = r#"
+[clock]
+face = "digital"
+seconds = true
+monitor = "Reprise|Test|0"
+
+[clock.cells]
+DP-2 = [0, 3]
+"Reprise|Test|0" = [9, 0]
+
+[calendar]
+
+[meter]
+style = "graph"
+
+[meter.cells]
+DP-2 = [2, 2]
+"#;
+    for text in [sparse, &s.render()] {
+        assert_eq!(Store::parse(text), s, "{text}");
+    }
     assert_eq!(Store::parse("clock = 3\n"), Store::default());
     assert_eq!(
-        Store::parse("[clock]\nface = \"sundial\"\n").face,
+        Store::parse("[clock]\nface = \"sundial\"\n").clock.face,
         Face::Analog,
         "an unknown face reads as the default"
     );
@@ -74,7 +100,7 @@ fn the_widgets_menu_ticks_what_stands_and_a_widget_menu_ends_in_remove() {
         (items.iter()).map(|i| matches!(i, MenuItem::Entry { checked: true, .. })).collect();
     assert_eq!(ticks, [false, false, true]);
     assert_eq!(commands[0], Some(DesktopCommand::ToggleWidget(Kind::Clock)));
-    let store = Store { face: Face::Digital, ..Store::default() };
+    let store = Store::parse("[clock]\nface = \"digital\"\n");
     let (items, commands) = widget_menu(Kind::Clock, &store);
     assert!(
         matches!(&items[1], MenuItem::Entry { label, checked: true, radio: true, .. } if label == "Digital")
@@ -235,8 +261,8 @@ fn a_widget_on_one_of_two_alike_monitors_stays_on_it_as_the_other_comes_and_goes
     let id = h.state.monitor_id(&b).unwrap().0;
     assert_eq!(id, "Reprise|Test||TEST-3");
     let mut s = store::Store::default();
-    s.homes.insert(Kind::Clock, id.clone());
-    s.cells.insert(Kind::Clock, BTreeMap::from([(id, (1, 2))]));
+    s.clock.monitor = Some(id.clone());
+    s.clock.cells.insert(id, (1, 2));
     h.state.take_widgets(s);
     h.state.config.desktop_widgets = vec![Kind::Clock];
     let stands = |h: &mut Harness| {

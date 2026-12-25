@@ -22,103 +22,56 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Store {
+    pub clock: Widget,
+    pub calendar: Widget,
+    pub meter: Widget,
+}
+
+/// `face` and `seconds` are the clock's, `style` is the meter's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Widget {
+    #[serde(deserialize_with = "repriseconf::statefile::or_default")]
     pub face: Face,
     pub seconds: bool,
-    pub meter: MeterStyle,
-    /// The monitor id (`State::saved_monitors`) each widget stands on.
-    pub homes: BTreeMap<Kind, String>,
-    /// Each widget's top-left cell by monitor id.
-    pub cells: BTreeMap<Kind, BTreeMap<String, (i32, i32)>>,
-}
-
-#[derive(Serialize, Deserialize, Default)]
-struct FileStore {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    clock: Option<FileWidget>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    calendar: Option<FileWidget>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    meter: Option<FileWidget>,
-}
-
-#[derive(Serialize, Deserialize, Default)]
-struct FileWidget {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    face: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    seconds: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    style: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    monitor: Option<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    cells: BTreeMap<String, [i32; 2]>,
+    #[serde(deserialize_with = "repriseconf::statefile::or_default")]
+    pub style: MeterStyle,
+    /// The monitor id (`State::saved_monitors`) it stands on.
+    pub monitor: Option<String>,
+    /// Its top-left cell by monitor id.
+    pub cells: BTreeMap<String, (i32, i32)>,
 }
 
 impl Store {
-    /// The file's text read; text that is not TOML, and a value that does not parse, read as the
-    /// defaults.
-    pub fn parse(text: &str) -> Store {
-        let file: FileStore = toml::from_str(text).unwrap_or_else(|e| {
-            log::warn!("widgets.toml: {e}; widgets start over");
-            FileStore::default()
-        });
-        let mut store = Store::default();
-        let widgets =
-            [(Kind::Clock, file.clock), (Kind::Calendar, file.calendar), (Kind::Meter, file.meter)];
-        for (kind, w) in widgets {
-            let Some(w) = w else {
-                continue;
-            };
-            match kind {
-                Kind::Clock => {
-                    store.face = (w.face.as_deref()).and_then(Face::named).unwrap_or_default();
-                    store.seconds = w.seconds.unwrap_or_default();
-                }
-                Kind::Meter => {
-                    store.meter =
-                        (w.style.as_deref()).and_then(MeterStyle::named).unwrap_or_default();
-                }
-                Kind::Calendar => {}
-            }
-            if let Some(m) = w.monitor {
-                store.homes.insert(kind, m);
-            }
-            if !w.cells.is_empty() {
-                let cells = w.cells.into_iter().map(|(id, [c, r])| (id, (c, r)));
-                store.cells.insert(kind, cells.collect());
-            }
+    pub fn of(&self, kind: Kind) -> &Widget {
+        match kind {
+            Kind::Clock => &self.clock,
+            Kind::Calendar => &self.calendar,
+            Kind::Meter => &self.meter,
         }
-        store
+    }
+
+    pub fn of_mut(&mut self, kind: Kind) -> &mut Widget {
+        match kind {
+            Kind::Clock => &mut self.clock,
+            Kind::Calendar => &mut self.calendar,
+            Kind::Meter => &mut self.meter,
+        }
+    }
+
+    /// The defaults for text that does not read.
+    pub fn parse(text: &str) -> Store {
+        toml::from_str(text).unwrap_or_else(|e| {
+            log::warn!("widgets.toml: {e}; widgets start over");
+            Store::default()
+        })
     }
 
     pub fn render(&self) -> String {
-        let widget = |kind: Kind| {
-            let mut w = FileWidget {
-                monitor: self.homes.get(&kind).cloned(),
-                cells: (self.cells.get(&kind).into_iter().flatten())
-                    .map(|(id, &(c, r))| (id.clone(), [c, r]))
-                    .collect(),
-                ..FileWidget::default()
-            };
-            match kind {
-                Kind::Clock => {
-                    w.face = Some(self.face.name().into());
-                    w.seconds = Some(self.seconds);
-                }
-                Kind::Meter => w.style = Some(self.meter.name().into()),
-                Kind::Calendar => {}
-            }
-            Some(w)
-        };
-        let file = FileStore {
-            clock: widget(Kind::Clock),
-            calendar: widget(Kind::Calendar),
-            meter: widget(Kind::Meter),
-        };
-        toml::to_string(&file).unwrap_or_default()
+        toml::to_string(self).unwrap_or_default()
     }
 
     /// The file at `path` as it stands, the defaults when there is none; Err when it is there and
