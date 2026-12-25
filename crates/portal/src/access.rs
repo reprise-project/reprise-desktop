@@ -1,15 +1,12 @@
 //! `org.freedesktop.impl.portal.Access`: the frontend's generic "Allow
 //! ...?" prompt (camera, location, running in the background), run as our
 //! own child (`reprise-portal --access`, see `dialog`). The caller's
-//! strings and choices go in on stdin as TOML, and the answer and the
-//! picked choices come back on stdout the same way.
+//! strings go in on stdin as TOML, and the answer comes back on stdout the same way.
 
-use crate::choices::{self, Choice};
 use crate::dialog::{self, Prompt, TEXT_X};
 use reprisebus::asker::Asker;
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item};
-use reprisekit::metrics::ControlMetrics;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{TextRenderer, split_mnemonic};
 use reprisekit::theme::TextUnits;
@@ -105,7 +102,6 @@ pub struct Input {
     /// do rather than for a permission, so Allow is its default button.
     #[serde(default)]
     pub more: Vec<String>,
-    pub choices: Vec<Choice>,
     #[serde(default)]
     pub person: Option<Person>,
     #[serde(default)]
@@ -149,7 +145,6 @@ pub struct Output {
     /// Which of [`Input::more`]'s buttons was pressed instead of Allow or Deny.
     #[serde(default)]
     pub more: Option<usize>,
-    pub choices: Vec<(String, String)>,
     /// The launcher's name as the edit field held it on Allow.
     #[serde(default)]
     pub name: Option<String>,
@@ -173,14 +168,8 @@ pub fn icon_names(icon: Option<&str>) -> Vec<String> {
     names
 }
 
-/// The prompt's form and 100% client size for text set at `px` that grows by `u`: subtitle, the account ([`Person`]) or launcher ([`Launcher`]), body and choices stacked from line 12, Allow and Deny 20 px under the lowest row and never above the permit prompt's row at 97. Subtitle and body are capped at `SUBTITLE_LINES` and `BODY_LINES`. Deny is the default button and has the focus, so Enter never grants by accident, but in a prompt with [`Input::more`] Allow is; a consent form ([`Form::set_consent`]), so every button has an access key ([`dialog::key_row`]). `cm` is the look the prompt runs in, whose combo lists are kept inside it.
-pub fn build_form(
-    input: &Input,
-    text: &TextRenderer,
-    px: u32,
-    u: TextUnits,
-    cm: &ControlMetrics,
-) -> (Form, (i32, i32)) {
+/// The prompt's form and 100% client size for text set at `px` that grows by `u`: subtitle, the account ([`Person`]) or launcher ([`Launcher`]), body stacked from line 12, Allow and Deny 20 px under the lowest row and never above the permit prompt's row at 97. Subtitle and body are capped at `SUBTITLE_LINES` and `BODY_LINES`. Deny is the default button and has the focus, so Enter never grants by accident, but in a prompt with [`Input::more`] Allow is; a consent form ([`Form::set_consent`]), so every button has an access key ([`dialog::key_row`]).
+pub fn build_form(input: &Input, text: &TextRenderer, px: u32, u: TextUnits) -> (Form, (i32, i32)) {
     let mut labels = vec![
         (input.grant_label.as_deref()).map_or_else(|| tr!("allow"), dialog::mnemonic),
         (input.deny_label.as_deref()).map_or_else(|| tr!("deny"), dialog::mnemonic),
@@ -222,12 +211,6 @@ pub fn build_form(
         bottom = Some(y + launcher_rows(l, y, col, &mut items));
     }
     lines("body", &input.body, BODY_LINES, &mut items, &mut bottom);
-    if !input.choices.is_empty() {
-        let (rows, end) =
-            choices::choice_rows(&input.choices, (TEXT_X, next_y(bottom)), col, col, text, px, u);
-        items.extend(rows);
-        bottom = Some(end);
-    }
     let button_y = bottom.map_or(MIN_BUTTON_Y, |b| (b + BUTTON_GAP_Y).max(MIN_BUTTON_Y));
     match wide {
         Some((row, w)) => {
@@ -244,7 +227,6 @@ pub fn build_form(
     }
     let size = (client_w, button_y + BUTTON_H + MARGIN);
     let mut form = Form::new(items);
-    choices::fit_lists(&mut form, size.1, cm, u);
     form.focus_id(default);
     form.set_consent();
     if input.opens {
@@ -350,7 +332,6 @@ impl Input {
             grant_label: crate::text(options, "grant_label"),
             deny_label: crate::text(options, "deny_label"),
             more: Vec::new(),
-            choices: options.get("choices").map(choices::parse_choices).unwrap_or_default(),
             person: None,
             launcher: None,
             opens: false,
@@ -374,12 +355,8 @@ fn reply(out: &Output) -> zbus::fdo::Result<(u32, crate::Results)> {
     if !out.granted && !out.denied {
         return Err(zbus::fdo::Error::Failed("the prompt closed without an answer".into()));
     }
-    let mut r = HashMap::new();
-    if !out.choices.is_empty() {
-        r.insert("choices".into(), crate::owned(out.choices.clone()));
-    }
     let code = if out.granted { crate::RESPONSE_OK } else { crate::RESPONSE_CANCELLED };
-    Ok((code, r))
+    Ok((code, HashMap::new()))
 }
 
 pub fn run_dialog() {
@@ -388,7 +365,6 @@ pub fn run_dialog() {
     };
     let text = repriseapp::start_text();
     let forms = dialog::start_forms();
-    let cm = forms.look.controls_at_100();
     let mut picture = input.person.as_mut().and_then(|p| {
         let c = p.picture.as_deref().and_then(account_picture);
         if c.is_none() {
@@ -402,7 +378,7 @@ pub fn run_dialog() {
             l.icon.clear();
         }
     }
-    let (mut form, size) = build_form(&input, &text, forms.fonts.size_px, forms.text, &cm);
+    let (mut form, size) = build_form(&input, &text, forms.fonts.size_px, forms.text);
     if let Some(c) = picture {
         form.set_picture("picture", c);
     }
@@ -457,7 +433,7 @@ fn launcher_icon(bytes: &[u8]) -> Option<Canvas> {
     }
 }
 
-/// The window: Allow records a grant, the Deny button a refusal, each with the choices; any other
+/// The window: Allow records a grant, the Deny button a refusal; any other
 /// close leaves `out` as it was (no answer).
 fn prompt(
     input: &Input,
@@ -466,7 +442,6 @@ fn prompt(
     icon: Option<Canvas>,
     out: Arc<Mutex<Output>>,
 ) -> Prompt {
-    let (on_allow, on_deny) = (input.choices.clone(), input.choices.clone());
     let edits_name = input.launcher.as_ref().is_some_and(|l| l.editable);
     let deny_out = out.clone();
     let others = (MORE.into_iter().enumerate().take(input.more.len()))
@@ -490,19 +465,14 @@ fn prompt(
         on_accept: Box::new(move |form| {
             *out.lock().unwrap() = Output {
                 granted: true,
-                choices: choices::choice_answers(&on_allow, form),
                 name: edits_name.then(|| form.edit_text(LAUNCHER_NAME).to_string()),
                 ..Default::default()
             };
             true
         }),
-        on_cancel: Box::new(move |form, how| {
+        on_cancel: Box::new(move |_, how| {
             if how == dialog::Refusal::Button {
-                *deny_out.lock().unwrap() = Output {
-                    denied: true,
-                    choices: choices::choice_answers(&on_deny, form),
-                    ..Default::default()
-                };
+                *deny_out.lock().unwrap() = Output { denied: true, ..Default::default() };
             }
         }),
         parent: input.parent.clone(),
@@ -520,7 +490,6 @@ fn prompt(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::choices::Choice;
     use crate::dialog::tests::drawn;
     use reprisekit::controls::form::Control;
     use reprisekit::theme::FontConfig;
@@ -528,13 +497,7 @@ mod tests {
     use zbus::Variant;
 
     fn form(input: &Input) -> (Form, (i32, i32)) {
-        build_form(
-            input,
-            &TextRenderer::load(&FontConfig::default()),
-            11,
-            TextUnits::ONE,
-            &ControlMetrics::CLASSIC,
-        )
+        build_form(input, &TextRenderer::load(&FontConfig::default()), 11, TextUnits::ONE)
     }
 
     fn base() -> Input {
@@ -547,47 +510,25 @@ mod tests {
             body: "It will see what your camera sees, and it can record what it sees for as \
                    long as it runs. You can change this in Settings."
                 .into(),
-            choices: vec![
-                Choice {
-                    id: "m".into(),
-                    label: "Camera:".into(),
-                    options: (0..3)
-                        .map(|i| (format!("{i}"), format!("Integrated Camera {i}")))
-                        .collect(),
-                    initial: "0".into(),
-                },
-                Choice {
-                    id: "r".into(),
-                    label: "Remember this choice".into(),
-                    options: Vec::new(),
-                    initial: "false".into(),
-                },
-            ],
             ..base()
         };
         let over = crate::dialog::overflows(|theme, text| {
             let (px, u) = (theme.fonts.size_px, theme.text);
-            build_form(&input, text, px, u, &theme.controls()).0
+            build_form(&input, text, px, u).0
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
     #[test]
-    fn the_text_wraps_to_the_column_and_the_combo_list_fits_the_window() {
+    fn the_text_wraps_to_the_column() {
         let text = TextRenderer::load(&FontConfig::default());
         let input = Input {
             body: "It will see what your camera sees, and it can record what it sees for as long as it runs. You can change this in Settings.".into(),
-            choices: vec![Choice {
-                id: "m".into(),
-                label: "Camera:".into(),
-                options: (0..12).map(|i| (format!("{i}"), format!("Camera {i}"))).collect(),
-                initial: "0".into(),
-            }],
             ..base()
         };
         for px in [11, 17] {
             let u = TextUnits::new(px, 11);
-            let (f, size) = build_form(&input, &text, px, u, &ControlMetrics::CLASSIC);
+            let (f, _) = build_form(&input, &text, px, u);
             let col = u.len(CLIENT_W - TEXT_X - MARGIN);
             let Control::Lines(lines) = &f.item("body").unwrap().control else {
                 panic!("the body is lines");
@@ -596,13 +537,6 @@ mod tests {
             for l in lines {
                 assert!(text.measure(l, false, px) <= col, "{l:?} fits {col} px");
             }
-            let Control::Combo(c) = &f.item("choice0").unwrap().control else {
-                panic!("the choice is a combo");
-            };
-            let field = u.rect(f.item("choice0").unwrap().rect);
-            let cm = ControlMetrics::CLASSIC.grown(u);
-            let list = reprisekit::controls::combo::list_rect(c, field, &cm);
-            assert!(list.bottom() <= u.len(size.1), "{px} px: the open list ends inside");
         }
     }
 
@@ -625,15 +559,10 @@ mod tests {
     }
 
     #[test]
-    fn granted_answers_ok_with_choices() {
-        let (code, r) = reply(&Output {
-            granted: true,
-            choices: vec![("remember".into(), "true".into())],
-            ..Default::default()
-        })
-        .unwrap();
+    fn granted_answers_ok() {
+        let (code, r) = reply(&Output { granted: true, ..Default::default() }).unwrap();
         assert_eq!(code, crate::RESPONSE_OK);
-        assert_eq!(r["choices"].value_signature().to_string(), "a(ss)");
+        assert!(r.is_empty());
     }
 
     #[test]
@@ -713,7 +642,7 @@ mod tests {
         let input = labelled(("Предоставить доступ", "Отказать в доступе"));
         let over = crate::dialog::overflows(|theme, text| {
             let (px, u) = (theme.fonts.size_px, theme.text);
-            build_form(&input, text, px, u, &theme.controls()).0
+            build_form(&input, text, px, u).0
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
         let (f, (w, _)) = form(&input);
@@ -765,7 +694,7 @@ mod tests {
         assert_eq!(h, f.item("allow").unwrap().rect.bottom() + MARGIN);
         let over = crate::dialog::overflows(|theme, text| {
             let (px, u) = (theme.fonts.size_px, theme.text);
-            build_form(&jane(true), text, px, u, &theme.controls()).0
+            build_form(&jane(true), text, px, u).0
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -845,7 +774,7 @@ mod tests {
         assert_eq!(h, f.item("allow").unwrap().rect.bottom() + MARGIN);
         let over = crate::dialog::overflows(|theme, text| {
             let (px, u) = (theme.fonts.size_px, theme.text);
-            build_form(&maps(true, true), text, px, u, &theme.controls()).0
+            build_form(&maps(true, true), text, px, u).0
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -892,7 +821,6 @@ mod tests {
             granted: true,
             denied: true,
             more: Some(1),
-            choices: Vec::new(),
             name: Some("My maps".into()),
             token: None,
         };
@@ -977,36 +905,12 @@ mod tests {
         let input = Input {
             title: "Allow\naccess?".into(),
             grant_label: Some("_Share\tnow".into()),
-            choices: vec![
-                Choice {
-                    id: "r".into(),
-                    label: "Remember\nthis".into(),
-                    options: vec![],
-                    initial: "false".into(),
-                },
-                Choice {
-                    id: "m".into(),
-                    label: "Camera\tone".into(),
-                    options: vec![("a".into(), "Built\nin".into())],
-                    initial: "a".into(),
-                },
-            ],
             ..base()
         };
         let (f, size) = form(&input);
         assert!(
             matches!(&f.item("allow").unwrap().control, Control::Button { label, .. } if label == "&Share now")
         );
-        assert!(
-            matches!(&f.item("choice0").unwrap().control, Control::Check { label, .. } if label == "Remember this")
-        );
-        assert!(
-            matches!(&f.item("choice1-label").unwrap().control, Control::Label { text, .. } if text == "Camera one")
-        );
-        let Control::Combo(c) = &f.item("choice1").unwrap().control else {
-            panic!("choice1 is a combo");
-        };
-        assert_eq!(c.items[0].text, "Built in");
         let p = prompt(&input, f, size, None, Arc::default());
         assert_eq!(p.title, "Allow access?");
     }
@@ -1102,7 +1006,7 @@ mod tests {
     fn a_prompt_with_further_buttons_fits_its_labels() {
         let over = crate::dialog::overflows(|theme, text| {
             let (px, u) = (theme.fonts.size_px, theme.text);
-            build_form(&with_more(), text, px, u, &theme.controls()).0
+            build_form(&with_more(), text, px, u).0
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
         let (f, (w, _)) = form(&with_more());
@@ -1190,29 +1094,9 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let input = Input {
             body: "It will see what your camera sees.\nYou can change this in Settings.".into(),
-            choices: vec![
-                Choice {
-                    id: "r".into(),
-                    label: "Remember this choice".into(),
-                    options: vec![],
-                    initial: "true".into(),
-                },
-                Choice {
-                    id: "m".into(),
-                    label: "Camera:".into(),
-                    options: vec![("a".into(), "Built-in".into()), ("b".into(), "USB".into())],
-                    initial: "b".into(),
-                },
-            ],
             ..base()
         };
-        let (f, (w, h)) = build_form(
-            &input,
-            &text,
-            theme.fonts.size_px,
-            TextUnits::ONE,
-            &theme.look.controls_at_100(),
-        );
+        let (f, (w, h)) = build_form(&input, &text, theme.fonts.size_px, TextUnits::ONE);
         let c = drawn(&f, (w, h), &text, &theme);
         reprisekit::raster::write_preview(&c, "access-preview.png");
     }

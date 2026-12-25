@@ -476,8 +476,7 @@ mod tests {
         let form = |input: &crate::access::Input| -> Form {
             let theme = reprisekit::theme::Theme::default();
             let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-            let cm = reprisekit::metrics::ControlMetrics::CLASSIC;
-            crate::access::build_form(input, &text, 11, reprisekit::theme::TextUnits::ONE, &cm).0
+            crate::access::build_form(input, &text, 11, reprisekit::theme::TextUnits::ONE).0
         };
         let plain = boxed(Path::new("/x/a.xyz"), "application/x-xyz");
         let press = |on: &str, key: &Key| {
