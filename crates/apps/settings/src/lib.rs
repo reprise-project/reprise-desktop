@@ -936,7 +936,7 @@ impl SettingsApp {
         });
         let loaded = model::load(&text);
         let in_file = model::keys_in(&text);
-        let (xkb, models) = reprisefs::xkb::load_with_models("");
+        let (xkb, models) = reprisefs::xkb::load_with_models();
         let mut sheet = registry::sheet(
             &loaded,
             &registry::Sources {

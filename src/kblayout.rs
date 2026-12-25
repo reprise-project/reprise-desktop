@@ -44,7 +44,7 @@ pub fn labels(kb: &crate::config::KeyboardConfig) -> Vec<Described> {
     if pairs.len() < 2 {
         return Vec::new();
     }
-    let reg = reprisefs::xkb::load(&kb.rules);
+    let reg = reprisefs::xkb::load();
     pairs.iter().map(|(l, v)| reprisefs::xkb::describe(&reg, l, v)).collect()
 }
 

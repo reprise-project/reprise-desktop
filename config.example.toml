@@ -262,8 +262,7 @@ interface = "classic"        # classic | blue | glass; an unknown value runs cla
 #                            # window is focused; 0: lit at once, no flashing.
 #                            # Settings > Pointer and Alerts
 
-[keyboard]                   # xkb rules/model/layout/variant/options
-# rules = ""                 # empty means the system default
+[keyboard]                   # xkb model/layout/variant/options
 # model = ""                 # empty means the system default
 # layout = ""                # empty means $XKB_DEFAULT_LAYOUT, else the system's layout with
 #                            # its variant and options (localectl), else "us"; "us,hu" gives

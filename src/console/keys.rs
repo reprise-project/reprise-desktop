@@ -97,7 +97,7 @@ fn private_state(state: &mut State) -> Option<xkb::State> {
         let options = Some(kb.options.clone()).filter(|o| !o.is_empty());
         xkb::Keymap::new_from_names(
             &ctx,
-            &kb.rules,
+            "",
             &kb.model,
             &kb.layout,
             &kb.variant,

@@ -177,7 +177,6 @@ const KEYS: &[(&str, &str, &[&str])] = &[
     ("taskbar", "attention_flash = 3600", &["-1", "3601"]),
     ("taskbar", "side_width = 5000", &["-1", "2147483648", "'wide'"]),
     ("taskbar", "rows = 3", &["0"]),
-    ("keyboard", "rules = 'evdev'", &["1"]),
     ("keyboard", "model = 'pc105'", &["1"]),
     ("keyboard", "layout = 'hu'", &["1"]),
     ("keyboard", "variant = 'dvorak'", &["1"]),
