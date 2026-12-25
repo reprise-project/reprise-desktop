@@ -477,6 +477,6 @@ mod tests {
                 }
             }
         }
-        crate::pins::check("glass/balloon_contrast", &got);
+        crate::pins::check_onyx_apart("glass/balloon_contrast", &got);
     }
 }

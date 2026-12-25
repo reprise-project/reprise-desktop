@@ -368,6 +368,19 @@ pub(crate) fn check(name: &str, got: &[(String, u64)]) {
     check_file(&path, got);
 }
 
+/// [`check`] without each `Onyx` row that is the picture of the `Glass` row with the same rest.
+#[cfg(test)]
+#[track_caller]
+pub(crate) fn check_onyx_apart(name: &str, got: &[(String, u64)]) {
+    let as_glass = |(key, hash): &(String, u64)| {
+        key.strip_prefix("Onyx").is_some_and(|rest| {
+            got.iter().any(|(k, h)| h == hash && k.strip_prefix("Glass") == Some(rest))
+        })
+    };
+    let own: Vec<_> = got.iter().filter(|row| !as_glass(row)).cloned().collect();
+    check(name, &own);
+}
+
 /// Fails on every key whose hash differs from the pin file at `path`, or rewrites it with `got`
 /// under `REPRISE_BLESS`.
 #[track_caller]

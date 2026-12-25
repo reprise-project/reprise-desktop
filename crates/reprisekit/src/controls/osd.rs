@@ -1075,7 +1075,7 @@ mod tests {
                 }
             }
         }
-        crate::pins::check("controls/osd_high_contrast", &got);
+        crate::pins::check_onyx_apart("controls/osd_high_contrast", &got);
     }
 
     fn lay_of(device: bool) -> Layout {
