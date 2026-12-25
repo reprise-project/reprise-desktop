@@ -35,7 +35,6 @@ struct CharMapWindow {
     clicks: DoubleClick<usize>,
     thumb: ThumbDrag,
     elsewhere: Option<Elsewhere>,
-    asked: (i32, i32),
 }
 
 fn load(family: &str) -> TextRenderer {
@@ -60,7 +59,6 @@ impl CharMapWindow {
             clicks: DoubleClick::default(),
             thumb: ThumbDrag::default(),
             elsewhere: None,
-            asked: charmap::CLIENT,
         }
     }
 
@@ -303,26 +301,22 @@ impl App for CharMapWindow {
         "reprise.charmap".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        repriseapp::start_forms().text.size(charmap::CLIENT)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(charmap::CLIENT)
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         self.fit(ctx);
-        let mut reply = match &ev {
+        match &ev {
             Event::Key(k) => self.key(k, &ev, ctx),
             Event::Pointer(p) => self.pointer(p, &ev, ctx),
             Event::CloseRequest => Reply::quit(),
-            Event::Resized | Event::Focus(_) => Reply::redraw(),
             Event::Wake => self.looked(ctx),
             _ => match form_input(&mut self.form, &ev, ctx) {
                 Some(e) => self.form_event(e, ctx),
                 None => Reply::none(),
             },
-        };
-        let size = ctx.forms().text.size(charmap::CLIENT);
-        reply.ask_size(&mut self.asked, size);
-        reply
+        }
     }
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
