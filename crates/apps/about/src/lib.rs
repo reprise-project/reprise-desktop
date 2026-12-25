@@ -2,8 +2,9 @@
 reprisebus::test_session!();
 
 use repriseapp::about::{self, SystemFacts};
-use repriseapp::keys::dialog_key;
-use repriseapp::{App, BTN_LEFT, Caption, Ctx, Event, PointerInput, Reply, WinId};
+use repriseapp::keys::form_input;
+use repriseapp::oneshot;
+use repriseapp::{App, Caption, Ctx, Event, Reply, WinId};
 use reprisekit::access::Tree;
 use reprisekit::controls::aboutbox::{self, System};
 use reprisekit::controls::form::{self, Form};
@@ -19,16 +20,11 @@ struct AboutBox {
     /// Until the first `Event::Heads` the window has no surface: the
     /// display lines set its height.
     heard_outputs: bool,
-    /// At the text size of the last event.
-    asked: (i32, i32),
 }
 
 impl AboutBox {
     fn new(facts: SystemFacts) -> Self {
-        let mut about =
-            AboutBox { facts, logo: None, form: None, heard_outputs: false, asked: (0, 0) };
-        about.asked = aboutbox::system_size(&about.system());
-        about
+        AboutBox { facts, logo: None, form: None, heard_outputs: false }
     }
 
     fn system(&self) -> System {
@@ -54,10 +50,6 @@ impl AboutBox {
             f.drawn_with(&paint);
             f
         })
-    }
-
-    fn size(&self, ctx: &Ctx) -> (i32, i32) {
-        ctx.forms().text.size(aboutbox::system_size(&self.system()))
     }
 
     fn answer(&self, ev: form::Event) -> Reply {
@@ -92,39 +84,7 @@ impl AboutBox {
                 Reply::redraw()
             }
             Event::CloseRequest => Reply::quit(),
-            Event::Key(k) => {
-                let Some(key) = dialog_key(&k) else {
-                    return Reply::none();
-                };
-                let ev = self.form(ctx).key(key);
-                self.answer(ev)
-            }
-            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
-                let px = ctx.forms().fonts.size_px;
-                let hit = self.form(ctx).hit(x, y, &ctx.text, px);
-                match self.form(ctx).click(hit) {
-                    form::Event::None => Reply::none(),
-                    _ => Reply::redraw(),
-                }
-            }
-            Event::Pointer(PointerInput::Motion { x, y }) => {
-                let px = ctx.forms().fonts.size_px;
-                let hit = self.form(ctx).hit(x, y, &ctx.text, px);
-                match self.form(ctx).motion(x, y, hit) {
-                    form::Event::None => Reply::none(),
-                    _ => Reply::redraw(),
-                }
-            }
-            Event::Pointer(PointerInput::Leave) => match self.form(ctx).leave() {
-                form::Event::None => Reply::none(),
-                _ => Reply::redraw(),
-            },
-            Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => {
-                let ev = self.form(ctx).release();
-                self.answer(ev)
-            }
-            Event::Blink if self.form(ctx).tip_tick() => Reply::redraw(),
-            _ => Reply::none(),
+            ev => form_input(self.form(ctx), &ev, ctx).map_or(Reply::none(), |e| self.answer(e)),
         }
     }
 }
@@ -138,23 +98,16 @@ impl App for AboutBox {
         "reprise.about".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.asked
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(aboutbox::system_size(&self.system()))
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        let mut reply = self.dispatch(ev, ctx);
-        repriseapp::keys::note_tip(self.form(ctx).tip_waiting());
-        let size = self.size(ctx);
-        reply.ask_size(&mut self.asked, size);
-        reply
+        self.dispatch(ev, ctx)
     }
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        let forms = ctx.forms();
-        let px = forms.fonts.size_px;
-        c.fill_rect(c.bounds(), forms.colors.button_face);
-        form::draw(c, &ctx.text, &forms.paint(), self.form(ctx), true, px);
+        oneshot::draw_form(c, self.form(ctx), ctx);
     }
 }
 
@@ -180,10 +133,9 @@ impl repriseapp::Extended for AboutBox {
         Some(repriseapp::ReaderForm::Form(form))
     }
 
-    fn access(&mut self, _win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        let px = ctx.forms().fonts.size_px;
-        let form = self.form(ctx).clone();
-        repriseapp::oneshot::access_form(&form, tree, &ctx.text, px);
+    fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
+        self.form(ctx);
+        repriseapp::access_form_of(self, win, tree, ctx);
     }
 }
 
@@ -231,35 +183,5 @@ mod tests {
             vec![("system".into(), aboutbox::system_form(&system, text, px, theme.text))]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
-    }
-
-    fn test_ctx(text_size: u32) -> Ctx {
-        Ctx::new(
-            reprisekit::theme::Theme::default(),
-            reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
-            repriseapp::Waker::noop(),
-        )
-        .with_size((300, 300))
-        .with_text_size(text_size)
-    }
-
-    #[test]
-    fn the_window_opens_and_stays_at_the_text_size() {
-        let mut about = AboutBox::new(SystemFacts::default());
-        let mut ctx = test_ctx(150);
-        about.event(repriseapp::MAIN, Event::Heads(Vec::new()), &mut ctx);
-        let system = aboutbox::system_size(&about.system());
-        let at = |size| test_ctx(size).forms().text.size(system);
-        assert_ne!(at(150), at(100));
-        assert_eq!(about.initial_size(&ctx), at(150), "the window maps at 150%");
-
-        ctx.text_size = 200;
-        let reply = about.event(repriseapp::MAIN, Event::Resized, &mut ctx);
-        assert_eq!(reply.size, Some(at(200)), "a live change to 200% grows it");
-        assert_eq!(about.initial_size(&ctx), at(200));
     }
 }
