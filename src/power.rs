@@ -27,7 +27,7 @@ const UPOWER_PATH: &str = "/org/freedesktop/UPower";
 pub(crate) const LOGIN1_NAME: &str = "org.freedesktop.login1";
 pub(crate) const LOGIN1_PATH: &str = "/org/freedesktop/login1";
 pub(crate) const LOGIN1_MANAGER: &str = "org.freedesktop.login1.Manager";
-const LOGIN1_SESSION: &str = "org.freedesktop.login1.Session";
+pub(crate) const LOGIN1_SESSION: &str = "org.freedesktop.login1.Session";
 const SYSTEMD_NAME: &str = "org.freedesktop.systemd1";
 const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
 const SYSTEMD_MANAGER: &str = "org.freedesktop.systemd1.Manager";
@@ -251,23 +251,26 @@ async fn run(
         }
         match session_path(&login1).await {
             // Uncached: logind sends no change signal for `State`.
-            Ok(path) => match session_proxy(&conn, path).await {
-                Ok(session) => {
-                    let watch = watch_session(
-                        conn.clone(),
-                        session,
-                        seat,
-                        calls,
-                        reports.clone(),
-                        HINT_RETRY,
-                    );
-                    std::thread::Builder::new()
-                        .name("power-session".into())
-                        .spawn(move || zbus::block_on(watch))
-                        .ok();
+            Ok(path) => {
+                match reprisebus::uncached(&conn, LOGIN1_NAME, path.as_str(), LOGIN1_SESSION).await
+                {
+                    Ok(session) => {
+                        let watch = watch_session(
+                            conn.clone(),
+                            session,
+                            seat,
+                            calls,
+                            reports.clone(),
+                            HINT_RETRY,
+                        );
+                        std::thread::Builder::new()
+                            .name("power-session".into())
+                            .spawn(move || zbus::block_on(watch))
+                            .ok();
+                    }
+                    Err(e) => log::info!("power: no session proxy ({e})"),
                 }
-                Err(e) => log::info!("power: no session proxy ({e})"),
-            },
+            }
             Err(e) => log::info!("power: no logind session ({e}); no lock-session, no hints"),
         }
         spawn_inhibitor_watch(reports.clone());
@@ -346,13 +349,7 @@ pub fn shutting_down() -> bool {
 /// logind's `PreparingForShutdown` on `conn`; false when logind does not answer.
 async fn preparing(conn: &Connection) -> bool {
     let read = async {
-        let login1: Proxy<'_> = zbus::proxy::Builder::new(conn)
-            .destination(LOGIN1_NAME)
-            .path(LOGIN1_PATH)
-            .interface(LOGIN1_MANAGER)
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()
-            .await?;
+        let login1 = reprisebus::uncached(conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await?;
         login1.get_property::<bool>("PreparingForShutdown").await
     };
     read.await.unwrap_or_else(|e| {
@@ -366,13 +363,7 @@ async fn preparing(conn: &Connection) -> bool {
 async fn shutdown_queued(conn: &Connection) -> bool {
     type Job = (u32, String, String, String, OwnedObjectPath, OwnedObjectPath);
     let read = async {
-        let systemd: Proxy<'_> = zbus::proxy::Builder::new(conn)
-            .destination(SYSTEMD_NAME)
-            .path(SYSTEMD_PATH)
-            .interface(SYSTEMD_MANAGER)
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()
-            .await?;
+        let systemd = Proxy::new(conn, SYSTEMD_NAME, SYSTEMD_PATH, SYSTEMD_MANAGER).await?;
         systemd.call::<_, _, Vec<Job>>("ListJobs", &()).await
     };
     match read.await {
@@ -386,29 +377,10 @@ async fn shutdown_queued(conn: &Connection) -> bool {
     }
 }
 
-pub(crate) async fn session_proxy(
-    conn: &Connection,
-    path: OwnedObjectPath,
-) -> zbus::Result<Proxy<'static>> {
-    zbus::proxy::Builder::new(conn)
-        .destination(LOGIN1_NAME)
-        .path(path)
-        .interface(LOGIN1_SESSION)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
-}
-
 /// The display manager's seat at `path` when it answers `CanSwitch` true.
 async fn greeter_seat(conn: &Connection, path: &str) -> Option<Proxy<'static>> {
     let read = async {
-        let seat: Proxy<'static> = zbus::proxy::Builder::new(conn)
-            .destination(DM_NAME)
-            .path(path.to_owned())
-            .interface(DM_SEAT)
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()
-            .await?;
+        let seat = reprisebus::uncached(conn, DM_NAME, path, DM_SEAT).await?;
         let can = seat.get_property::<bool>("CanSwitch").await?;
         zbus::Result::Ok(can.then_some(seat))
     };
@@ -1445,8 +1417,8 @@ mod tests {
         use std::time::{Duration, Instant};
 
         use super::super::{
-            Call, DM_NAME, Hint, LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, Report, SYSTEMD_NAME,
-            SYSTEMD_PATH, greeter_seat, preparing, session_proxy, shutdown_queued, watch_session,
+            Call, DM_NAME, Hint, LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_SESSION, Report,
+            SYSTEMD_NAME, SYSTEMD_PATH, greeter_seat, preparing, shutdown_queued, watch_session,
             watch_sleep,
         };
 
@@ -1648,7 +1620,10 @@ mod tests {
                         .await
                         .expect("connect");
                     let path = zbus::OwnedObjectPath::try_from(SESSION).expect("path");
-                    let session = session_proxy(&ours, path).await.expect("proxy");
+                    let session =
+                        reprisebus::uncached(&ours, LOGIN1_NAME, path.as_str(), LOGIN1_SESSION)
+                            .await
+                            .expect("proxy");
                     watch_session(ours, session, None, calls, tx, Duration::from_millis(20)).await;
                     drop(logind);
                 });
@@ -1715,7 +1690,10 @@ mod tests {
                     let path =
                         zbus::OwnedObjectPath::try_from("/org/freedesktop/login1/session/_31")
                             .expect("path");
-                    let session = session_proxy(&ours, path).await.expect("proxy");
+                    let session =
+                        reprisebus::uncached(&ours, LOGIN1_NAME, path.as_str(), LOGIN1_SESSION)
+                            .await
+                            .expect("proxy");
                     watch_session(ours, session, seat, calls, tx, Duration::from_millis(20)).await;
                     drop(dm);
                 });

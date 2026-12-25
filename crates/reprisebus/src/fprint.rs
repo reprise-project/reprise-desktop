@@ -49,13 +49,7 @@ pub async fn enrolled(conn: &Connection, user: &str) -> bool {
 async fn default_device(conn: &Connection) -> zbus::Result<Proxy<'static>> {
     let manager = Proxy::new(conn, NAME, MANAGER_PATH, MANAGER).await?;
     let path: OwnedObjectPath = manager.call("GetDefaultDevice", &()).await?;
-    zbus::proxy::Builder::<Proxy>::new(conn)
-        .destination(NAME)
-        .path(path)
-        .interface(DEVICE)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
+    Proxy::new(conn, NAME, path, DEVICE).await
 }
 
 fn error_name(e: &zbus::Error) -> Option<String> {

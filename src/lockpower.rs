@@ -160,7 +160,7 @@ fn autologin(path: &Path) -> bool {
 }
 
 async fn only_session() -> zbus::Result<bool> {
-    use crate::power::{LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH};
+    use crate::power::{LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_SESSION};
     let conn = zbus::Connection::system().await?;
     let login1 = zbus::Proxy::new(&conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await?;
     let own = crate::power::session_path(&login1).await?;

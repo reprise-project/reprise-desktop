@@ -14,7 +14,7 @@ use futures_util::future::{Either, select};
 use futures_util::stream::StreamExt;
 use reprisebus::Signal;
 use zbus::Connection;
-use zbus::proxy::{CacheProperties, MethodFlags};
+use zbus::proxy::MethodFlags;
 use zbus::{Fd, OwnedVariant, Variant};
 
 use crate::model::{Kind, Origin, Request, Restart, Update};
@@ -581,14 +581,7 @@ pub async fn install(
     {
         log::info!("fwupd feature flags: {e}");
     }
-    let proxy = zbus::proxy::Builder::<zbus::Proxy>::new(conn)
-        .destination(NAME)
-        .path(PATH)
-        .interface(IFACE)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await
-        .map_err(failed)?;
+    let proxy = zbus::Proxy::new(conn, NAME, PATH, IFACE).await.map_err(failed)?;
     let options: HashMap<&str, Variant> = HashMap::new();
     // The daemon asks polkit, which may prompt: the call allows it.
     let body = (device.id.as_str(), Fd::from(&cab), options);

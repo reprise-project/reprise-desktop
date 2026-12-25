@@ -87,7 +87,7 @@ async fn keyring_grant(
 }
 
 pub async fn read(conn: &zbus::Connection, owner: &str) -> Result<View, String> {
-    let proxy = bounded::proxy(conn, owner, PATH, INTERFACE).await.map_err(|e| e.to_string())?;
+    let proxy = crate::uncached(conn, owner, PATH, INTERFACE).await.map_err(|e| e.to_string())?;
     let props = bounded::properties(&proxy).await.map_err(|e| e.to_string())?;
     let flag = |key: &str| {
         (props.get(key).and_then(bounded::Value::bool)).ok_or_else(|| format!("no {key}"))

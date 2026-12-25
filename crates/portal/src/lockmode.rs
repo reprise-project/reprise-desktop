@@ -105,12 +105,7 @@ async fn console_layout(
         return None;
     }
     let read = async {
-        let props = zbus::fdo::PropertiesProxy::builder(conn)
-            .destination(owner)
-            .path(SERVER_PATH)
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()
-            .await?;
+        let props = zbus::fdo::PropertiesProxy::new(conn, owner, SERVER_PATH).await?;
         let changes = props.receive_properties_changed().await?;
         let iface = zbus::names::InterfaceName::from_static_str_unchecked(SERVER);
         let layout = props.get(iface, "ConsoleLayout").await?;

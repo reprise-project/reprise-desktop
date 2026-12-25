@@ -11,12 +11,10 @@ use std::time::Duration;
 use crate::compositor::State;
 use crate::dialog::Dialog;
 use crate::menuview::{MenuFrom, MenuKind};
+use crate::power::{LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH};
 use crate::startmenu::MenuItem;
 use reprisekit::tr;
 
-const LOGIND: &str = "org.freedesktop.login1";
-const LOGIND_PATH: &str = "/org/freedesktop/login1";
-const LOGIND_MANAGER: &str = "org.freedesktop.login1.Manager";
 const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 /// The password prompt included: logind gives up on it after 25 s but leaves it open, and either
 /// timeout withdraws it.
@@ -79,13 +77,7 @@ pub async fn offer(conn: &zbus::Connection) -> zbus::Result<Vec<BootTarget>> {
 }
 
 pub(crate) async fn manager(conn: &zbus::Connection) -> zbus::Result<zbus::Proxy<'static>> {
-    zbus::proxy::Builder::new(conn)
-        .destination(LOGIND)
-        .path(LOGIND_PATH)
-        .interface(LOGIND_MANAGER)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
+    reprisebus::uncached(conn, LOGIN1_NAME, LOGIN1_PATH, LOGIN1_MANAGER).await
 }
 
 /// Set `target` for the next boot only, or clear it when not `set`.

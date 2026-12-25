@@ -1,6 +1,6 @@
 use super::decoders::{Decoders, Limits};
 use super::watcher::MAX_REGISTRATIONS;
-use super::{Apps, ITEM_IFACE, Icons, Sizes, lock, sizes_now, uncached_proxy};
+use super::{Apps, ITEM_IFACE, Icons, Sizes, lock, sizes_now};
 use crate::tray::{IconFiles, ItemIcon, TrayItem, decode_item_icons, item_pixmaps};
 use reprisebus::bounded;
 use reprisebus::instance::Handoff;
@@ -152,7 +152,7 @@ async fn read_item(
     bus: &str,
     path: &str,
 ) -> Option<(TrayItem, IconFiles, Vec<i32>)> {
-    let proxy = uncached_proxy(conn, bus, path, ITEM_IFACE).await.ok()?;
+    let proxy = reprisebus::uncached(conn, bus, path, ITEM_IFACE).await.ok()?;
     // Concurrent, so a silent peer costs one METHOD_TIMEOUT, not one per property.
     let (
         sni_id,
@@ -273,7 +273,7 @@ async fn read_item(
 
 /// `org.reprise.TrayItem.Art`; None for an item without that interface.
 async fn art_of(conn: &Connection, bus: &str, path: &str) -> Option<TrayArt> {
-    let proxy = uncached_proxy(conn, bus, path, ITEM_INTERFACE).await.ok()?;
+    let proxy = reprisebus::uncached(conn, bus, path, ITEM_INTERFACE).await.ok()?;
     TrayArt::from_item(&prop::<String>(&proxy, "Art").await?)
 }
 
@@ -360,7 +360,7 @@ pub(super) async fn call_item<B>(
 where
     B: serde::Serialize + DynamicType,
 {
-    let proxy = uncached_proxy(conn, &item.service, &item.path, ITEM_IFACE).await?;
+    let proxy = reprisebus::uncached(conn, &item.service, &item.path, ITEM_IFACE).await?;
     (proxy.call_method(method, body).await)
         .inspect_err(|e| log::debug!("tray: {method} on {} failed: {e}", item.id))
         .map(drop)
@@ -376,7 +376,7 @@ pub(super) async fn provide_token(conn: &Connection, item: &TrayItem, token: &st
 /// Only Reprise's items serve this.
 pub(super) async fn provide_by_key(conn: &Connection, item: &TrayItem, token: Option<String>) {
     let data = Handoff { token, by_key: true }.platform_data();
-    if let Ok(proxy) = uncached_proxy(conn, &item.service, &item.path, ITEM_INTERFACE).await
+    if let Ok(proxy) = reprisebus::uncached(conn, &item.service, &item.path, ITEM_INTERFACE).await
         && let Err(e) = proxy.call_method("ProvidePlatformData", &(data,)).await
     {
         log::debug!("tray: ProvidePlatformData on {} failed: {e}", item.id);

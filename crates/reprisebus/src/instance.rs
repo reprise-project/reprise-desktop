@@ -408,13 +408,7 @@ fn hand(
     let path = path(name);
     let data = Handoff::from_env().platform_data();
     crate::wait(async {
-        let app = zbus::proxy::Builder::<zbus::Proxy>::new(conn)
-            .destination(owner)
-            .path(path.as_str())
-            .interface(INTERFACE)
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()
-            .await?;
+        let app = zbus::Proxy::new(conn, owner, path.as_str(), INTERFACE).await?;
         let none = zbus::proxy::MethodFlags::empty();
         // call_with_flags skips the connection's method timeout, which the waits below replace.
         let call = async {

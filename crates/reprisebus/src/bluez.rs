@@ -51,13 +51,7 @@ fn device(path: &str, interfaces: &HashMap<String, Props>) -> Option<Device> {
 /// An error while bluetoothd is not running: the call never starts it, so a service an admin
 /// stopped stays stopped.
 pub async fn objects(conn: &Connection) -> zbus::Result<Objects> {
-    let manager = zbus::proxy::Builder::<zbus::Proxy>::new(conn)
-        .destination(NAME)
-        .path(ROOT)
-        .interface(OBJECT_MANAGER)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await?;
+    let manager = zbus::Proxy::new(conn, NAME, ROOT, OBJECT_MANAGER).await?;
     let call = manager.call_with_flags::<_, _, Objects>(
         "GetManagedObjects",
         zbus::proxy::MethodFlags::NO_AUTO_START,

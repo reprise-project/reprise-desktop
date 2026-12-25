@@ -69,7 +69,8 @@ use futures_util::stream::{BoxStream, SelectAll, Stream, StreamExt};
 pub use reprisexdg::mutex;
 use std::sync::Mutex;
 use std::time::Duration;
-use zbus::{Connection, Message, MessageStream, OwnedMatchRule};
+use zbus::proxy::CacheProperties;
+use zbus::{Connection, Message, MessageStream, OwnedMatchRule, Proxy};
 
 /// A `GetAll` reply, or the changed map of a `PropertiesChanged`.
 pub type Props = std::collections::HashMap<String, zbus::OwnedVariant>;
@@ -85,6 +86,23 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 pub async fn props(conn: &Connection, dest: &str, path: &str, iface: &str) -> zbus::Result<Props> {
     let reply = conn.call_method(Some(dest), path, Some(PROPERTIES), "GetAll", &(iface,)).await?;
     reply.body().deserialize()
+}
+
+/// A proxy that reads each property when it is asked for. zbus's cache decodes a whole `GetAll`
+/// first, of any size, and one getter that fails poisons every later read.
+pub async fn uncached(
+    conn: &Connection,
+    destination: &str,
+    path: &str,
+    interface: &str,
+) -> zbus::Result<Proxy<'static>> {
+    zbus::proxy::Builder::new(conn)
+        .destination(destination.to_string())
+        .path(path.to_string())
+        .interface(interface.to_string())
+        .cache_properties(CacheProperties::No)
+        .build()
+        .await
 }
 
 /// The reply timeout of method calls on [`session`]'s and [`system`]'s connections.

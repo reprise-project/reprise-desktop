@@ -113,30 +113,21 @@ pub(super) fn opath(path: &str) -> Result<ObjectPath<'_>, Failure> {
     ObjectPath::try_from(path).map_err(clean)
 }
 
-pub(super) async fn proxy<'a>(
+pub(super) async fn proxy(
     conn: &Connection,
-    path: &'a str,
-    iface: &'a str,
-) -> Result<Proxy<'a>, Failure> {
+    path: &str,
+    iface: &str,
+) -> Result<Proxy<'static>, Failure> {
     proxy_on(conn, NAME, path, iface).await
 }
 
-/// A command touches a property once, so caching would only add a match rule and a `GetAll`.
-pub(super) async fn proxy_on<'a>(
+pub(super) async fn proxy_on(
     conn: &Connection,
-    dest: &'a str,
-    path: &'a str,
-    iface: &'a str,
-) -> Result<Proxy<'a>, Failure> {
-    let path = opath(path)?;
-    zbus::proxy::Builder::<Proxy>::new(conn)
-        .destination(dest)
-        .path(path)
-        .interface(iface)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
-        .map_err(clean)
+    dest: &str,
+    path: &str,
+    iface: &str,
+) -> Result<Proxy<'static>, Failure> {
+    reprisebus::uncached(conn, dest, path, iface).await.map_err(clean)
 }
 
 /// Carries allow-interactive-authorization, without which polkit refuses outright, and gives up

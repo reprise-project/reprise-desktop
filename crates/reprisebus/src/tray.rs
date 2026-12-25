@@ -596,13 +596,7 @@ async fn launch_on(
 }
 
 async fn tray_proxy(conn: &zbus::Connection, owner: String) -> zbus::Result<zbus::Proxy<'static>> {
-    zbus::proxy::Builder::<zbus::Proxy>::new(conn)
-        .destination(owner)
-        .path(PATH)
-        .interface(INTERFACE)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
+    zbus::Proxy::new(conn, owner, PATH, INTERFACE).await
 }
 
 /// Whether error reply `e` proves Reprise made no start: no Reprise on the bus, or a refusal.

@@ -4,7 +4,6 @@
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use zbus::proxy::CacheProperties;
 use zbus::{Connection, Proxy};
 
 use crate::rfkill::{self, Kind, Switch};
@@ -385,22 +384,14 @@ impl Change {
     }
 }
 
-async fn nm(conn: &Connection) -> zbus::Result<Proxy<'static>> {
-    zbus::proxy::Builder::<Proxy>::new(conn)
-        .destination(NM)
-        .path(NM_PATH)
-        .interface(NM)
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await
-}
-
 async fn set_nm(conn: &Connection, key: &str, on: bool) -> Result<(), String> {
-    let set = match nm(conn).await {
-        Ok(p) => p.set_property(key, on).await.map_err(zbus::Error::from),
-        Err(e) => Err(e),
+    let set = async {
+        let nm = Proxy::new(conn, NM, NM_PATH, NM).await?;
+        Ok(nm.set_property(key, on).await?)
     };
-    set.map_err(|e| crate::error::message(&e).map_or_else(|| e.to_string(), str::to_owned))
+    set.await.map_err(|e: zbus::Error| {
+        crate::error::message(&e).map_or_else(|| e.to_string(), str::to_owned)
+    })
 }
 
 fn memory_path() -> PathBuf {

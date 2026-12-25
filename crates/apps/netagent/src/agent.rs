@@ -2113,13 +2113,8 @@ async fn reflag_once(
     };
     let args = HashMap::from([("version-id", Variant::from(version))]);
     let body = (profile, UPDATE_NO_REAPPLY, args);
-    let saved = zbus::proxy::Builder::<zbus::Proxy<'_>>::new(system)
-        .destination(NM)
-        .path(zbus::ObjectPath::try_from(path)?)
-        .interface(SETTINGS_IFACE)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await?;
+    let saved =
+        zbus::Proxy::new(system, NM, zbus::ObjectPath::try_from(path)?, SETTINGS_IFACE).await?;
     // A call with flags passes the connection's method timeout by, so the prompt has its own.
     let flags = match interactive {
         true => zbus::proxy::MethodFlags::ALLOW_INTERACTIVE_AUTH,
@@ -2751,13 +2746,8 @@ async fn keep_registered(
     poster: &repriseapp::Poster<Msg>,
     known: impl Future<Output = ()>,
 ) {
-    let proxy: zbus::Result<zbus::Proxy<'_>> = zbus::proxy::Builder::new(conn)
-        .destination(NM)
-        .path(MANAGER_PATH)
-        .interface(MANAGER)
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await;
+    let proxy: zbus::Result<zbus::Proxy<'_>> =
+        zbus::Proxy::new(conn, NM, MANAGER_PATH, MANAGER).await;
     let owners = match &proxy {
         Ok(p) => p.receive_owner_changed().await.map(|o| (p, o)),
         Err(e) => Err(e.clone()),

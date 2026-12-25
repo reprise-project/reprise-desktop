@@ -132,15 +132,8 @@ impl Bus {
 
     fn proxy(&self) -> Result<zbus::Proxy<'static>> {
         let conn = self.conn()?;
-        reprisebus::wait(
-            zbus::proxy::Builder::new(&conn)
-                .destination(DEST)
-                .path(PATH)
-                .interface(IFACE)
-                .cache_properties(zbus::proxy::CacheProperties::No)
-                .build(),
-        )
-        .map_err(|e| bus_error("proxy", e))
+        reprisebus::wait(zbus::Proxy::new(&conn, DEST, PATH, IFACE))
+            .map_err(|e| bus_error("proxy", e))
     }
 
     fn send<B>(&self, method: &str, body: &B) -> Result<()>
