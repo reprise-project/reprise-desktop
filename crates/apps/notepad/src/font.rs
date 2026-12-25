@@ -52,20 +52,8 @@ impl Notepad {
         let Some(form) = self.font.as_mut() else {
             return Reply::none();
         };
-        match ev {
-            Event::CloseRequest => {
-                self.close_font();
-                Reply::redraw_all()
-            }
-            Event::Blink => {
-                form.blink(ctx.caret_on);
-                Reply::redraw()
-            }
-            ev => match form_input(form, &ev, ctx) {
-                Some(out) => self.font_outcome(out, ctx),
-                None => Reply::none(),
-            },
-        }
+        let out = dialog_input(form, &ev, ctx);
+        self.font_outcome(out, ctx)
     }
 
     fn font_outcome(&mut self, out: form::Event, ctx: &Ctx) -> Reply {

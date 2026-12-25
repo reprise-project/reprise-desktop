@@ -96,20 +96,8 @@ impl Notepad {
         let Some(form) = self.finder_form_mut(win) else {
             return Reply::none();
         };
-        match ev {
-            Event::CloseRequest => {
-                self.finder = None;
-                Reply::redraw_all()
-            }
-            Event::Blink => {
-                form.blink(ctx.caret_on);
-                Reply::redraw()
-            }
-            ev => match form_input(form, &ev, ctx) {
-                Some(out) => self.finder_outcome(out, ctx),
-                None => Reply::none(),
-            },
-        }
+        let out = dialog_input(form, &ev, ctx);
+        self.finder_outcome(out, ctx)
     }
 
     /// What the open form looks for, kept for the next search. Replace always searches down.

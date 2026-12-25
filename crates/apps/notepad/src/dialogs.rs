@@ -94,20 +94,8 @@ impl Notepad {
         let Some(form) = self.goto.as_mut() else {
             return Reply::none();
         };
-        match ev {
-            Event::CloseRequest => {
-                self.goto = None;
-                Reply::redraw_all()
-            }
-            Event::Blink => {
-                form.blink(ctx.caret_on);
-                Reply::redraw()
-            }
-            ev => match form_input(form, &ev, ctx) {
-                Some(out) => self.goto_outcome(out, ctx),
-                None => Reply::none(),
-            },
-        }
+        let out = dialog_input(form, &ev, ctx);
+        self.goto_outcome(out, ctx)
     }
 
     fn goto_outcome(&mut self, out: form::Event, ctx: &Ctx) -> Reply {

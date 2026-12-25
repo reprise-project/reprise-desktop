@@ -35,7 +35,7 @@ use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
-use repriseapp::keys::{fields_before, form_input, name_fields};
+use repriseapp::keys::{dialog_input, fields_before, name_fields};
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
