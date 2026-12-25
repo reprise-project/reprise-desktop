@@ -2,7 +2,6 @@ use std::collections::HashSet;
 
 use super::call::{Failure, activate, auth_failure, call_auth, clean, opath, proxy};
 use super::follow::{Joining, follow};
-use super::keys::flags_key;
 use super::snapshot::{get_all, object, saved};
 use super::wifi::{
     ap_flags, connection_for, connections_for, forgets, kept_wep_keys, key_flags, login_name,
@@ -10,9 +9,7 @@ use super::wifi::{
     uuid_of, wifi_settings, with_props, with_wep_keys, wpa3_gone,
 };
 use super::*;
-use crate::rules::{KEYRING_KEY, KEYRING_SETTING, KEYRING_UUID};
 use reprisebus::polkit::PROMPT_TIMEOUT;
-use reprisebus::secrets::{Left, Secrets};
 use reprisekit::tr;
 use zbus::Variant;
 
@@ -82,10 +79,10 @@ pub(super) async fn command(
     match cmd {
         Cmd::LoadVpn(conn_path) => load_vpn(conn, conn_path).await.map(|e| Some(NmMsg::Vpn(e))),
         Cmd::Connect { device, ssid, .. } => {
-            let (active, asked, unsaved_key) = join_wifi(conn, cmd).await?;
+            let (active, asked) = join_wifi(conn, cmd).await?;
             let joining = Joining::Wifi { ssid: ssid.clone(), asked };
             follow(conn, active, Some(device.clone()), joining, wakes.clone());
-            unsaved_key.map_or(Ok(None), Err)
+            Ok(None)
         }
         Cmd::VpnUp(connection) => {
             let mut agent_asks = false;
@@ -135,12 +132,8 @@ pub(super) async fn command(
     }
 }
 
-/// The active connection's path, whether the key is the secret agent's to ask, and why the typed
-/// key is kept nowhere but NetworkManager's memory. The connect doesn't wait on that.
-pub(super) async fn join_wifi(
-    conn: &Connection,
-    cmd: &Cmd,
-) -> Result<(String, bool, Option<Failure>), Failure> {
+/// The active connection's path, and whether the key is the secret agent's to ask.
+pub(super) async fn join_wifi(conn: &Connection, cmd: &Cmd) -> Result<(String, bool), Failure> {
     let Cmd::Connect { device, ap, ssid, key, hidden, unsaved } = cmd else {
         unreachable!("`command` joins only a Connect");
     };
@@ -170,7 +163,7 @@ pub(super) async fn join_wifi(
                 expect(&uuid_of(s), asked).await?;
             }
             let active = activate(conn, &connection, device, ap).await?;
-            Ok((active, asked != Asked::Nothing, None))
+            Ok((active, asked != Asked::Nothing))
         }
         ConnectPlan::Rekey { conn_path, key } => {
             let ap_offers = ap_flags(conn, ap).await;
@@ -180,14 +173,8 @@ pub(super) async fn join_wifi(
             if keyring && let Some(s) = &saved {
                 expect(&uuid_of(s), Asked::Nothing).await?;
             }
-            let since = now();
-            let (uuid, held, moved, wep_index) =
+            let (uuid, held, moved) =
                 rekey(conn, &conn_path, key, ap_offers, *unsaved, keyring).await?;
-            let mut kept = Kept::Keyfile;
-            if moved {
-                let slot = key.secret_slot(wep_index);
-                kept = keyring_or_keyfile(conn, &conn_path, &uuid, slot, since).await;
-            }
             let asked = match key {
                 _ if !held => Asked::Nothing,
                 Key::Enterprise(_) => Asked::Password,
@@ -195,7 +182,7 @@ pub(super) async fn join_wifi(
             };
             expect(&uuid, asked).await?;
             let active = activate(conn, &conn_path, device, ap).await?;
-            Ok((active, held || kept != Kept::Keyfile, kept.unsaved_key()))
+            Ok((active, held || moved))
         }
         ConnectPlan::Add { key } => {
             let Some(owner) = login_name(conn).await else {
@@ -212,8 +199,7 @@ pub(super) async fn join_wifi(
             let asked = Asked::of_new(key, flags);
             expect(&uuid, asked).await?;
             let asked_at = std::time::Instant::now();
-            let since = now();
-            let (path, active) = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
+            let (_, active) = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
                 &manager,
                 "AddAndActivateConnection",
                 &(
@@ -226,14 +212,7 @@ pub(super) async fn join_wifi(
             if asked_at.elapsed() > EXPECT_AGAIN {
                 expect(&uuid, asked).await?;
             }
-            let mut kept = Kept::Keyring;
-            if let Some(key) = key.filter(|_| flags == crate::rules::AGENT_OWNED) {
-                let slot = key.secret_slot(0);
-                kept = keyring_or_keyfile(conn, path.as_str(), &uuid, slot, since).await;
-            }
-            let active = active.as_str().to_string();
-            let asked = secret && flags != 0 && kept != Kept::Keyfile;
-            Ok((active, asked, kept.unsaved_key()))
+            Ok((active.as_str().to_string(), secret && flags != 0))
         }
     }
 }
@@ -283,7 +262,7 @@ async fn keyring_unlocked() -> bool {
 /// whether the agent stored a secret.
 async fn agent_keeps() -> bool {
     #[cfg(test)]
-    if let Some((keeps, _)) = KEYRING.get() {
+    if let Some(keeps) = KEYRING.get() {
         return keeps;
     }
     let session = reprisebus::netagent::session(repriseapp::compositor_pid().ok());
@@ -292,11 +271,8 @@ async fn agent_keeps() -> bool {
 
 #[cfg(test)]
 thread_local! {
-    /// A test's answers for [`agent_keeps`] and [`kept_by_agent`].
-    pub(super) static KEYRING: std::cell::Cell<Option<(bool, bool)>> =
-        const { std::cell::Cell::new(None) };
-    /// What [`drop_old`] leaves of each secret then.
-    pub(super) static LEFT: std::cell::Cell<Left> = const { std::cell::Cell::new(Left::Nothing) };
+    /// A test's answer for [`agent_keeps`].
+    pub(super) static KEYRING: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// Whether the agent asks the missing secret: one it keeps (`asked`), or any it may box (`boxes`)
@@ -378,8 +354,8 @@ async fn settings_of(
 const UPDATE_TO_DISK: u32 = 0x1;
 const VERSION_ID_MISMATCH: &str = "org.freedesktop.NetworkManager.Settings.VersionIdMismatch";
 
-/// A note when the key is not in the keyring: it is in the keyfile of a profile that is the user's
-/// alone, and for a shared one only in NetworkManager's memory.
+/// A note when no agent can keep the key, which then goes into the keyfile of a profile that is the
+/// user's alone.
 pub(super) async fn save_wifi(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, Failure> {
     once_more(|| save_wifi_once(conn, cmd)).await
 }
@@ -469,14 +445,7 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
     let settings = with_props(current, *autoconnect, *remember, key.as_ref(), offered, flags);
     let told: Vec<_> =
         key.as_ref().filter(|_| typed).map(|k| k.secret_slot(wep_index)).into_iter().collect();
-    let since = now();
     typed_update(&uuid, &told, update_at(conn, conn_path, settings, version)).await?;
-    let to_agent = typed && flags == crate::rules::AGENT_OWNED;
-    if let Some(key) = key.as_ref().filter(|_| to_agent) {
-        let slot = key.secret_slot(wep_index);
-        let kept = keyring_or_keyfile(conn, conn_path, &uuid, slot, since).await;
-        note = kept.note(|old| tr!("nm-wifi-key-unkept", old = old));
-    }
     Ok(note)
 }
 
@@ -819,33 +788,22 @@ async fn hotspot(
         let flags = new_flags(false, agent_keeps().await);
         let uuid = uuid_of(&current);
         let fresh = hotspot_settings(ssid, psk, *wpa3, *band, None, flags);
-        let since = now();
-        update(conn, &path, merge_groups(current, fresh)).await?;
-        let mut kept = Kept::Keyfile;
-        if flags == crate::rules::AGENT_OWNED {
-            kept = keyring_or_keyfile(conn, &path, &uuid, hotspot_slot(psk), since).await;
-        }
+        let update = update(conn, &path, merge_groups(current, fresh));
+        typed_update(&uuid, &[hotspot_slot(psk)], update).await?;
         followed(activate(conn, &path, device, "/").await?);
-        return kept.unsaved_key().map_or(Ok(()), Err);
+        return Ok(());
     }
     let owner = new_owner(conn).await?;
     let flags = new_flags(false, agent_keeps().await);
     let fresh = hotspot_settings(ssid, psk, *wpa3, *band, Some(&owner), flags);
     let manager = proxy(conn, MANAGER_PATH, NAME).await?;
-    let since = now();
-    let (path, active) = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
+    let (_, active) = call_auth::<_, (zbus::OwnedObjectPath, zbus::OwnedObjectPath)>(
         &manager,
         "AddAndActivateConnection",
         &(fresh, opath(device)?, opath("/")?),
     )
     .await?;
-    // Before the wait for the keyring: the start can fail during it.
     followed(active.as_str().to_string());
-    if flags == crate::rules::AGENT_OWNED {
-        let uuid = uuid_of(&settings_of(conn, path.as_str()).await?);
-        let kept = keyring_or_keyfile(conn, path.as_str(), &uuid, hotspot_slot(psk), since).await;
-        return kept.unsaved_key().map_or(Ok(()), Err);
-    }
     Ok(())
 }
 
@@ -863,188 +821,6 @@ async fn own(
     update(conn, path, fresh).await
 }
 
-/// Unix seconds, the unit of a keyring item's `Modified`.
-fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
-
-/// How long the agent's SaveSecrets may take to land in the keyring after an update.
-const KEPT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
-
-async fn keyring() -> Option<Secrets> {
-    let session = reprisebus::session().ok()?;
-    (Secrets::connect(session).await).inspect_err(|e| log::info!("no Secret Service: {e}")).ok()
-}
-
-fn item_of<'a>(uuid: &'a str, (setting, key, _): Sent<'a>) -> HashMap<&'a str, &'a str> {
-    HashMap::from([(KEYRING_UUID, uuid), (KEYRING_SETTING, setting), (KEYRING_KEY, key)])
-}
-
-/// The keyring is searched as NetworkManager doesn't tell whether the agent stored the secret.
-async fn kept_by_agent(uuid: &str, sent: Sent<'_>, since: u64) -> bool {
-    #[cfg(test)]
-    if let Some((_, kept)) = KEYRING.get() {
-        return kept;
-    }
-    let Some(secrets) = keyring().await else {
-        return false;
-    };
-    let item = item_of(uuid, sent);
-    let kept = secrets.holds(&item, sent.2, since, KEPT_WAIT).await;
-    secrets.close().await;
-    kept
-}
-
-/// Where a secret written AGENT_OWNED ended up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kept {
-    Keyring,
-    Keyfile,
-    /// The next connect asks for it.
-    Nowhere,
-    /// Nowhere, and the next connect may use the one the keyring held before.
-    Old,
-}
-
-impl Kept {
-    /// What a save says of it; None for the keyring. `unkept` takes the message's `$old`.
-    fn note(self, unkept: impl FnOnce(&'static str) -> String) -> Option<String> {
-        match self {
-            Kept::Keyring => None,
-            Kept::Keyfile => Some(tr!("nm-key-in-keyfile")),
-            Kept::Nowhere => Some(unkept("gone")),
-            Kept::Old => Some(unkept("stays")),
-        }
-    }
-
-    fn unsaved_key(self) -> Option<Failure> {
-        let why = self.note(|old| tr!("nm-key-unkept", old = old))?;
-        (self != Kept::Keyfile).then(|| why.into())
-    }
-}
-
-/// Puts the `unkept` secrets, which the agent did not keep, back at flags 0 while the profile is
-/// still this user's alone. Tried twice, as the write before it just went through.
-async fn into_keyfile(
-    conn: &Connection,
-    path: &str,
-    uuid: &str,
-    unkept: &[Sent<'_>],
-    fresh: impl Fn(HashMap<String, Props>) -> crate::wg::Settings,
-) -> Kept {
-    let names: Vec<String> =
-        (unkept.iter()).map(|(setting, key, _)| format!("{setting}/{key}")).collect();
-    let what = names.join(", ");
-    log::warn!("{what} isn't in the keyring; it goes back to the profile");
-    let write = || {
-        once_more(|| async {
-            let (version, current) = read_versioned(conn, path).await?;
-            if !own_profile(conn, &current).await {
-                log::warn!("{path} isn't this user's alone; it keeps {what} at flags 1");
-                return Ok(false);
-            }
-            update_at(conn, path, fresh(current), version).await.map(|()| true)
-        })
-    };
-    let written = match write().await {
-        Err(e) => {
-            log::info!("{what} of {path} isn't back in the profile ({e:?}); again");
-            write().await
-        }
-        written => written,
-    };
-    match written {
-        Ok(true) => Kept::Keyfile,
-        Ok(false) => drop_old(uuid, unkept).await,
-        Err(e) => {
-            log::error!("{path} keeps {what} at flags 1 with no keyring item ({e:?})");
-            drop_old(uuid, unkept).await
-        }
-    }
-}
-
-/// Deletes what the keyring holds in the place of the `unkept` secrets: NetworkManager takes one at
-/// flags 1 from the agent at each connect, so an old one would go on being used.
-async fn drop_old(uuid: &str, unkept: &[Sent<'_>]) -> Kept {
-    let left = left_of(uuid, unkept).await;
-    log::info!("{uuid}: the keyring is left with {left:?}");
-    if left.contains(&Left::Other) {
-        Kept::Old
-    } else if left.contains(&Left::Nothing) {
-        Kept::Nowhere
-    } else {
-        Kept::Keyring
-    }
-}
-
-/// The old private key of a WireGuard connection is not touched: the new one is only on the sheet,
-/// as dots, and without both the peers have to be set up again.
-async fn left_of(uuid: &str, unkept: &[Sent<'_>]) -> Vec<Left> {
-    let (private, others): (Vec<Sent<'_>>, Vec<_>) = unkept.iter().copied().partition(private_key);
-    let mut left = vec![Left::Other; private.len()];
-    #[cfg(test)]
-    if KEYRING.get().is_some() {
-        left.resize(unkept.len(), LEFT.get());
-        return left;
-    }
-    if others.is_empty() {
-        return left;
-    }
-    let Some(secrets) = keyring().await else {
-        return vec![Left::Other];
-    };
-    let drops = (others.iter())
-        .map(|sent| async { secrets.drop_others(&item_of(uuid, *sent), sent.2).await });
-    left.extend(futures_util::future::join_all(drops).await);
-    secrets.close().await;
-    left
-}
-
-fn private_key((setting, key, _): &Sent<'_>) -> bool {
-    (*setting, *key) == ("wireguard", "private-key")
-}
-
-/// With the secret's flags at 0 ([`into_keyfile`]).
-pub(super) fn back_in_profile(
-    current: HashMap<String, Props>,
-    (setting, key, value): Sent<'_>,
-) -> crate::wg::Settings {
-    let mut fresh = owned_to_values(current);
-    let group = fresh.entry(setting.into()).or_default();
-    group.insert(key.into(), Variant::from(value.to_string()));
-    group.insert(flags_key(setting, key), Variant::from(0u32));
-    fresh
-}
-
-/// For a secret written AGENT_OWNED by a write begun at `since` ([`now`]): one the keyring does not
-/// have goes back into the profile.
-async fn keyring_or_keyfile(
-    conn: &Connection,
-    path: &str,
-    uuid: &str,
-    sent: Sent<'_>,
-    since: u64,
-) -> Kept {
-    if kept_by_agent(uuid, sent, since).await {
-        return Kept::Keyring;
-    }
-    into_keyfile(conn, path, uuid, &[sent], |c| back_in_profile(c, sent)).await
-}
-
-/// Those of `sent` that go to the `agent` and are not in the keyring ([`kept_by_agent`]).
-async fn unkept<'a>(
-    uuid: &str,
-    sent: Vec<Sent<'a>>,
-    agent: &[impl AsRef<str>],
-    since: u64,
-) -> Vec<Sent<'a>> {
-    let to_agent = |(_, key, _): &Sent<'a>| agent.iter().any(|a| a.as_ref() == *key);
-    let sent: Vec<_> = sent.into_iter().filter(to_agent).collect();
-    let kept = (sent.iter()).map(|s| kept_by_agent(uuid, *s, since));
-    let kept = futures_util::future::join_all(kept).await;
-    (sent.into_iter().zip(kept)).filter(|(_, kept)| !kept).map(|(s, _)| s).collect()
-}
-
 /// Whether the profile `current` is this user's alone.
 async fn own_profile(conn: &Connection, current: &HashMap<String, Props>) -> bool {
     (login_name(conn).await).is_some_and(|me| owned(current, &me))
@@ -1060,8 +836,7 @@ async fn in_profile_instead(typed: bool, mine: bool) -> Result<bool, Failure> {
     }
 }
 
-/// A note as in [`save_wifi`]. The write back sends every secret the save did: an update carrying
-/// any secret drops each held one it leaves out.
+/// A note as in [`save_wifi`].
 pub(super) async fn save_wireguard(
     conn: &Connection,
     conn_path: Option<&str>,
@@ -1082,28 +857,15 @@ pub(super) async fn save_wireguard(
         cfg = crate::wg::in_profile(cfg, &keys);
         note = Some(tr!("nm-key-in-keyfile"));
     }
-    let fresh = |current, cfg: &crate::wg::Config| {
-        crate::wg::merge(current, crate::wg::settings(cfg, None))
-    };
     let typed = crate::wg::typed_keys(&cfg);
     let sent: Vec<Sent<'_>> = (typed.iter()).map(|(s, k, v)| (*s, k.as_str(), *v)).collect();
-    let since = now();
-    typed_update(&uuid, &sent, update(conn, path, fresh(current, &cfg))).await?;
-    let unkept = unkept(&uuid, sent, &crate::wg::agent_keys(&cfg), since).await;
-    if unkept.is_empty() {
-        return Ok(note);
-    }
-    let names: Vec<String> = unkept.iter().map(|(_, k, _)| k.to_string()).collect();
-    let back = crate::wg::in_profile(cfg.clone(), &names);
-    let kept = into_keyfile(conn, path, &uuid, &unkept, |c| fresh(c, &back)).await;
-    // An error keeps the sheet, and the new key on it.
-    if kept == Kept::Old && unkept.iter().any(private_key) {
-        return Err(tr!("nm-private-key-unkept").into());
-    }
-    Ok(kept.note(|old| tr!("nm-vpn-secret-unkept", old = old)))
+    let fresh = crate::wg::merge(current, crate::wg::settings(&cfg, None));
+    typed_update(&uuid, &sent, update(conn, path, fresh)).await?;
+    Ok(note)
 }
 
-/// Its secrets and its note follow [`save_wireguard`].
+/// A note as in [`save_wifi`]. An update carrying any secret drops each held one it leaves out, so
+/// it sends them all.
 pub(super) async fn save_plugin_vpn(
     conn: &Connection,
     cmd: &Cmd,
@@ -1130,20 +892,9 @@ pub(super) async fn save_plugin_vpn(
         all.extend(secrets.iter().map(|(k, v)| (k.clone(), v.to_string())));
         all
     };
-    let fresh = |current, data: &[(String, String)]| {
-        plugin_update(current, name, data, &typed, all.clone())
-    };
-    let since = now();
-    typed_update(&uuid, &sent, update(conn, conn_path, fresh(current, &data))).await?;
-    let agent = crate::nm::vpn_agent_keys(&data, &typed);
-    let unkept = unkept(&uuid, sent, &agent, since).await;
-    if unkept.is_empty() {
-        return Ok(note);
-    }
-    let names: Vec<&str> = unkept.iter().map(|(_, k, _)| *k).collect();
-    let data = crate::nm::vpn_in_profile(data, &names);
-    let kept = into_keyfile(conn, conn_path, &uuid, &unkept, |c| fresh(c, &data)).await;
-    Ok(kept.note(|old| tr!("nm-vpn-secret-unkept", old = old)))
+    let fresh = plugin_update(current, name, &data, &typed, all);
+    typed_update(&uuid, &sent, update(conn, conn_path, fresh)).await?;
+    Ok(note)
 }
 
 async fn add_connection(conn: &Connection, settings: crate::wg::Settings) -> Result<(), Failure> {

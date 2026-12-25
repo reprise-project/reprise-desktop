@@ -380,8 +380,8 @@ pub(super) async fn radio_of(conn: &Connection, device: &str) -> Radio {
     Radio::of(&props.unwrap_or_default(), &wireless.unwrap_or_default())
 }
 
-/// The profile's uuid, whether the agent asks for the key, whether a kept key moved to the agent,
-/// and the WEP key slot. Refuses Remember off on a shared profile ([`forgets`]), and an empty
+/// The profile's uuid, whether the agent asks for the key, and whether a kept key moved to the
+/// agent. Refuses Remember off on a shared profile ([`forgets`]), and an empty
 /// secret the profile would keep itself: the agent no longer asks for it. `keyring`: the agent runs
 /// and the keyring is unlocked, so a kept key may move there.
 pub(super) async fn rekey(
@@ -391,7 +391,7 @@ pub(super) async fn rekey(
     ap: Option<(u32, u32)>,
     unsaved: bool,
     keyring: bool,
-) -> Result<(String, bool, bool, usize), Failure> {
+) -> Result<(String, bool, bool), Failure> {
     once_more(|| rekey_once(conn, conn_path, key, ap, unsaved, keyring)).await
 }
 
@@ -402,7 +402,7 @@ async fn rekey_once(
     ap: Option<(u32, u32)>,
     unsaved: bool,
     keyring: bool,
-) -> Result<(String, bool, bool, usize), Write> {
+) -> Result<(String, bool, bool), Write> {
     let wep_keys = match (key, unsaved) {
         (Key::Wep(_), false) => kept_wep_keys(conn, conn_path).await?,
         _ => Props::new(),
@@ -429,7 +429,7 @@ async fn rekey_once(
         return Err(Failure::from(reprisekit::tr!("nm-settings-changed")).into());
     }
     if held && !unsaved && !matches!(key, Key::Enterprise(_)) {
-        return Ok((uuid, true, false, wep_index));
+        return Ok((uuid, true, false));
     }
     let moved =
         keyring && mine && !held && key.has_secret() && !other_wep_keys(&wep_keys, wep_index);
@@ -439,7 +439,7 @@ async fn rekey_once(
     let told: Vec<_> = key.has_secret().then(|| key.secret_slot(wep_index)).into_iter().collect();
     let update = update_at(conn, conn_path, settings, version);
     super::act::typed_update(&uuid, &told, update).await?;
-    Ok((uuid, held || unsaved, moved, wep_index))
+    Ok((uuid, held || unsaved, moved))
 }
 
 /// NetworkManager folds its own WEP keys only into an `Update` that carries no secret, so one with
