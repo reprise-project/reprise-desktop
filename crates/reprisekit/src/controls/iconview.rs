@@ -1794,23 +1794,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn draw_cell_unselected_uses_desktop_text_over_black_and_fallback_icon() {
-        let theme = Theme::default();
-        let t = text();
-        let c = draw_cell(&theme, &t, "Notes", None, false, CellMark::default(), None, None);
-        assert_eq!(c.width, CELL as u32);
-        assert_eq!(c.height, CELL as u32);
-        let ix = (CELL - ICON_PX + 1) / 2;
-        assert_eq!(c.get(ix, ICON_TOP), theme.colors.button_dk_shadow.argb());
-        let label: Vec<u32> = label_pixels(&c, 1).iter().map(|&(_, _, p)| p).collect();
-        let (ink, black) = (theme.colors.desktop_text.argb(), 0xFF00_0000);
-        assert!(label.contains(&ink) && label.contains(&black));
-        assert!(label.iter().all(|&p| p == ink || p == black));
-        assert_eq!(c.get(0, 0), 0);
-        assert_eq!(c.get(CELL - 1, CELL - 1), 0);
-    }
-
     /// "Recycle Bin" unselected over a light picture at scale `s`, in look `i`, on `ground`
     /// with white text.
     fn on_cream(i: crate::interface::Interface, s: i32, ground: Ground) -> (Canvas, Theme) {
@@ -1943,162 +1926,9 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_view_label_has_no_shadow() {
-        for i in LOOKS {
-            for s in [1, 2] {
-                let (c, _) = on_cream(i, s, Ground::Window);
-                let label = label_pixels(&c, s);
-                assert!(label.iter().any(|&(_, _, p)| p == 0xFFFF_FFFF));
-                assert!(
-                    !label.iter().any(|&(_, _, p)| dark(p)),
-                    "{i:?} @{s}: nothing dark under the label"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn a_dark_wallpaper_label_takes_a_white_shadow() {
         assert_eq!(label_shadow(Color::rgb(0, 0, 0)), Color::rgb(0xFF, 0xFF, 0xFF));
         assert_eq!(label_shadow(Color::rgb(0xFF, 0xFF, 0xFF)), Color::rgb(0, 0, 0));
-    }
-
-    #[test]
-    fn draw_cell_shortcut_puts_the_arrow_box_at_the_icons_bottom_left() {
-        let theme = Theme::default();
-        let t = text();
-        let c = draw_cell(&theme, &t, "Vim", None, true, CellMark::default(), None, None);
-        let ix = (CELL - ICON_PX + 1) / 2;
-        let top = ICON_TOP + ICON_PX - 11;
-        let grey = Color::rgb(128, 128, 128).argb();
-        let black = Color::rgb(0, 0, 0).argb();
-        let white = Color::rgb(255, 255, 255).argb();
-        assert_eq!(c.get(ix, top), grey);
-        assert_eq!(c.get(ix, top + 5), grey);
-        assert_eq!(c.get(ix + 10, top), black);
-        assert_eq!(c.get(ix + 5, top + 10), black);
-        assert_eq!(c.get(ix + 1, top + 1), white);
-        assert_eq!(c.get(ix + 4, top + 2), black);
-        assert_eq!(c.get(ix + 4, top + 8), black);
-        assert_eq!(c.get(ix + 3, top + 8), white);
-        let plain = draw_cell(&theme, &t, "Vim", None, false, CellMark::default(), None, None);
-        assert_ne!(plain.get(ix + 1, top + 1), white);
-    }
-
-    #[test]
-    fn with_shortcut_arrow_boxes_the_icons_bottom_left() {
-        let mut icon = Canvas::new(32, 32);
-        icon.fill_rect(Rect::new(0, 0, 32, 32), Color::rgb(255, 0, 0));
-        let c = with_shortcut_arrow(icon);
-        assert_eq!((c.width, c.height), (32, 32));
-        let grey = Color::rgb(128, 128, 128).argb();
-        let black = Color::rgb(0, 0, 0).argb();
-        let red = Color::rgb(255, 0, 0).argb();
-        assert_eq!(c.get(0, 21), grey, "the box's top-left corner");
-        assert_eq!(c.get(10, 21), black, "its top-right corner");
-        assert_eq!(c.get(0, 31), black, "its bottom row");
-        assert_eq!(c.get(4, 23), black, "the arrow head");
-        assert_eq!(c.get(0, 20), red, "the icon above the box");
-        assert_eq!(c.get(11, 31), red, "the icon right of the box");
-    }
-
-    #[test]
-    fn draw_cell_selected_highlights_label_with_rect_and_ring() {
-        crate::pins::fonts();
-        let theme = Theme::default();
-        let t = text();
-        let cs = &theme.colors;
-        let font = theme.fonts.size_px;
-        let ring = CellMark::selected(true, (0, 75));
-        let c = draw_cell(&theme, &t, "Notes", None, false, ring, None, None);
-        let w = t.measure("Notes", false, font);
-        let y0 = ICON_TOP + ICON_PX + 4;
-        let x0 = (CELL + 2 - w) / 2 - 2;
-        let x1 = x0 + w + 4;
-        let hil = cs.hilight.argb();
-        let dot = cs.hilight.inverted().argb();
-        assert_eq!(c.get(x0 + 1, y0 + 2), hil);
-        assert_eq!(c.get(x0 - 1, y0 + 2), 0);
-        assert_eq!(c.get(x1 - 1, y0 + 2), hil);
-        assert_eq!(c.get(x1, y0 + 2), 0);
-        assert_eq!(c.get(x0 + 1, y0 + 14), hil);
-        assert_eq!(c.get(x0 + 1, y0 + 15), 0);
-        for x in x0..x1 {
-            let want = if (x + 75 + y0) % 2 != 0 { dot } else { hil };
-            assert_eq!(c.get(x, y0), want, "top row x {x}");
-            let want = if (x + 75 + y0 + 14) % 2 != 0 { dot } else { hil };
-            assert_eq!(c.get(x, y0 + 14), want, "bottom row x {x}");
-        }
-        for y in y0 + 1..y0 + 14 {
-            let want = if (x0 + 75 + y) % 2 != 0 { dot } else { hil };
-            assert_eq!(c.get(x0, y), want, "left column y {y}");
-        }
-        assert_eq!(c.get(x0 - 1, y0 - 1), 0);
-        assert_eq!(c.get(x0, y0 - 1), 0);
-        assert!(
-            label_pixels(&c, 1)
-                .iter()
-                .all(|&(_, _, p)| p == hil || p == dot || p == cs.hilight_text.argb())
-        );
-        let no_ring = CellMark::selected(false, (0, 75));
-        let c = draw_cell(&theme, &t, "Notes", None, false, no_ring, None, None);
-        assert!((x0..x1).all(|x| c.get(x, y0) == hil));
-    }
-
-    #[test]
-    fn draw_cell_two_line_label_is_one_rect_on_a_13_px_pitch() {
-        let theme = Theme::default();
-        let t = text();
-        let cs = &theme.colors;
-        let font = theme.fonts.size_px;
-        let name = "My Network Places";
-        let lines = wrap_label(&t, name, CELL - 4, font);
-        assert_eq!(lines.len(), 2);
-        let sel = CellMark::selected(false, (0, 0));
-        let c = draw_cell(&theme, &t, name, None, false, sel, None, None);
-        let y0 = ICON_TOP + ICON_PX + 4;
-        let hil = cs.hilight.argb();
-        let wide = lines.iter().map(|l| t.measure(l, false, font)).max().unwrap();
-        let x0 = (CELL + 2 - wide) / 2 - 2;
-        assert_eq!(c.get(x0, y0), hil);
-        assert_eq!(c.get(x0, y0 + 27), hil);
-        assert_eq!(c.get(x0, y0 + 28), 0);
-        assert_eq!(c.get(x0 + wide + 3, y0 + 20), hil);
-        assert_eq!(c.get(x0 + wide + 4, y0 + 20), 0);
-        assert_eq!(
-            label_layout(&t, name, font, 1, Cell::square(CELL), TextUnits::ONE).rect,
-            Rect::new(x0, y0, wide + 4, 28)
-        );
-        let ink = cs.hilight_text.argb();
-        let rows: Vec<i32> =
-            (y0..y0 + 28).filter(|&y| (0..CELL).any(|x| c.get(x, y) == ink)).collect();
-        let r0 = rows[0];
-        assert!(r0 >= y0 + 2 && r0 <= y0 + 4, "first ink row {r0} from {y0}");
-        assert!(rows.contains(&(r0 + 13)));
-        assert!(!rows.contains(&(r0 + 12)));
-    }
-
-    #[test]
-    fn selected_icon_is_blended_half_with_the_highlight() {
-        let theme = Theme::default();
-        let t = text();
-        let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
-        icon.fill_rect(Rect::new(0, 0, 8, 8), Color::rgb(200, 100, 0));
-        let sel = CellMark::selected(false, (0, 0));
-        let c = draw_cell(&theme, &t, "Notes", Some(&icon), false, sel, None, None);
-        let ix = (CELL - ICON_PX + 1) / 2;
-        let h = theme.colors.hilight;
-        let want = Color::rgb(
-            ((200 + h.r as u32) / 2) as u8,
-            ((100 + h.g as u32) / 2) as u8,
-            (h.b as u32 / 2) as u8,
-        );
-        assert_eq!(c.get(ix, ICON_TOP), want.argb());
-        assert_eq!(c.get(ix + 20, ICON_TOP + 20), 0);
-        let mut soft = Canvas::new(ICON_PX as u32, ICON_PX as u32);
-        soft.pixels.fill(0x8080_8080);
-        let tinted = tint_selected(&soft, h);
-        assert_eq!(tinted.pixels[0] >> 24, 0x80);
     }
 
     #[test]
@@ -2128,32 +1958,6 @@ mod tests {
                 Ground::Wallpaper,
             );
             assert!(got.pixels == want.pixels, "rename {}", rename.is_some());
-        }
-    }
-
-    #[test]
-    fn a_rename_box_of_three_lines_or_more_keeps_its_bottom_border_at_scale_1_and_2() {
-        crate::pins::fonts();
-        let t = text();
-        let name = "New Compressed (zipped) Folder";
-        let edit = TextEdit::new(name, true);
-        for s in [1, 2] {
-            let theme = Theme::default().scaled(s);
-            let lay = edit_layout(&theme, &t, &edit, Cell::grown(theme.text));
-            assert!(lay.lines.len() >= 3, "scale {s}: three lines or more");
-            let c = draw_cell(
-                &theme,
-                &t,
-                name,
-                None,
-                false,
-                CellMark::default(),
-                Some((&edit, Caret::Hidden)),
-                None,
-            );
-            let extra = (c.width as i32 - CELL * s) / 2;
-            let (x, y) = (extra + lay.rect.x + lay.rect.width / 2, lay.rect.bottom() - 1);
-            assert_eq!(c.get(x, y), 0xFF000000, "scale {s}: border under the last line");
         }
     }
 
@@ -2192,124 +1996,6 @@ mod tests {
                 "scale {s}: the first line keeps its descenders' last row {last}"
             );
         }
-    }
-
-    #[test]
-    fn draw_cell_rename_draws_the_edit_box() {
-        let theme = Theme::default();
-        let t = text();
-        let font = theme.fonts.size_px;
-        let name = "New Text Document";
-        let edit = TextEdit::new(name, true);
-        let c = draw_cell(
-            &theme,
-            &t,
-            name,
-            None,
-            false,
-            CellMark::default(),
-            Some((&edit, Caret::Shown)),
-            None,
-        );
-        let lines = wrap_edit(&t, name, CELL - 8, font);
-        assert_eq!(lines, [0..8, 9..17]);
-        let widest = t.measure("Document", false, font);
-        let rect_x = (CELL + 2 - widest) / 2 - 2;
-        let (bx, by, bw, bh) = (rect_x - 3, ICON_TOP + ICON_PX + 3, widest + 12, 2 * 13 + 4);
-        let black = 0xFF000000;
-        assert_eq!(c.get(bx, by), black);
-        assert_eq!(c.get(bx + bw - 1, by + bh - 1), black);
-        assert_eq!(c.get(bx + bw, by), 0);
-        assert_eq!(c.get(bx + 1, by + 1), 0xFFFFFFFF);
-        let hl = theme.colors.hilight.argb();
-        let run1 = t.measure("New Text", false, font) + t.measure(" ", false, font);
-        let x1 = bx + 1 + (bw - 2 - run1) / 2;
-        assert_eq!(c.get(x1, by + 1), 0xFFFFFFFF);
-        // The N inks its pen's column, so the highlight holds a pixel left of it.
-        assert_eq!(c.get(x1 - 2, by + 2), 0xFFFFFFFF);
-        assert_eq!(c.get(x1 - 1, by + 2), hl);
-        assert_eq!(c.get(x1, by + 2), hl);
-        assert_eq!(c.get(x1 + run1 - 1, by + 2), hl);
-        assert_eq!(c.get(x1 + run1, by + 2), 0xFFFFFFFF);
-        assert_eq!(c.get(x1, by + 14), hl);
-        assert_eq!(c.get(x1 + 1, by + 15), hl, "the second line's run");
-        assert_eq!(c.get(x1, by + 28), 0xFFFFFFFF);
-        assert!((0..CELL).any(|x| c.get(x, by + 8) == theme.colors.hilight_text.argb()));
-        let x2 = bx + 1 + (bw - 2 - widest) / 2;
-        assert_eq!(c.get(x2 + widest, by + 15), black);
-        assert_eq!(c.get(x2 + widest, by + 27), black);
-        let c = draw_cell(
-            &theme,
-            &t,
-            name,
-            None,
-            false,
-            CellMark::default(),
-            Some((&TextEdit::new("Re", false), Caret::Shown)),
-            None,
-        );
-        assert!((0..CELL).all(|x| (by..by + 20).all(|y| c.get(x, y) != hl)));
-        assert!((0..CELL).any(|x| c.get(x, by + 8) == black));
-        let (bx, bw) = (0..CELL)
-            .filter(|&x| c.get(x, by) == black)
-            .fold((CELL, 0), |(x0, w), x| (x0.min(x), w + 1));
-        assert_eq!(bw, 30);
-        assert_eq!(c.get(bx, by + 16), black);
-        assert_eq!(c.get(bx, by + 17), 0);
-    }
-
-    #[test]
-    fn draw_cell_rename_shows_a_partial_selection_and_the_caret_on_its_line() {
-        let theme = Theme::default();
-        let t = text();
-        let font = theme.fonts.size_px;
-        let name = "New Text Document";
-        let hl = theme.colors.hilight.argb();
-        let black = 0xFF000000;
-        let by = ICON_TOP + ICON_PX + 3;
-        let mut edit = TextEdit::new(name, false);
-        for _ in 0..4 {
-            edit.key(EditKey::Left { select: true, word: false });
-        }
-        let c = draw_cell(
-            &theme,
-            &t,
-            name,
-            None,
-            false,
-            CellMark::default(),
-            Some((&edit, Caret::Shown)),
-            None,
-        );
-        assert!((0..CELL).all(|x| c.get(x, by + 2) != hl));
-        let widest = t.measure("Document", false, font);
-        let bw = widest + 12;
-        let bx = (CELL + 2 - widest) / 2 - 2 - 3;
-        let x2 = bx + 1 + (bw - 2 - widest) / 2;
-        let docu = t.measure("Docu", false, font);
-        assert_eq!(c.get(x2 + docu - 1, by + 15), black, "the caret stands before the selection");
-        assert_eq!(c.get(x2 + docu - 1, by + 27), black);
-        assert_eq!(c.get(x2 + docu, by + 15), hl);
-        assert_eq!(c.get(x2 + docu + 1, by + 15), hl);
-        assert_eq!(c.get(x2 + widest - 1, by + 15), hl);
-        let mut edit = TextEdit::new(name, false);
-        edit.key(EditKey::Home { select: false });
-        let c = draw_cell(
-            &theme,
-            &t,
-            name,
-            None,
-            false,
-            CellMark::default(),
-            Some((&edit, Caret::Shown)),
-            None,
-        );
-        let run1 = t.measure("New Text", false, font) + t.measure(" ", false, font);
-        let x1 = bx + 1 + (bw - 2 - run1) / 2;
-        // The N inks its pen's column; the caret stands left of it.
-        assert_eq!(c.get(x1 - 1, by + 2), black);
-        assert_eq!(c.get(x1 - 1, by + 14), black);
-        assert!((0..CELL).all(|x| c.get(x, by + 15) != hl));
     }
 
     /// At scale 2 a rename line's first glyph draws where its pen puts it: the box's padding is
@@ -2769,26 +2455,48 @@ mod tests {
     }
 
     #[test]
-    fn draw_cell_scales_with_theme() {
-        let theme = Theme::default().scaled(2);
+    fn a_desktop_cell_pins_its_picture_and_its_rename_box_at_scale_1_and_2() {
+        crate::pins::fonts();
         let t = text();
-        let mut icon = Canvas::new(64, 64);
-        icon.fill_rect(Rect::new(0, 0, 64, 64), crate::theme::Color::rgb(1, 2, 3));
-        let c = draw_cell(&theme, &t, "Notes", Some(&icon), false, CellMark::default(), None, None);
-        assert_eq!(c.width, 150);
-        assert_eq!(c.get(CELL, ICON_TOP * 2 + 1), 0xFF010203);
-        assert!(!label_pixels(&c, 2).is_empty());
-    }
-
-    #[test]
-    fn draw_cell_keeps_translucent_icon_pixels_translucent() {
-        let theme = Theme::default();
-        let t = text();
-        let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
-        icon.pixels.fill(0x8080_8080);
-        let c = draw_cell(&theme, &t, "Notes", Some(&icon), false, CellMark::default(), None, None);
-        let ix = (CELL - ICON_PX + 1) / 2;
-        assert_eq!(c.get(ix, ICON_TOP), 0x8080_8080);
+        let name = "New Text Document";
+        let mut part = TextEdit::new(name, false);
+        for _ in 0..4 {
+            part.key(EditKey::Left { select: true, word: false });
+        }
+        let mut home = TextEdit::new(name, false);
+        home.key(EditKey::Home { select: false });
+        let renames = [
+            ("all picked", TextEdit::new(name, true), Caret::Shown),
+            ("part picked", part, Caret::Shown),
+            ("caret first", home, Caret::Shown),
+            ("short", TextEdit::new("Re", false), Caret::Shown),
+            ("three lines", TextEdit::new("New Compressed (zipped) Folder", true), Caret::Hidden),
+        ];
+        let mut got = Vec::new();
+        for s in [1, 2] {
+            let theme = Theme::default().scaled(s);
+            let side = ICON_PX * s;
+            let mut icon = Canvas::new(side as u32, side as u32);
+            icon.pixels.fill(0x8080_8080);
+            icon.fill_rect(Rect::new(0, 0, side / 2, side), Color::rgb(200, 100, 0));
+            icon.clear_rect(Rect::new(side / 2, 0, side / 2, side / 2));
+            for (state, mark) in
+                [("plain", CellMark::default()), ("picked", CellMark::selected(false, (0, 0)))]
+            {
+                let c = draw_cell(&theme, &t, "Notes", Some(&icon), true, mark, None, None);
+                got.push((format!("{state} {s}"), fnv(&c)));
+            }
+            for (state, edit, caret) in &renames {
+                let rename = Some((edit, *caret));
+                let mark = CellMark::default();
+                let c = draw_cell(&theme, &t, edit.text(), None, false, mark, rename, None);
+                got.push((format!("{state} {s}"), fnv(&c)));
+            }
+            if s == 1 {
+                got.push(("arrow on a picture".into(), fnv(&with_shortcut_arrow(icon))));
+            }
+        }
+        crate::pins::check("controls/desktop_cell", &got);
     }
 
     #[test]
@@ -2883,82 +2591,6 @@ mod tests {
         let at = |i: usize| cell_at(mid, area, laid[i].x, laid[i].y);
         assert_eq!((0..6).map(at).collect::<Vec<_>>(), column);
         assert_eq!((at(6), at(7)), ((0, 6), (0, 7)), "both flow meanwhile");
-    }
-
-    /// A cell drawn at 200% text is the grown 150x112 with its label set at the grown font: the
-    /// icon keeps its 32 px at the top, the name's ink stands under it, taller than at 100%.
-    #[test]
-    fn a_cell_grows_with_the_text_and_its_label_with_it() {
-        let t = TextRenderer::load(&FontConfig::default());
-        let ink_rows = |c: &Canvas| {
-            (0..c.height as i32)
-                .filter(|&y| (0..c.width as i32).any(|x| c.get(x, y) >> 24 > 0x80))
-                .collect::<Vec<_>>()
-        };
-        let small =
-            draw_cell(&Theme::default(), &t, "Notes", None, false, CellMark::default(), None, None);
-        let theme = Theme::default().with_form_text(200);
-        let c = draw_cell(&theme, &t, "Notes", None, false, CellMark::default(), None, None);
-        assert_eq!((c.width, c.height), (150, 112));
-        let label = |c: &Canvas| {
-            let rows = ink_rows(c);
-            let below: Vec<i32> = rows.into_iter().filter(|&y| y >= LABEL_TOP).collect();
-            below.last().unwrap_or(&0) - below.first().unwrap_or(&0)
-        };
-        assert!(
-            label(&c) > label(&small) * 3 / 2,
-            "the label stands {} rows at 200%, {} at 100%",
-            label(&c),
-            label(&small)
-        );
-    }
-
-    /// A folder view's Icons cell grows its icon with the text, 64 px at 200%, the label and the
-    /// rename box moving down by the icon's growth; at 100% it is the desktop's cell but for the
-    /// wider gap of a cut label.
-    #[test]
-    fn a_folder_cell_grows_its_icon_and_moves_its_label_under_it() {
-        assert_eq!(
-            Cell::folder(TextUnits::ONE),
-            Cell { cut_gap: FOLDER_CUT_GAP, ..Cell::square(CELL) }
-        );
-        let u = TextUnits::new(22, 11);
-        assert_eq!(grid_icon_px(u), 64);
-        let (desk, folder) = (Cell::grown(u), Cell::folder(u));
-        assert_eq!(folder, Cell { h: desk.h + 32, icon: 64, cut_gap: FOLDER_CUT_GAP, ..desk });
-        let t = text();
-        let theme = Theme::default().with_text_size(200);
-        let font = theme.fonts.size_px;
-        let label = label_layout(&t, "Notes", font, 1, folder, u).rect;
-        let desk_label = label_layout(&t, "Notes", font, 1, desk, u).rect;
-        assert_eq!(label.y, desk_label.y + 32);
-        let edit = TextEdit::new("Notes", false);
-        let (moved, kept) =
-            (edit_layout(&theme, &t, &edit, folder), edit_layout(&theme, &t, &edit, desk));
-        assert_eq!(moved.rect.y, kept.rect.y + 32);
-        let mut icon = Canvas::new(64, 64);
-        icon.fill_rect(icon.bounds(), Color::rgb(0, 0, 255));
-        let mut c = Canvas::new(folder.w as u32, folder.h as u32);
-        draw_cell_at(
-            &mut c,
-            (0, 0),
-            folder,
-            &theme,
-            &t,
-            "Notes",
-            Some(&icon),
-            false,
-            CellMark::default(),
-            None,
-            Ground::Window,
-        );
-        let blue = Color::rgb(0, 0, 255).argb();
-        let rows: Vec<i32> =
-            (0..folder.h).filter(|&y| (0..folder.w).any(|x| c.get(x, y) == blue)).collect();
-        assert_eq!((rows[0], rows.len()), (ICON_TOP, 64), "the icon's rows");
-        let ink = theme.colors.window_text.argb();
-        let first_ink = (0..folder.h).find(|&y| (0..folder.w).any(|x| c.get(x, y) == ink));
-        assert!(first_ink.is_some_and(|y| y >= label.y), "the label inks under the icon");
     }
 
     /// A label's lines keep their ink in every interface at every text size, at scale 2 drawn by

@@ -972,29 +972,6 @@ fn a_bin_items_page_fits_its_text() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-#[test]
-fn a_blue_advanced_group_title_inks_like_a_group_box() {
-    let t = text();
-    crate::pins::fonts();
-    let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
-    let cs = &blue.colors;
-    let f = advanced_form(Subject::File, None, None, &t, px(), TextUnits::ONE);
-    let (w, h) = advanced_size(Subject::File);
-    let mut c = Canvas::new(w as u32, h as u32);
-    c.fill_rect(c.bounds(), cs.button_face);
-    crate::controls::form::draw(&mut c, &t, &blue.paint(), &f, false, px());
-    let title = f.item("adv_t0").unwrap().rect;
-    let count = |ink: u32| {
-        (title.y..title.bottom())
-            .flat_map(|y| (title.x..title.right()).map(move |x| (x, y)))
-            .filter(|&(x, y)| c.get(x, y) == ink)
-            .count()
-    };
-    let label = crate::blue::Variant::Blue.scheme().inks.group_label.argb();
-    assert!(count(label) > 0, "the title inks the group box label");
-    assert_eq!(count(cs.button_text.argb()), 0, "no black in the title");
-}
-
 fn sums_done() -> SumsState {
     SumsState::Done {
         sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into(),

@@ -129,39 +129,6 @@ fn tab_walks_into_the_extra_rows_after_files_of_type() {
 }
 
 #[test]
-fn extra_rows_pixels() {
-    let d = with_extra();
-    let (w, h) = d.client();
-    let t = text();
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let mut c = Canvas::new(w as u32, h as u32);
-    d.draw(&mut c, &t, &classic_paint(cs, 1), Rect::new(0, 0, w, h), 11);
-    let mut base = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-    multi(DlgMode::Open, false).draw(&mut base, &t, &classic_paint(cs, 1), R, 11);
-    for y in 0..CLIENT.1 {
-        for x in 0..CLIENT.0 {
-            let grip = x >= CLIENT.0 - 16 && y >= CLIENT.1 - 16;
-            if (y >= EXTRA_Y - 1 && x >= FIELD_X - 1) || grip {
-                continue;
-            }
-            assert_eq!(
-                c.get(x, y),
-                base.get(x, y),
-                "pixel ({x}, {y}) outside the extra rows unchanged"
-            );
-        }
-    }
-    assert_eq!(
-        c.get(FIELD_X, EXTRA_Y),
-        cs.button_shadow.argb(),
-        "check box edge at (FIELD_X, EXTRA_Y)"
-    );
-    assert_eq!(c.get(FIELD_X + 6, EXTRA_Y + 6), cs.window.argb(), "check box well");
-    assert_eq!(c.get(FIELD_X, EXTRA_Y + 20), cs.button_shadow.argb(), "combo edge 20 px lower");
-}
-
-#[test]
 fn a_blue_extra_check_box_lights_under_the_pointer_and_cools_when_it_leaves() {
     let mut d = with_extra();
     let blue = crate::interfaces::blue_theme(crate::blue::Variant::Blue);

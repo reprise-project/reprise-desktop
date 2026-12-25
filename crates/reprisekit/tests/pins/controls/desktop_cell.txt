@@ -1,0 +1,8 @@
+plain 1370e4df48fc899c ef1122fe0a5bfe08
+picked c44fd5ae10895529 f03551c16b721279
+all picked 5cfce72305372890 0228a6a3d36f53cc
+part picked a009cffda8a420b1 2452a0d113b3af6c
+caret first 4dbb9d272ae137dd d9b5dca8d457fe1c
+short 61714c935a0b90c5 7c6abd42010c9125
+three lines 4eb982107e87f79b a96e48b7a65b9e64
+arrow on a picture 693f64f2f99fd0f8
