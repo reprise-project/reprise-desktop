@@ -33,27 +33,6 @@ reprisekit::names! {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Act {
-    Ask(Arrival),
-    /// Mount (a locked container: the passphrase box, then mount), then
-    /// open a window on it when `open`, else the "Mounted at" balloon.
-    Go {
-        arrival: Arrival,
-        open: bool,
-    },
-    Nothing,
-}
-
-pub fn act(arrival: Arrival, mode: OnInsert) -> Act {
-    match mode {
-        OnInsert::Ask => Act::Ask(arrival),
-        OnInsert::Mount => Act::Go { arrival, open: false },
-        OnInsert::Open => Act::Go { arrival, open: true },
-        OnInsert::Nothing => Act::Nothing,
-    }
-}
-
 /// Whether `v` is the user's own removable volume and fine to act on without being asked. A
 /// cleartext volume carries its container's hints. `HintAuto` is ignored: e2fsprogs and xfsprogs
 /// clear it on every volume of their kind, and arrivals under a lock are already left alone
@@ -260,26 +239,11 @@ pub fn arrival_name(snap: &Snapshot, volume: &str) -> String {
     tr!("arrival-name", size = reprisefs::props::short_size(v.size), drive = disk)
 }
 
-/// Button 0 opens a window once the drive is mounted.
-pub struct AskBalloon {
-    pub summary: String,
-    pub body: String,
-    pub buttons: [String; 2],
-}
-
-pub fn ask_balloon(name: &str, locked: bool) -> AskBalloon {
-    if locked {
-        AskBalloon {
-            summary: tr!("new-drive", name = name),
-            body: tr!("locked-body"),
-            buttons: [tr!("unlock-and-open"), tr!("unlock")],
-        }
-    } else {
-        AskBalloon {
-            summary: tr!("new-drive", name = name),
-            body: tr!("mount-body"),
-            buttons: [tr!("mount-and-open"), tr!("mount")],
-        }
+/// The body and its buttons, the first of which opens a window once the drive is mounted.
+pub fn ask_balloon(locked: bool) -> (String, [String; 2]) {
+    match locked {
+        true => (tr!("locked-body"), [tr!("unlock-and-open"), tr!("unlock")]),
+        false => (tr!("mount-body"), [tr!("mount-and-open"), tr!("mount")]),
     }
 }
 
@@ -502,22 +466,6 @@ mod tests {
     }
 
     #[test]
-    fn each_mode_decides_what_an_arrival_does() {
-        let m = Arrival::Mount("sdb1".into());
-        let u = Arrival::Unlock("sdc".into());
-        assert_eq!(OnInsert::named("bogus").unwrap_or_default(), OnInsert::Ask);
-        for a in [m, u] {
-            assert_eq!(act(a.clone(), OnInsert::Ask), Act::Ask(a.clone()));
-            assert_eq!(
-                act(a.clone(), OnInsert::Mount),
-                Act::Go { arrival: a.clone(), open: false }
-            );
-            assert_eq!(act(a.clone(), OnInsert::Open), Act::Go { arrival: a.clone(), open: true });
-            assert_eq!(act(a, OnInsert::Nothing), Act::Nothing);
-        }
-    }
-
-    #[test]
     fn a_device_that_will_not_eject_says_why_with_gios_words_last() {
         assert_eq!(
             eject_problem_balloon("Pixel 9", &Problem::NoAnswer),
@@ -560,12 +508,8 @@ mod tests {
 
     #[test]
     fn the_ask_balloon_offers_mount_or_unlock() {
-        let b = ask_balloon("KINGSTON", false);
-        assert_eq!(b.summary, "New drive: KINGSTON");
-        assert_eq!(b.buttons, ["Mount and Open", "Mount"]);
-        let b = ask_balloon("VAULT", true);
-        assert_eq!(b.summary, "New drive: VAULT");
-        assert_eq!(b.buttons, ["Unlock and Open", "Unlock"]);
+        assert_eq!(ask_balloon(false).1, ["Mount and Open", "Mount"]);
+        assert_eq!(ask_balloon(true).1, ["Unlock and Open", "Unlock"]);
     }
 
     #[test]
