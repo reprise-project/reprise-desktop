@@ -2,6 +2,7 @@
 
 use repriseapp::stamp::{Held, Seen, Stamp};
 use reprisekit::tr;
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -79,7 +80,7 @@ impl LineEnd {
     }
 
     /// The edit splits at LF, so CR breaks become LF.
-    pub(crate) fn to_edit(self, text: &str) -> std::borrow::Cow<'_, str> {
+    pub(crate) fn to_edit(self, text: &str) -> Cow<'_, str> {
         match self {
             LineEnd::Cr => text.replace('\r', "\n").into(),
             LineEnd::Lf | LineEnd::Crlf => text.into(),
@@ -237,29 +238,14 @@ pub(crate) fn decode(
     let bom = bom_of(encoding);
     let has_bom = !bom.is_empty() && bytes.starts_with(bom);
     let body = &bytes[if has_bom { bom.len() } else { 0 }..];
-    let text = match encoding {
-        Encoding::Utf8 => std::str::from_utf8(body)
-            .map(str::to_string)
-            .map_err(|_| String::from_utf8_lossy(body).into_owned()),
-        Encoding::Utf16Le | Encoding::Utf16Be => {
-            let unit =
-                if encoding == Encoding::Utf16Le { u16::from_le_bytes } else { u16::from_be_bytes };
-            let units: Vec<u16> = body.as_chunks::<2>().0.iter().map(|&c| unit(c)).collect();
-            match String::from_utf16(&units) {
-                Ok(t) if body.len().is_multiple_of(2) => Ok(t),
-                Ok(t) => Err(t + "\u{fffd}"),
-                Err(_) => Err(String::from_utf16_lossy(&units)),
-            }
-        }
-        Encoding::Cp1252 | Encoding::Cp1250 | Encoding::Iso8859_2 => {
-            Ok(decode_lossy(body, encoding))
-        }
-    };
+    let (text, bad) = decode_lossy(body, encoding);
     let guessed = read_as.is_none() && !has_bom && sniffed.is_some();
-    if guessed && text.is_err() {
+    if guessed && bad {
         return decode(bytes, Some(plain()));
     }
-    let text = text.map_err(|lossy| Undecodable { encoding, lossy })?;
+    if bad {
+        return Err(Undecodable { encoding, lossy: text });
+    }
     let format = Format {
         encoding,
         bom: has_bom || matches!(encoding, Encoding::Utf16Le | Encoding::Utf16Be),
@@ -268,27 +254,30 @@ pub(crate) fn decode(
     Ok((text, format))
 }
 
-/// Bad sequences become U+FFFD: for a page of a file too large to open, never written back.
-pub(crate) fn decode_lossy(bytes: &[u8], encoding: Encoding) -> String {
+/// Bad sequences become U+FFFD; true when one did, so the text is not what the file holds.
+pub(crate) fn decode_lossy(bytes: &[u8], encoding: Encoding) -> (String, bool) {
     if let Some(page) = encoding.code_page() {
-        return bytes.iter().map(|&b| page.char(b)).collect();
+        return (bytes.iter().map(|&b| page.char(b)).collect(), false);
     }
-    match encoding {
-        Encoding::Utf8 => String::from_utf8_lossy(bytes).into_owned(),
-        _ => {
-            let unit = match encoding {
-                Encoding::Utf16Le => u16::from_le_bytes,
-                _ => u16::from_be_bytes,
-            };
-            let (units, odd) = bytes.as_chunks::<2>();
-            let units: Vec<u16> = units.iter().map(|&c| unit(c)).collect();
-            let text = String::from_utf16_lossy(&units);
-            match odd.is_empty() {
-                true => text,
-                false => text + "\u{fffd}",
-            }
-        }
+    if encoding == Encoding::Utf8 {
+        let text = String::from_utf8_lossy(bytes);
+        let bad = matches!(text, Cow::Owned(_));
+        return (text.into_owned(), bad);
     }
+    let unit = if encoding == Encoding::Utf16Le { u16::from_le_bytes } else { u16::from_be_bytes };
+    let (units, odd) = bytes.as_chunks::<2>();
+    // A byte left over reads as half a surrogate pair.
+    let units = units.iter().map(|&c| unit(c)).chain(odd.iter().map(|_| 0xD800));
+    let mut bad = false;
+    let text = char::decode_utf16(units)
+        .map(|c| {
+            c.unwrap_or_else(|_| {
+                bad = true;
+                char::REPLACEMENT_CHARACTER
+            })
+        })
+        .collect();
+    (text, bad)
 }
 
 /// None when the encoding cannot hold a character.
