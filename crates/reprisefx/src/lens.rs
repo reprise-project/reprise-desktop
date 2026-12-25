@@ -7,22 +7,7 @@
 //! the shape pushed out past such edges.
 //!
 //! The glass shader's Molten branch is this module's arithmetic; the tests here pin it on the CPU.
-//!
-//! # Tuning
-//!
-//! Lengths are logical pixels, scaled to the output; the shader takes the constants by name.
-//!
-//! - [`BEND`]: how far out the edge reads, as a share of the band.
-//! - [`DISPERSION`]: red bends this much farther than green, blue this much less. Above about 0.15
-//!   it reads as a broken lens.
-//! - [`VIBRANCE`]: pushes the backdrop's colours away from their grey; 1.0 is off.
-//! - [`LIGHT_ANGLE`]: degrees left of straight up the light stands. An edge facing away from it
-//!   keeps [`SPEC_BACK`] of the highlight, one square to it [`SPEC_FLOOR`]; [`SPEC_POWER`] narrows
-//!   the bright arcs, and [`SPEC_TINT`] leans the light toward the backdrop's hue.
-//! - [`RIM`]: the brightest point, a line falling off as `exp(-d / RIM_FADE)` and a glow [`GLOW`]
-//!   deep at [`GLOW_SHARE`] of it.
-//! - [`SHADE`]: a dark band [`SHADE_AT`] in and [`SHADE_WIDTH`] wide, so the edge reads as rounded
-//!   glass; 0 is off.
+//! Lengths are logical pixels, scaled to the output.
 
 use reprisekit::glass::Material;
 use smithay::utils::{Physical, Rectangle, Size};
@@ -31,18 +16,25 @@ use smithay::utils::{Physical, Rectangle, Size};
 /// taskbar's top half bend; a window's 8 px sides bend all across.
 pub const BAND: f32 = 32.0;
 
+/// How far out the edge reads, as a share of the band.
 pub const BEND: f32 = 1.25;
 
+/// Red bends this much farther than green, blue this much less. Above about 0.15 it reads as a
+/// broken lens.
 pub const DISPERSION: f32 = 0.06;
 
+/// Pushes the backdrop's colours away from their grey; 1.0 is off.
 pub const VIBRANCE: f32 = 1.4;
 
+/// Degrees left of straight up.
 pub const LIGHT_ANGLE: f32 = 35.0;
 
 pub const SPEC_POWER: f32 = 2.0;
 
+/// Of the highlight, on an edge square to the light.
 pub const SPEC_FLOOR: f32 = 0.2;
 
+/// Of the highlight, on an edge facing away from the light.
 pub const SPEC_BACK: f32 = 0.7;
 
 pub const SPEC_TINT: f32 = 0.35;
@@ -55,6 +47,7 @@ pub const GLOW: f32 = 10.0;
 
 pub const GLOW_SHARE: f32 = 0.3;
 
+/// Of a dark band [`SHADE_AT`] in, so the edge reads as rounded glass; 0 is off.
 pub const SHADE: f32 = 0.12;
 
 pub const SHADE_AT: f32 = 4.0;
