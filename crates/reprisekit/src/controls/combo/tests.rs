@@ -99,8 +99,7 @@ fn a_popped_list_draws_alone_as_draw_list_does_and_moves_where_it_was_put() {
     assert_eq!(p.spots(), [Spot { rect: lay.list, anchor: Anchor::Below(field) }]);
     let mut whole = Canvas::new(200, 120);
     let paint = classic_paint(&theme.colors, 1);
-    let items = p.combo.items.clone();
-    draw_list(&mut whole, &text, &paint, &items, p.combo.open, 0, 8, lay.list, None, None, 11);
+    draw_list(&mut whole, &text, &paint, p.combo, &lay, None, 11);
     let r = lay.list;
     let mut own = Canvas::new(r.width as u32, r.height as u32);
     p.draw_level(0, &mut own, (-r.x, -r.y), &theme, &text);
@@ -284,7 +283,7 @@ fn a_greyed_row_is_skipped_refused_and_drawn_grey() {
     let rows = c.items.len();
     let list = Rect::new(0, 0, 120, rows as i32 * ControlMetrics::CLASSIC.combo_row + 2);
     let mut canvas = Canvas::new(120, list.height as u32);
-    draw_list(
+    draw_list_rows(
         &mut canvas,
         &text,
         &classic_paint(cs, 1),
@@ -296,6 +295,7 @@ fn a_greyed_row_is_skipped_refused_and_drawn_grey() {
         None,
         None,
         11,
+        ControlMetrics::CLASSIC.combo_row,
     );
     let inks = |row: i32| {
         let r = Rect::new(
@@ -388,11 +388,26 @@ fn shell_rows_are_pinned_in_each_look_at_scale_1_and_2() {
                 let gone = ListItem { greyed: true, ..row("Gone", 0) };
                 let items = vec![row("Desktop", 0), row("Harbor", 1), gone];
                 let combo = Combo::with_items(items, 0, 3);
-                let list = Rect::new(0, 0, 200, 3 * combo.row_h(&theme.controls()) + 2);
+                let row_h = combo.row_h(&theme.controls());
+                let list = Rect::new(0, 0, 200, 3 * row_h + 2);
                 let mut c = Canvas::new((list.width * s) as u32, (list.height * s) as u32);
                 let p = Paint { s, ..theme.paint() };
                 let px = theme.fonts.size_px * s as u32;
-                draw_list(&mut c, &text, &p, &combo.items, Some(1), 0, 3, list, None, None, px);
+                let lit = Some(1);
+                draw_list_rows(
+                    &mut c,
+                    &text,
+                    &p,
+                    &combo.items,
+                    lit,
+                    0,
+                    3,
+                    list,
+                    None,
+                    None,
+                    px,
+                    row_h,
+                );
                 let key = format!("{look:?} {s} text {pct} icon {side}");
                 got.push((key, crate::pins::fnv(&c)));
             }
@@ -515,9 +530,10 @@ fn a_value_or_row_wider_than_its_room_ends_in_an_ellipsis() {
     draw(&mut canvas, &text, &p, &c, &l, false, true, Caret::Unfocused, ComboLit::IDLE, 11);
     assert!(ends_in_dots(&canvas, l.text, cs.window.argb()), "the field");
 
-    let list = Rect::new(0, 0, 160, 2 * ControlMetrics::CLASSIC.combo_row + 2);
+    let row_h = ControlMetrics::CLASSIC.combo_row;
+    let list = Rect::new(0, 0, 160, 2 * row_h + 2);
     let mut canvas = Canvas::new(160, list.height as u32);
-    draw_list(&mut canvas, &text, &p, &c.items, None, 0, 2, list, None, None, 11);
+    draw_list_rows(&mut canvas, &text, &p, &c.items, None, 0, 2, list, None, None, 11, row_h);
     let first = Rect::new(1, 1, 158, ControlMetrics::CLASSIC.combo_row);
     assert!(ends_in_dots(&canvas, first, cs.window.argb()), "the first row");
 }
@@ -656,7 +672,7 @@ fn a_grown_open_lists_text_starts_under_the_fields() {
         let theme = crate::interfaces::theme_for(look).with_text_size(150);
         let text = TextRenderer::load(&theme.fonts);
         let cm = theme.controls();
-        let mut combo = Combo::new(&["Blue", "Olive Green"], 0, 4);
+        let combo = Combo::new(&["Blue", "Olive Green"], 0, 4);
         let field = Rect::new(0, 0, 160, theme.text.len(COMBO_H));
         let lay = layout(&combo, field, &cm);
         for s in [1, 2] {
@@ -676,9 +692,7 @@ fn a_grown_open_lists_text_starts_under_the_fields() {
                 ComboLit::default(),
                 px,
             );
-            combo.open = Some(0);
-            draw_list(&mut c, &text, &p, &combo.items, None, 0, 2, lay.list, None, None, px);
-            combo.open = None;
+            draw_list(&mut c, &text, &p, &combo, &lay, None, px);
             let ink = theme.colors.button_text.argb();
             let left = |r: Rect| {
                 let r = r.scaled(s);
@@ -761,7 +775,8 @@ fn swatch_rows_box_their_colours_and_the_field_shows_the_picked_one() {
                 ComboLit::default(),
                 px,
             );
-            draw_list(&mut c, &text, &p, &combo.items, Some(0), 0, 4, lay.list, None, None, px);
+            let open = Combo { open: Some(0), ..combo.clone() };
+            draw_list(&mut c, &text, &p, &open, &lay, None, px);
             let row = |i: i32| {
                 let y = lay.list.y + 1 + i * lay.row_h;
                 Rect::new(lay.list.x + FIELD_PAD, y + 1, lay.row_h, lay.row_h - 2)
@@ -924,7 +939,7 @@ fn an_open_list_on_a_greyed_pick_rings_the_row_and_leaves_it_grey() {
                 let px = theme.fonts.size_px * s as u32;
                 let l = lay.list;
                 let mut c = Canvas::new((l.right() * s) as u32, (l.bottom() * s) as u32);
-                draw_list(&mut c, &text, &p, &combo.items, combo.open, 0, 2, l, None, None, px);
+                draw_list(&mut c, &text, &p, &combo, &lay, None, px);
                 let row = Rect::new(l.x + 1, l.y + 1 + lay.row_h, l.width - 2, lay.row_h).scaled(s);
                 let inks: std::collections::HashSet<u32> = (row.x..row.right())
                     .flat_map(|x| (row.y..row.bottom()).map(move |y| (x, y)))

@@ -665,19 +665,7 @@ pub fn render_glass_open_lists(theme: &Theme) -> Canvas {
         let lay = combo::layout(&cb, r, &cm);
         let lit = combo::ComboLit { frame: Interaction::Pressed, drop: Interaction::Pressed };
         combo::draw(&mut c, &text, &p, &cb, &lay, true, false, Caret::Unfocused, lit, px);
-        combo::draw_list(
-            &mut c,
-            &text,
-            &p,
-            &cb.items,
-            cb.open,
-            cb.top,
-            cb.rows,
-            lay.list,
-            lay.scrollbar,
-            None,
-            px,
-        );
+        combo::draw_list(&mut c, &text, &p, &cb, &lay, None, px);
     }
     let swatches = [
         ("Sky", Color::rgb(0x70, 0xAF, 0xFC)),
@@ -705,9 +693,7 @@ pub fn render_glass_open_lists(theme: &Theme) -> Canvas {
         combo::ComboLit::IDLE,
         px,
     );
-    combo::draw_list(
-        &mut c, &text, &p, &cb.items, cb.open, cb.top, cb.rows, lay.list, None, None, px,
-    );
+    combo::draw_list(&mut c, &text, &p, &cb, &lay, None, px);
     c
 }
 

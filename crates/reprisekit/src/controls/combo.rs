@@ -149,10 +149,6 @@ fn field_swatch(combo: &Combo) -> Option<Color> {
     }
 }
 
-fn items_row_h(items: &[ListItem], cm: &ControlMetrics) -> i32 {
-    if shell(items) { cm.text.len(SHELL_ROW_H) } else { cm.combo_row }
-}
-
 /// The most rows a list that dropped whole grows to for a row [`Combo::select_or_add`] adds.
 const MOST_ROWS: usize = 8;
 
@@ -344,7 +340,7 @@ impl Combo {
     }
 
     pub fn row_h(&self, cm: &ControlMetrics) -> i32 {
-        items_row_h(&self.items, cm)
+        if shell(&self.items) { cm.text.len(SHELL_ROW_H) } else { cm.combo_row }
     }
 
     fn visible(&self) -> usize {
@@ -529,6 +525,14 @@ pub struct Layout {
     pub row_h: i32,
 }
 
+impl Layout {
+    /// For a popup that draws the list alone.
+    pub fn list_moved(self, (dx, dy): (i32, i32)) -> Layout {
+        let moved = |r: Rect| Rect::new(r.x + dx, r.y + dy, r.width, r.height);
+        Layout { list: moved(self.list), scrollbar: self.scrollbar.map(moved), ..self }
+    }
+}
+
 pub const COMBO_H: i32 = ROW_H;
 
 /// How far into the field an editable combo without icons starts its
@@ -588,20 +592,8 @@ impl Hosted for Popped<'_> {
             return;
         }
         let lay = layout(self.combo, self.field, &self.cm);
-        let moved = |r: Rect| Rect::new(r.x + by.0, r.y + by.1, r.width, r.height);
-        draw_list(
-            c,
-            text,
-            &Paint { s: 1, ..theme.paint() },
-            &self.combo.items,
-            self.combo.open,
-            self.combo.top,
-            self.combo.rows,
-            moved(lay.list),
-            lay.scrollbar.map(moved),
-            None,
-            self.px,
-        );
+        let p = Paint { s: 1, ..theme.paint() };
+        draw_list(c, text, &p, self.combo, &lay.list_moved(by), None, self.px);
     }
 
     fn host(&mut self) {
@@ -625,7 +617,7 @@ pub fn layout(combo: &Combo, field: Rect, cm: &ControlMetrics) -> Layout {
     layout_rows(combo, field, cm, combo.row_h(cm))
 }
 
-/// Rows `row_h` tall; draw them with [`draw_list_rows`].
+/// Rows `row_h` tall.
 pub fn layout_rows(combo: &Combo, field: Rect, cm: &ControlMetrics, row_h: i32) -> Layout {
     let inner = field.inset(2);
     let drop = Rect::new(inner.right() - cm.combo_drop, inner.y, cm.combo_drop, inner.height);
@@ -975,27 +967,23 @@ fn fitted<'t>(
     }
 }
 
-/// A plain list highlights the whole row; a shell list (any item with an icon) indents the icon and
-/// highlights the label only.
-#[allow(clippy::too_many_arguments)]
+/// The open list, with the row at `combo.open` lit.
 pub fn draw_list(
     c: &mut Canvas,
     text: &TextRenderer,
     p: &Paint,
-    items: &[ListItem],
-    highlighted: Option<usize>,
-    top: usize,
-    rows: usize,
-    list: Rect,
-    scrollbar: Option<Rect>,
+    combo: &Combo,
+    lay: &Layout,
     bar: Lit<ScrollHit>,
     px: u32,
 ) {
-    let row_h = items_row_h(items, &p.look.controls_at_100().grown(p.text));
-    draw_list_rows(c, text, p, items, highlighted, top, rows, list, scrollbar, bar, px, row_h);
+    let Combo { items, open, top, rows, .. } = combo;
+    let (list, sb) = (lay.list, lay.scrollbar);
+    draw_list_rows(c, text, p, items, *open, *top, *rows, list, sb, bar, px, lay.row_h);
 }
 
-/// For a list laid out by [`layout_rows`].
+/// A plain list highlights the whole row; a shell list (any item with an icon) indents the icon and
+/// highlights the label only.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_list_rows(
     c: &mut Canvas,

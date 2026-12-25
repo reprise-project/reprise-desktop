@@ -615,19 +615,7 @@ mod tests {
         let mut c = Canvas::new(300 * s as u32, 80 * s as u32);
         c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
         let text = crate::text::TextRenderer::load(&theme.fonts);
-        combo::draw_list(
-            &mut c,
-            &text,
-            &p,
-            &cb.items,
-            cb.open,
-            cb.top,
-            cb.rows,
-            lay.list,
-            lay.scrollbar,
-            None,
-            theme.fonts.size_px * s as u32,
-        );
+        combo::draw_list(&mut c, &text, &p, &cb, &lay, None, theme.fonts.size_px * s as u32);
         (c, cb, lay)
     }
 

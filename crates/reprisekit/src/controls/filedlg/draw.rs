@@ -191,34 +191,10 @@ impl FileDlg {
             f.note_draw(&shifted);
         }
         if self.lookin.open.is_some() && !self.hosted && lay.chrome.is_none() {
-            combo::draw_list(
-                c,
-                text,
-                p,
-                &self.lookin.items,
-                self.lookin.open,
-                self.lookin.top,
-                self.lookin.rows,
-                lay.lookin.list,
-                lay.lookin.scrollbar,
-                None,
-                px,
-            );
+            combo::draw_list(c, text, p, &self.lookin, &lay.lookin, None, px);
         }
         if self.filetype.open.is_some() && !self.hosted {
-            combo::draw_list(
-                c,
-                text,
-                p,
-                &self.filetype.items,
-                self.filetype.open,
-                self.filetype.top,
-                self.filetype.rows,
-                lay.filetype.list,
-                lay.filetype.scrollbar,
-                None,
-                px,
-            );
+            combo::draw_list(c, text, p, &self.filetype, &lay.filetype, None, px);
         }
 
         if let Some(ch) = &lay.chrome {
