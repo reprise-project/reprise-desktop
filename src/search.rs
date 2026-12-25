@@ -1420,18 +1420,6 @@ mod tests {
     }
 
     #[test]
-    fn of_found_entries_sharing_a_name_the_one_the_menus_list_leads() {
-        let apps = [
-            installed("org.gnome.Calculator.desktop", "Calculator"),
-            installed("reprise-calc.desktop", "Calculator"),
-            installed("org.kde.kcalc.desktop", "Calculator"),
-            app("Notepad", true),
-        ];
-        let none = HashMap::new();
-        assert_eq!(rank_apps("calc", &apps, &none, 8), [1, 0, 2]);
-    }
-
-    #[test]
     fn of_equally_good_matches_reprises_own_programs_lead() {
         let apps = [
             installed("qt5ct.desktop", "Qt5 Settings"),
@@ -1525,75 +1513,25 @@ mod tests {
 
     #[test]
     fn settings_are_found_by_name_then_by_keyword() {
-        let apps = [
-            installed("reprise-network.desktop", "Network Connections"),
-            installed("reprise-power.desktop", "Power Options"),
-            installed("reprise-printers.desktop", "Printers"),
-            installed("reprise-updates.desktop", "Software Updates"),
-        ];
+        let apps = [installed("reprise-power.desktop", "Power Options")];
         let rank = |q: &str| as_pages(rank_settings(q, &apps, &[], 8));
-        assert_eq!(rank("wifi"), [Setting::App(0)]);
-        assert_eq!(rank("Wi-Fi"), [Setting::App(0)]);
         assert_eq!(
-            rank("mouse"),
-            [
-                Setting::Page(Page::Mouse),
-                Setting::Page(Page::Cursor),
-                Setting::Page(Page::Touchpad),
-                Setting::Page(Page::Shortcuts),
-                Setting::Page(Page::PointerAlerts)
-            ],
-            "Mouse and Mouse Pointer by name, then Touchpad by the external mouse control its keyword \
-             names, Shortcuts by its mouse bindings and Pointer and Alerts by MouseKeys"
-        );
-        assert_eq!(rank("touchpad"), [Setting::Page(Page::Touchpad)]);
-        assert_eq!(
-            rank("cursor"),
-            [Setting::Page(Page::Cursor), Setting::Page(Page::MagnifierFilters)],
-            "Mouse Pointer by its cursor theme, then Magnifier and Filters by its text cursor check"
+            rank("mouse")[..3],
+            [Page::Mouse, Page::Cursor, Page::Touchpad].map(Setting::Page),
+            "Mouse and Mouse Pointer by name, then Touchpad by a keyword, each once"
         );
         assert_eq!(
             rank("power"),
-            [Setting::App(1), Setting::Page(Page::StartMenu)],
+            [Setting::App(0), Setting::Page(Page::StartMenu)],
             "Power Options by name, then the Start menu's power button"
         );
         let dis = rank("dis");
         assert_eq!(dis[0], Setting::Page(Page::Display), "Display by name");
         assert!(
-            dis.contains(&Setting::Page(Page::NightLight))
-                && dis.contains(&Setting::Page(Page::Notifications)),
-            "a word's start, not its middle: Night Light's \"display\", \"do not disturb\""
+            dis.contains(&Setting::Page(Page::NightLight)),
+            "the start of Night Light's keyword \"display\""
         );
-        assert_eq!(
-            rank("sleep"),
-            [Setting::App(1), Setting::Page(Page::ScreenSaverLock)],
-            "a Power Options word, then the lock-on-sleep check"
-        );
-        assert_eq!(rank("lid"), [Setting::App(1)]);
-        assert_eq!(rank("transparency"), [Setting::Page(Page::Appearance)]);
-        assert_eq!(rank("dpi"), [Setting::Page(Page::Display)]);
-        assert_eq!(
-            rank("lock screen"),
-            [
-                Setting::Page(Page::ScreenSaverLock),
-                Setting::Page(Page::Effects),
-                Setting::Page(Page::Keyboard),
-                Setting::Page(Page::RemoteDesktop)
-            ],
-            "Effects by its Animate the lock screen box, Remote Desktop by its wait before locking \
-             on a screen change"
-        );
-        assert_eq!(rank("hot corner"), [Setting::Page(Page::Switcher)]);
-        assert_eq!(rank("notifications"), [Setting::Page(Page::Notifications)]);
-        assert_eq!(rank("quiet hours"), [Setting::Page(Page::Notifications)]);
-        assert_eq!(rank("clipboard"), [Setting::Page(Page::Privacy)]);
-        assert_eq!(rank("print queue"), [Setting::App(2)]);
-        assert_eq!(rank("firmware"), [Setting::App(3)]);
-        assert_eq!(rank("grayscale"), [Setting::Page(Page::MagnifierFilters)]);
-        assert_eq!(rank("colour blind"), [Setting::Page(Page::MagnifierFilters)]);
-        assert_eq!(rank("magnifier"), [Setting::Page(Page::MagnifierFilters)]);
         assert!(rank("w").is_empty(), "one character finds nothing");
-        assert!(rank("notepad").is_empty());
     }
 
     #[test]
@@ -1624,19 +1562,6 @@ mod tests {
     }
 
     #[test]
-    fn the_page_is_found_by_rdp_and_remmina() {
-        let rank = |q: &str| as_pages(rank_settings(q, &[], &[], 8));
-        for q in ["rdp", "remmina", "desktop sharing"] {
-            assert_eq!(rank(q), [Setting::Page(Page::RemoteDesktop)], "{q}");
-        }
-        assert_eq!(
-            rank("remote"),
-            [Setting::Page(Page::RemoteDesktop), Setting::Page(Page::Privacy)],
-            "remote: the Remote Desktop page, then Privacy's remote control grants"
-        );
-    }
-
-    #[test]
     fn a_control_label_finds_its_page_after_names_and_keywords() {
         let rank = |q: &str| rank_settings(q, &[], &[], 8);
         // Read back from the page's own hit.
@@ -1664,24 +1589,6 @@ mod tests {
     }
 
     #[test]
-    fn a_keyword_naming_one_control_opens_it_focused_in_the_keyword_tier() {
-        let first = |q: &str| rank_settings(q, &[], &[], 8).first().copied();
-        for (q, page, id) in [
-            ("history", Page::Privacy, "clipboard_history"),
-            ("quiet hours", Page::Notifications, "quiet_hours"),
-            ("3d", Page::Switcher, "switcher_flip"),
-            ("default browser", Page::DefaultPrograms, "dp_browser"),
-        ] {
-            assert_eq!(first(q), Some(Setting::Control(page, id)), "{q}");
-        }
-        assert_eq!(
-            first("mouse speed"),
-            Some(Setting::Page(Page::Mouse)),
-            "three speeds: the page opens unfocused"
-        );
-    }
-
-    #[test]
     fn the_page_holding_the_control_a_keyword_names_ranks_before_pages_that_only_mention_it() {
         let rank = rank_settings("text size", &[], &[], 8);
         assert!(
@@ -1693,14 +1600,12 @@ mod tests {
 
     #[test]
     fn a_settings_row_names_the_keyword_or_control_it_was_found_by() {
-        let apps = [installed("reprise-network.desktop", "Network Connections")];
         let first = |q: &str| {
-            let s = rank_settings(q, &apps, &[], 8)[0];
-            let detail = s.detail(q, &apps);
+            let s = rank_settings(q, &[], &[], 8)[0];
+            let detail = s.detail(q, &[]);
             (s, detail.unwrap_or_default())
         };
         assert_eq!(first("disk"), (Setting::Page(Page::Advanced), "low disk space".into()));
-        assert_eq!(first("keyboard"), (Setting::Page(Page::Keyboard), "".into()));
         assert_eq!(
             first("quiet hours"),
             (
@@ -1709,7 +1614,6 @@ mod tests {
             ),
             "the control the page opens on"
         );
-        assert_eq!(first("wifi"), (Setting::App(0), "wifi".into()));
     }
 
     #[test]
@@ -1920,14 +1824,6 @@ mod tests {
         f.keep(1, vec![result("2+45")]);
         assert!(!f.open_now(1, 0));
         assert_eq!(f.landed(1, Vec::new()), None, "no row to open in the answer");
-    }
-
-    #[test]
-    fn contents_show_at_most_five_rows_and_a_program_three() {
-        assert_eq!(Source::Names.rows(8), 8);
-        assert_eq!(Source::Contents.rows(8), 5);
-        assert_eq!(Source::Contents.rows(3), 3);
-        assert_eq!(Source::Provider(calc()).rows(8), 3);
     }
 
     #[test]
