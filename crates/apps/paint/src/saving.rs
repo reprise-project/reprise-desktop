@@ -175,19 +175,26 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
 }
 
 impl Paint {
-    /// Runs `work` on a thread of its own, which wakes the loop at its end; with its [`ended`] when
-    /// that comes within [`Paint::wait`].
-    pub(crate) fn job<T: Send + 'static>(
+    /// Runs `work` on a thread of its own, which wakes the loop at its end.
+    pub(crate) fn send<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
-    ) -> (Answer<T>, Option<Option<T>>) {
+    ) -> Answer<T> {
         let wake = self.home_wake.clone();
         let worker = Worker::waking("paint-job", move || {
             if let Some(w) = wake.get() {
                 w.wake();
             }
         });
-        let job = worker.send(work);
+        worker.send(work)
+    }
+
+    /// With the job's [`ended`] when that comes within [`Paint::wait`].
+    pub(crate) fn job<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> (Answer<T>, Option<Option<T>>) {
+        let job = self.send(work);
         let done = match self.wait.is_zero() {
             true => None,
             false => job.wait(self.wait).map(Some).or_else(|| ended(&job)),

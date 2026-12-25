@@ -5,7 +5,7 @@
 
 use super::*;
 use repriseapp::picture::{Effect, Filter};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use reprisexdg::worker::Answer;
 use std::time::{Duration, Instant};
 
 /// How long a dialog's fields hold still before their preview runs.
@@ -76,7 +76,7 @@ struct Job {
     generation: u64,
     want: Want,
     rect: Rect,
-    answer: Receiver<Option<Bitmap>>,
+    answer: Answer<Bitmap>,
 }
 
 impl Effects {
@@ -225,27 +225,18 @@ impl Paint {
         if self.fx.running.is_some() {
             self.fx.queued = Some(want);
         } else {
-            let _ = self.start(want);
+            self.start(want);
         }
     }
 
-    /// A held close's reply when no worker starts.
-    fn start(&mut self, want: Want) -> Option<Reply> {
+    fn start(&mut self, want: Want) {
         let (rect, src) = match want.work {
             Work::Effect(_) => self.doc.effect_source(),
             Work::Stretch { .. } => (self.doc.img.bounds(), self.doc.img.clone()),
         };
         let run = self.effect_run;
-        let waker = self.waker.clone().unwrap_or_else(Waker::noop);
-        let (poster, answer) = repriseapp::Poster::channel(waker);
-        if !reprisebus::thread::start("paint-effect", move || {
-            let job = std::panic::AssertUnwindSafe(|| run(&src, want.work));
-            poster.post(std::panic::catch_unwind(job).ok());
-        }) {
-            return self.effect_failed(want);
-        }
+        let answer = self.send(move || run(&src, want.work));
         self.fx.running = Some(Job { generation: self.fx.generation, want, rect, answer });
-        None
     }
 
     /// A kept effect is taken back with a message, and a close pressed while it ran goes ahead: its
@@ -265,11 +256,7 @@ impl Paint {
 
     /// Lays a landed job's pixels down if it is still the latest, then starts the queued one.
     pub(crate) fn effect_woke(&mut self) -> Option<Reply> {
-        let got = match self.fx.running.as_ref()?.answer.try_recv() {
-            Ok(got) => got,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => None,
-        };
+        let got = saving::ended(&self.fx.running.as_ref()?.answer)?;
         let job = self.fx.running.take()?;
         let mut reply = Reply::redraw_all();
         if job.generation == self.fx.generation {
@@ -292,10 +279,8 @@ impl Paint {
                 }
             }
         }
-        if let Some(want) = self.fx.queued.take()
-            && let Some(r) = self.start(want)
-        {
-            reply = r;
+        if let Some(want) = self.fx.queued.take() {
+            self.start(want);
         }
         Some(reply)
     }
