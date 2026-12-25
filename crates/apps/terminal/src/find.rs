@@ -11,19 +11,12 @@ use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::access::Tree;
 use reprisekit::controls::finddlg::{self, FindFields};
-use reprisekit::controls::form::{self, Control, Form};
+use reprisekit::controls::form;
 
 use reprisekit::raster::Canvas;
 use reprisekit::tr;
 
 use crate::{Asking, FIND, Terminal};
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Query {
-    pub text: String,
-    pub match_case: bool,
-    pub up: bool,
-}
 
 #[derive(Default)]
 pub struct Marks {
@@ -164,22 +157,6 @@ fn view_end<T>(term: &Term<T>) -> Point {
     Point::new(Line(top + term.screen_lines() as i32 - 1), term.last_column())
 }
 
-fn read(form: &Form) -> Query {
-    Query {
-        text: form.edit_text(finddlg::QUERY).to_string(),
-        match_case: form.checked(finddlg::MATCH_CASE).unwrap_or(false),
-        up: form.checked(finddlg::UP).unwrap_or(false),
-    }
-}
-
-fn set_live(form: &mut Form, live: bool) {
-    if let Some(Control::Button { enabled, .. }) =
-        form.item_mut(finddlg::FIND_NEXT).map(|i| &mut i.control)
-    {
-        *enabled = live;
-    }
-}
-
 impl Terminal {
     pub(crate) fn open_find(&mut self) -> Reply {
         // An open Find moves to the window that asks, leaving its search behind.
@@ -221,7 +198,7 @@ impl Terminal {
         let Some(form) = &self.find else {
             return Reply::none();
         };
-        self.last_find = read(form);
+        self.last_find = finddlg::query(form);
         let q = self.last_find.clone();
         let found = self.w.tabs.current().is_some_and(|t| t.find(&q.text, q.match_case, !q.up));
         if !found && !self.w.asks.iter().any(|(_, k)| *k == Asking::NotFound) {
@@ -245,7 +222,7 @@ impl Terminal {
             form::Event::Cancel | form::Event::Pressed(form::CANCEL) => self.close_find(),
             form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => self.find_next(ctx),
             form::Event::Changed(finddlg::QUERY) => {
-                set_live(form, !form.edit_text(finddlg::QUERY).is_empty());
+                form.set_enabled(finddlg::FIND_NEXT, !form.edit_text(finddlg::QUERY).is_empty());
                 Reply::redraw()
             }
             form::Event::None => Reply::none(),

@@ -9,8 +9,8 @@ use super::*;
 use repriseapp::keys::form_input;
 use repriseapp::oneshot;
 use reprisekit::access::{self, accesskit::NodeId};
-use reprisekit::controls::finddlg::{self, FindFields};
-use reprisekit::controls::form::{self, Control};
+use reprisekit::controls::finddlg::{self, FindFields, Query};
+use reprisekit::controls::form;
 use reprisekit::controls::imageview;
 use reprisekit::controls::pagecolumn;
 use reprisekit::frame::{Chrome, FrameGeometry};
@@ -50,13 +50,6 @@ pub(crate) struct Selection {
     pub(crate) anchor: Spot,
     pub(crate) head: Spot,
     pub(crate) unit: Unit,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Query {
-    pub(crate) text: String,
-    pub(crate) match_case: bool,
-    pub(crate) up: bool,
 }
 
 pub(crate) struct Seek {
@@ -678,23 +671,14 @@ impl Viewer {
                 Reply::redraw_all()
             }
             form::Event::Default | form::Event::Pressed(finddlg::FIND_NEXT) => {
-                self.last_find = Query {
-                    text: form.edit_text(finddlg::QUERY).to_string(),
-                    match_case: form.checked(finddlg::MATCH_CASE).unwrap_or(false),
-                    up: form.checked(finddlg::UP).unwrap_or(false),
-                };
+                self.last_find = finddlg::query(form);
                 if !self.last_find.text.is_empty() {
                     self.find_next();
                 }
                 Reply::redraw_all()
             }
             form::Event::Changed(finddlg::QUERY) => {
-                let live = !form.edit_text(finddlg::QUERY).is_empty();
-                if let Some(Control::Button { enabled, .. }) =
-                    form.item_mut(finddlg::FIND_NEXT).map(|i| &mut i.control)
-                {
-                    *enabled = live;
-                }
+                form.set_enabled(finddlg::FIND_NEXT, !form.edit_text(finddlg::QUERY).is_empty());
                 Reply::redraw()
             }
             form::Event::None => Reply::none(),

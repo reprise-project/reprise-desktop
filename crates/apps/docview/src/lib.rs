@@ -57,6 +57,7 @@ use repriseapp::{App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Rep
 use reprisekit::access::Tree;
 use reprisekit::controls::explorerbar::ExplorerBar;
 use reprisekit::controls::filedlg::{CLIENT, FileDlg};
+use reprisekit::controls::finddlg::Query;
 use reprisekit::controls::form::Form;
 use reprisekit::controls::hosted::Hosted;
 use reprisekit::controls::imageview::{ImageView, Zoom as Scroll};
@@ -72,7 +73,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
-use select::{Copying, Hits, Query, Seek, Selection};
+use select::{Copying, Hits, Seek, Selection};
 use text::{PageText, Texts};
 use turn::Turn;
 use view::{Cache, Zoom};

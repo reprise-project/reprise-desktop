@@ -192,7 +192,7 @@ struct Terminal {
     find: Option<form::Form>,
     /// The window Find searches and sits over.
     find_on: WinId,
-    last_find: find::Query,
+    last_find: finddlg::Query,
     config: PathBuf,
     /// The settings file's mtime when last loaded or written.
     loaded: Option<std::time::SystemTime>,
@@ -376,7 +376,7 @@ impl Terminal {
             options_on: MAIN,
             find: None,
             find_on: MAIN,
-            last_find: find::Query::default(),
+            last_find: Default::default(),
             config: settings::path(),
             loaded: None,
             window: kept.as_ref().and_then(|s| s.window),

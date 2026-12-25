@@ -47,6 +47,22 @@ pub struct ReplaceFields {
     pub match_case: bool,
 }
 
+/// What an open Find looks for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Query {
+    pub text: String,
+    pub match_case: bool,
+    pub up: bool,
+}
+
+pub fn query(form: &Form) -> Query {
+    Query {
+        text: form.edit_text(QUERY).to_string(),
+        match_case: form.checked(MATCH_CASE).unwrap_or(false),
+        up: form.checked(UP).unwrap_or(false),
+    }
+}
+
 fn button(id: &'static str, x: i32, y: i32, text: &str, live: bool, default: bool) -> Item {
     Item::button(id, Rect::new(x, y, BUTTON_W, BUTTON_H), text, live, default)
 }
