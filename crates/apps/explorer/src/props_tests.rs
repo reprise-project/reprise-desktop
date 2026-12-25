@@ -1085,6 +1085,7 @@ fn hidden_over_a_set_renames_each_item() {
     std::fs::write(dir.path().join("b.txt"), "b").expect("write");
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+    ex.folders.show_hidden = true;
     let n = ex.items.len();
     ex.sv.selection.select_all(n);
     ex.properties(&mut ctx);
@@ -1097,6 +1098,7 @@ fn hidden_over_a_set_renames_each_item() {
     for f in [".a.txt", ".b.txt"] {
         assert!(dir.path().join(f).exists(), "{f}");
     }
+    assert_eq!(ex.sv.selection.len(), n, "they stay picked");
 }
 
 /// A folder's sheet has Sharing after General; a file and a shortcut together

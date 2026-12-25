@@ -1250,6 +1250,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let was = paths.clone();
+        let selected = self.selection_paths() == was;
         let picked = attrs.allow.clone();
         let work = move |gate: &Gate| {
             if !paths.first().is_some_and(|p| gate.change(p)) {
@@ -1274,6 +1275,7 @@ impl Explorer {
                     .filter_map(|(from, to, _)| ex.follow_rename(from, to, ctx))
                     .fold(Reply::none(), Reply::and);
                 ex.allow_inside(w.whole, picked, ctx);
+                let renamed = (selected && !w.renames.is_empty()).then(|| w.now.clone());
                 let failed = w.failed.first().map(|(p, e)| change_failed_text(p, e));
                 let kept = reprisefs::rights::kept_box(&w.kept);
                 let tell = move |ex: &mut Explorer, ctx: &mut Ctx| {
@@ -1295,6 +1297,9 @@ impl Explorer {
                         (ex.finish_set_props(w.now, &was, close, sheet, ctx)).and(shown)
                     }
                 };
+                if let Some(now) = renamed {
+                    ex.select_once_listed(ex.place.clone(), now, ctx);
+                }
                 reply.and(moved)
             },
         )

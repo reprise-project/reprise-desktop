@@ -9,8 +9,7 @@
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask, Watches};
 use reprisebus::mutex::lock;
-use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,9 +21,6 @@ const COALESCE: Duration = Duration::from_millis(100);
 
 /// The shortest time between two wakes: a folder that never settles re-lists at this pace.
 const MIN_GAP: Duration = Duration::from_secs(1);
-
-/// The most names [`Renames`] follows at once; past it, it leads nowhere until taken.
-const RENAMES_MAX: usize = 16_384;
 
 /// How long to wait before waking for an event, given the time since the last wake (`None` before
 /// the first).
@@ -89,7 +85,6 @@ struct Shown {
     /// watched level, else its old path. Kept after [`Watch::take_gone`]: a rename's MOVE_SELF
     /// can be read after its MOVED_TO was taken, and must not report the old path then.
     gone: Option<PathBuf>,
-    renames: Renames,
     /// [`Watch::take_gone`] has handed `gone` out.
     told: bool,
     /// The [`Adder`] has run to its end.
@@ -104,7 +99,6 @@ impl Shown {
             return true;
         }
         if k == 0 {
-            self.renames.note(e);
             return true;
         }
         let path: Vec<&Path> = self.dir.ancestors().collect();
@@ -128,78 +122,6 @@ impl Shown {
     }
 }
 
-/// Where the entries of the shown folder went, by the name each had when this began. A name whose
-/// entry was deleted, moved out or replaced leads nowhere, so a name never leads to another file.
-#[derive(Default)]
-struct Renames {
-    now: HashMap<OsString, Option<OsString>>,
-    /// The first names that lead to each name of `now`.
-    leading: HashMap<OsString, Vec<OsString>>,
-    /// The cookie of the last MOVED_FROM, to pair with its MOVED_TO, and the first names of the
-    /// entry that left.
-    leaving: Option<(u32, Vec<OsString>)>,
-    /// Events were missed, or came for more than [`RENAMES_MAX`] names.
-    lost_track: bool,
-}
-
-impl Renames {
-    fn note(&mut self, e: &inotify::Event<&OsStr>) {
-        let Some(name) = e.name.filter(|_| !self.lost_track) else {
-            return;
-        };
-        if e.mask.contains(EventMask::MOVED_FROM) {
-            let first = self.end(name);
-            self.leaving = Some((e.cookie, first));
-        } else if e.mask.contains(EventMask::MOVED_TO) {
-            self.end(name);
-            if let Some((_, first)) = self.leaving.take_if(|(cookie, _)| *cookie == e.cookie) {
-                for n in &first {
-                    self.now.insert(n.clone(), Some(name.to_os_string()));
-                }
-                self.leading.insert(name.to_os_string(), first);
-            }
-        } else if e.mask.intersects(EventMask::CREATE | EventMask::DELETE) {
-            self.end(name);
-        }
-        if self.now.len() > RENAMES_MAX {
-            self.lose_track();
-        }
-    }
-
-    /// The entry at `name`, if any, is there no more: its first names, which lead nowhere now.
-    fn end(&mut self, name: &OsStr) -> Vec<OsString> {
-        let mut first = self.leading.remove(name).unwrap_or_default();
-        for n in &first {
-            self.now.insert(n.clone(), None);
-        }
-        if !self.now.contains_key(name) {
-            self.now.insert(name.to_os_string(), None);
-            first.push(name.to_os_string());
-        }
-        first
-    }
-
-    fn lose_track(&mut self) {
-        *self = Renames { lost_track: true, ..Renames::default() };
-    }
-
-    /// `now`, which starts over; `None` once track was lost. An entry whose rename is half read
-    /// waits for the rest.
-    fn take(&mut self) -> Option<HashMap<OsString, Option<OsString>>> {
-        let old = std::mem::take(self);
-        if old.lost_track {
-            return None;
-        }
-        let mut now = old.now;
-        for n in old.leaving.iter().flat_map(|(_, first)| first) {
-            now.remove(n);
-            self.now.insert(n.clone(), None);
-        }
-        self.leaving = old.leaving;
-        Some(now)
-    }
-}
-
 impl Shared {
     /// Take in one event; true when it counts as a change.
     fn note(&mut self, e: &inotify::Event<&std::ffi::OsStr>) -> bool {
@@ -210,9 +132,6 @@ impl Shared {
             return false;
         }
         if e.mask.contains(EventMask::Q_OVERFLOW) {
-            if let Some(s) = self.shown.as_mut() {
-                s.renames.lose_track();
-            }
             return true;
         }
         #[cfg(test)]
@@ -320,7 +239,6 @@ impl Watch {
             levels: Vec::new(),
             leaving: None,
             gone: None,
-            renames: Renames::default(),
             told: false,
             added: false,
         });
@@ -380,19 +298,6 @@ impl Watch {
         let gone = shown.gone.clone().filter(|_| !shown.told);
         shown.told |= gone.is_some();
         gone
-    }
-
-    /// Where the entries of the folder [`Watch::watch`] shows went since the last call: each path
-    /// whose entry was renamed within it with the new one, or with `None` when that entry is gone,
-    /// whatever holds the name now. `None` when events were missed.
-    pub fn take_renames(&mut self) -> Option<HashMap<PathBuf, Option<PathBuf>>> {
-        let mut shared = lock(&self.shared);
-        let Some(shown) = shared.shown.as_mut() else {
-            return Some(HashMap::new());
-        };
-        let now = shown.renames.take()?;
-        let at = |name: OsString| shown.dir.join(name);
-        Some((now.into_iter().map(|(from, to)| (at(from), to.map(at)))).collect())
     }
 
     /// Whether the [`Adder`] of the last [`Watch::watch`] has run to its end, for tests in other
@@ -862,49 +767,6 @@ mod tests {
         (top, shown, watch)
     }
 
-    fn mv(dir: &Path, from: &str, to: &str) {
-        std::fs::rename(dir.join(from), dir.join(to)).expect("mv");
-    }
-
-    #[test]
-    fn an_entry_renamed_in_the_shown_folder_leads_to_its_last_name() {
-        let (_top, dir, mut watch) = shown_with(&["film.part", "a", "c"]);
-        mv(&dir, "film.part", "film");
-        mv(&dir, "a", "b");
-        mv(&dir, "c", "d");
-        mv(&dir, "b", "c");
-        watch.sync();
-        let now = watch.take_renames().expect("every event");
-        let to = |name: &str| now[&dir.join(name)].clone();
-        assert_eq!(to("film.part"), Some(dir.join("film")));
-        assert_eq!(to("a"), Some(dir.join("c")));
-        assert_eq!(to("c"), Some(dir.join("d")));
-        assert_eq!(watch.take_renames(), Some(HashMap::new()), "taken once");
-    }
-
-    #[test]
-    fn a_name_another_file_took_leads_nowhere() {
-        let names = ["deleted", "out", "over", "new", "gone late"];
-        let (top, dir, mut watch) = shown_with(&names);
-        std::fs::remove_file(dir.join("deleted")).expect("rm");
-        std::fs::rename(dir.join("out"), top.path().join("out")).expect("mv");
-        for name in ["deleted", "out"] {
-            std::fs::write(dir.join(name), "another").expect("write");
-            mv(&dir, name, &format!("{name} 2"));
-        }
-        mv(&dir, "new", "over");
-        mv(&dir, "over", "over 2");
-        mv(&dir, "gone late", "late 2");
-        std::fs::remove_file(dir.join("late 2")).expect("rm");
-        std::fs::write(dir.join("late 2"), "another").expect("write");
-        watch.sync();
-        let now = watch.take_renames().expect("every event");
-        for name in ["deleted", "out", "over", "gone late"] {
-            assert_eq!(now[&dir.join(name)], None, "{name}");
-        }
-        assert_eq!(now[&dir.join("new")], Some(dir.join("over 2")));
-    }
-
     /// More events than one read of the queue holds.
     #[test]
     fn a_bulk_rename_is_read_whole() {
@@ -912,38 +774,16 @@ mod tests {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let (_top, dir, mut watch) = shown_with(&names);
         for name in &names {
-            mv(&dir, name, name.trim_end_matches(".part"));
+            let to = dir.join(name.trim_end_matches(".part"));
+            std::fs::rename(dir.join(name), to).expect("mv");
         }
         let until = Instant::now() + Duration::from_secs(30);
         while !watch.take_changed() {
             assert!(Instant::now() < until, "the watch wakes");
             std::thread::sleep(Duration::from_millis(1));
         }
-        let now = watch.take_renames().expect("every event");
-        for name in names {
-            let to = dir.join(name.trim_end_matches(".part"));
-            assert_eq!(now[&dir.join(name)], Some(to));
-        }
-    }
-
-    #[test]
-    fn a_folder_with_too_many_changes_to_follow_leads_nowhere_until_taken() {
-        let mut r = Renames::default();
-        let watches = Inotify::init().expect("inotify").watches();
-        let wd = watches.clone().add("/", WatchMask::DELETE_SELF).expect("wd");
-        let mut note = |mask, cookie, name: &str| {
-            let name = Some(OsStr::new(name));
-            r.note(&inotify::Event { wd: wd.clone(), mask, cookie, name });
-        };
-        note(EventMask::MOVED_FROM, 1, "a");
-        note(EventMask::MOVED_TO, 1, "b");
-        for i in 0..RENAMES_MAX {
-            note(EventMask::CREATE, 0, &i.to_string());
-        }
-        note(EventMask::MOVED_FROM, 2, "c");
-        note(EventMask::MOVED_TO, 2, "d");
-        assert_eq!(r.take(), None);
-        assert_eq!(r.take(), Some(HashMap::new()));
+        watch.sync();
+        assert!(!watch.take_changed(), "one wake for all of it");
     }
 
     #[test]

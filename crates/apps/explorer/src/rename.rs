@@ -1151,9 +1151,12 @@ impl Explorer {
             let name = f.from.file_name().unwrap_or_default().to_string_lossy();
             return self.message_box(&tr!("rename-title"), failed_text(&name, &f.error), ctx);
         }
-        if self.reading.is_none() {
-            self.select_paths(&landed);
-            self.refresh_chrome(ctx);
+        match self.reading {
+            Some(_) => self.select_once_listed(self.place.clone(), landed, ctx),
+            None => {
+                self.select_paths(&landed);
+                self.refresh_chrome(ctx);
+            }
         }
         reply
     }
@@ -1442,8 +1445,16 @@ pub(crate) mod tests {
                 "c.jpg  \u{2192}  Photo (3).jpg",
             ]
         );
+        let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
+        let closed = gate.write().expect("lock");
+        ex.held_listings = Some(gate.clone());
         ex.dialog_outcome(form::Event::Default, &mut ctx);
         assert!(ex.dialog().is_none());
+        // The folder lists late, once the names are changed.
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_some());
+        drop(closed);
+        ex.held_listings = None;
+        crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.reading.is_none());
         assert_eq!(
             names(dir.path()),
             ["Photo (1).png", "Photo (2).jpg", "Photo (3).jpg", "keep.txt"]

@@ -1,11 +1,10 @@
 //! What left the listing shown, and what takes its selection.
 //!
 //! An entry this window's own operation removed hands its selection to its neighbour. One another
-//! program removed leaves nothing selected, so that no key acts on a file nobody picked; one it
-//! renamed keeps its selection under the new name. The listing without the entry and the
-//! operation's report come in either order: a report is kept until a listing begun after it lands,
-//! and a selection that left ([`Lost`]) waits for one until the user picks again. It waits for no
-//! rename: one reported after the listing that missed the entry is of another file.
+//! program removed or renamed leaves nothing selected, so that no key acts on a file nobody
+//! picked. The listing without the entry and the operation's report come in either order: a report
+//! is kept until a listing begun after it lands, and a selection that left ([`Lost`]) waits for one
+//! until the user picks again.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -19,15 +18,8 @@ pub(crate) struct Departures {
     /// What this window's own operations removed, each with the listing last begun when it was
     /// reported.
     removed: HashMap<PathBuf, u64>,
-    /// What each [`Watch::take_renames`] told, oldest first, with the listing last begun then.
-    ///
-    /// [`Watch::take_renames`]: reprisefs::folderwatch::Watch::take_renames
-    renamed: Vec<(u64, Option<Moves>)>,
     lost: Option<Lost>,
 }
-
-/// Where the entries of the folder shown went: `None` for one that is gone.
-pub(crate) type Moves = HashMap<PathBuf, Option<PathBuf>>;
 
 /// A selection whose every entry left the listing.
 struct Lost {
@@ -62,30 +54,11 @@ impl Departures {
     /// Drops the reports from before the listing shown began, once its selection is settled.
     pub(crate) fn spend(&mut self) {
         self.removed.retain(|_, at| *at >= self.shown);
-        self.renamed.retain(|(at, _)| *at >= self.shown);
     }
 
     /// This window's own operation removed the item at `path`.
     pub(crate) fn removed(&mut self, path: PathBuf) {
         self.removed.insert(path, self.begun);
-    }
-
-    /// What the folder watch told of the entries' names; `None` when it missed events.
-    pub(crate) fn renamed(&mut self, moves: Option<Moves>) {
-        if moves.as_ref().is_none_or(|m| !m.is_empty()) {
-            self.renamed.push((self.begun, moves));
-        }
-    }
-
-    /// Where the entry once at `path` was renamed to, when every event since is known.
-    pub(crate) fn new_name(&self, path: &Path) -> Option<&Path> {
-        let mut now = None;
-        for (_, moves) in &self.renamed {
-            if let Some(to) = moves.as_ref()?.get(now.unwrap_or(path)) {
-                now = Some(to.as_deref()?);
-            }
-        }
-        now
     }
 
     /// The whole selection `left` the listing `listed`. The entries `dragged` away hand nothing on.
@@ -127,7 +100,6 @@ impl Departures {
     pub(crate) fn leave(&mut self) {
         self.lost = None;
         self.removed.clear();
-        self.renamed.clear();
     }
 
     /// What takes the selection lost, by the reports so far; `at` finds an entry of the listing
@@ -165,11 +137,6 @@ mod tests {
         d.lose(&left, &dragged.iter().collect(), paths(listed));
     }
 
-    fn moves(list: &[(&str, Option<&str>)]) -> Option<Moves> {
-        let path = |(from, to): &(&str, Option<&str>)| (from.into(), to.map(PathBuf::from));
-        Some(list.iter().map(path).collect())
-    }
-
     #[test]
     fn only_an_entry_reported_removed_hands_its_selection_on() {
         let mut d = Departures::default();
@@ -199,29 +166,14 @@ mod tests {
         let mut d = Departures::default();
         let before = d.begin();
         d.removed("a".into());
-        d.renamed(moves(&[("b", Some("c"))]));
         d.landed(before);
         d.spend();
         lose(&mut d, &["a"], &[], &["a", "z"]);
         assert_eq!(heir(&d, &["z"]), Some(Heir::Next(0)));
-        assert_eq!(d.new_name(Path::new("b")), Some(Path::new("c")));
 
         let after = d.begin();
         d.landed(after);
         d.spend();
         assert_eq!(heir(&d, &["z"]), Some(Heir::Focus(0)));
-        assert_eq!(d.new_name(Path::new("b")), None);
-    }
-
-    #[test]
-    fn a_name_is_followed_from_one_report_to_the_next_until_its_entry_is_gone() {
-        let mut d = Departures::default();
-        d.renamed(moves(&[("a", Some("b")), ("b", Some("c")), ("x", None)]));
-        d.renamed(moves(&[("b", Some("d")), ("x", Some("y"))]));
-        assert_eq!(d.new_name(Path::new("a")), Some(Path::new("d")));
-        assert_eq!(d.new_name(Path::new("b")), Some(Path::new("c")));
-        assert_eq!(d.new_name(Path::new("x")), None, "y was another x");
-        d.renamed(None);
-        assert_eq!(d.new_name(Path::new("a")), None, "events were missed");
     }
 }
