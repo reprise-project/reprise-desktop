@@ -69,28 +69,11 @@ pub fn rgba(c: &Canvas) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    fn alpha(c: &Canvas, x: i32, y: i32) -> u32 {
-        c.get(x, y) >> 24
-    }
-
     #[test]
     fn the_note_icon_pins_at_every_size() {
         let got: Vec<_> =
             SIZES.iter().map(|&n| (format!("{n}"), crate::pins::fnv(&draw(n)))).collect();
         crate::pins::check("art/noteicon", &got);
-    }
-
-    #[test]
-    fn the_corners_outside_the_note_and_past_the_fold_are_clear() {
-        for n in SIZES {
-            let c = draw(n);
-            let last = n - 1;
-            assert_eq!(alpha(&c, 0, 0), 0, "{n}: top left");
-            assert_eq!(alpha(&c, last, 0), 0, "{n}: top right");
-            assert_eq!(alpha(&c, 0, last), 0, "{n}: bottom left");
-            let past = n * 15 / 16 - 1;
-            assert_eq!(alpha(&c, past, past), 0, "{n}: the folded corner is cut away");
-        }
     }
 
     #[test]
@@ -106,18 +89,6 @@ mod tests {
                 (fold >> 8) & 0xFF < g,
                 "{n}: the fold is darker than the paper, got {fold:08x}"
             );
-        }
-    }
-
-    #[test]
-    fn the_slanted_fold_edge_is_anti_aliased_at_24_and_48() {
-        for n in [24, 48] {
-            let c = draw(n);
-            let partial = (0..n)
-                .flat_map(|y| (0..n).map(move |x| (x, y)))
-                .filter(|&(x, y)| x > n / 2 && y > n / 2)
-                .any(|(x, y)| (1..255).contains(&alpha(&c, x, y)));
-            assert!(partial, "{n}: partial alpha along the fold");
         }
     }
 

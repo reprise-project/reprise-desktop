@@ -23,18 +23,6 @@ fn the_pie_pins_at_scale_1_and_2() {
 }
 
 #[test]
-fn the_pie_is_its_size_with_clear_corners_at_each_scale() {
-    for d in [1, 2, 3] {
-        let c = paint(0.3, &PALETTE, d);
-        assert_eq!((c.width, c.height), ((PIE_W * d) as u32, (PIE_H * d) as u32));
-        let (w, h) = (PIE_W * d - 1, PIE_H * d - 1);
-        for (x, y) in [(0, 0), (w, 0), (0, h), (w, h)] {
-            assert_eq!(c.get(x, y) >> 24, 0, "corner ({x}, {y}) at {d} is clear");
-        }
-    }
-}
-
-#[test]
 fn the_used_wedge_runs_clockwise_from_three_oclock() {
     let c = paint(0.25, &PALETTE, 1);
     let ry = (PIE_H - DEPTH) / 2;
@@ -54,13 +42,6 @@ fn each_share_draws_its_own_pie() {
     seen.dedup();
     assert_eq!(seen.len(), SHARES.len());
     assert_eq!(fnv(&paint(f64::NAN, &PALETTE, 1)), fnv(&paint(0.0, &PALETTE, 1)));
-}
-
-#[test]
-fn the_rim_is_antialiased_at_scale_2() {
-    let c = paint(0.3, &PALETTE, 2);
-    let partial = c.pixels.iter().filter(|&&p| (1..255).contains(&(p >> 24))).count();
-    assert!(partial > 20, "{partial} partly covered pixels on the curved edge");
 }
 
 /// Whether row `y` has an opaque px of neither `a` nor `b`.

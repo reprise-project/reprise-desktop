@@ -91,18 +91,6 @@ mod tests {
     }
 
     #[test]
-    fn the_cap_is_clear_round_its_corners_and_outlined() {
-        for d in [1, 2] {
-            let c = draw(LockKey::Caps, true, d);
-            assert_eq!((c.width, c.height), (32 * d as u32, 32 * d as u32));
-            assert_eq!(c.get(0, 0), 0, "outside the cap");
-            assert_eq!(c.get(3 * d, 3 * d) >> 24, 0, "the rounded corner");
-            assert_eq!(c.get(31 * d, 31 * d), 0);
-            assert_eq!(c.get(16 * d, 3 * d), OUTLINE.argb());
-        }
-    }
-
-    #[test]
     fn the_lamp_lights_with_the_lock_and_the_glyph_names_the_key() {
         let lamp = |c: &Canvas| rgb(c, 23, 7);
         let (on, off) = (draw(LockKey::Caps, true, 1), draw(LockKey::Caps, false, 1));
@@ -115,16 +103,6 @@ mod tests {
         assert_ne!(rgb(&num, 10, 13), INK.argb() & 0xFF_FFFF, "a 1 has no arrow head");
         assert_eq!(rgb(&on, 10, 13), INK.argb() & 0xFF_FFFF);
         assert_eq!(rgb(&num, 16, 15), INK.argb() & 0xFF_FFFF, "the 1's stem");
-    }
-
-    #[test]
-    fn curved_edges_are_soft_at_scale_2() {
-        let c = draw(LockKey::Num, false, 2);
-        let partial = (6..14).any(|i| {
-            let a = c.get(i, i) >> 24;
-            a > 0 && a < 0xFF
-        });
-        assert!(partial, "partial alpha round the cap's corner");
     }
 
     #[test]

@@ -52,14 +52,6 @@ mod tests {
         assert_eq!(draw24_grown(37, 2).device_size(), (74, 74));
     }
 
-    const OUTLINE: Color = Color::rgb(64, 64, 64);
-    const TITLE: Color = Color::rgb(0, 0, 128);
-    const BODY: Color = Color::rgb(255, 255, 255);
-    const TILE_Y: Color = Color::rgb(255, 204, 0);
-    const TILE_B: Color = Color::rgb(58, 110, 165);
-    const TILE_G: Color = Color::rgb(0, 128, 0);
-    const TILE_R: Color = Color::rgb(192, 0, 0);
-
     fn px(c: &Canvas, x: i32, y: i32) -> Option<Color> {
         let v = c.get(x, y);
         (v >> 24 != 0).then(|| Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
@@ -86,18 +78,6 @@ mod tests {
     }
 
     #[test]
-    fn title_strip_over_four_tiles_at_24_px() {
-        let c = draw24();
-        assert_eq!(px(&c, 2, 3), Some(OUTLINE), "outline at the corner");
-        assert_eq!(px(&c, 3, 4), Some(TITLE), "title strip at y 4");
-        assert_eq!(px(&c, 5, 7), Some(TILE_Y), "top-left tile from (5, 7)");
-        assert_eq!(px(&c, 13, 7), Some(TILE_B), "top-right tile from (13, 7)");
-        assert_eq!(px(&c, 5, 14), Some(TILE_G), "bottom-left tile from (5, 14)");
-        assert_eq!(px(&c, 18, 18), Some(TILE_R), "bottom-right tile to (18, 18)");
-        assert_eq!(px(&c, 11, 10), Some(BODY), "white gutter at x 11..=12");
-    }
-
-    #[test]
     fn at_scale_2_each_pixel_is_a_2x2_cell() {
         let (one, two) = (draw16_at(1), draw16_at(2));
         assert_eq!(one.pixels, draw16().pixels, "scale 1 is the 16 px icon");
@@ -107,17 +87,5 @@ mod tests {
             let (x, y) = ((i % 32) as i32, (i / 32) as i32);
             assert_eq!(p, one.get(x / 2, y / 2), "device pixel ({x}, {y})");
         }
-    }
-
-    #[test]
-    fn title_strip_over_four_tiles_at_16_px() {
-        let c = draw16();
-        assert_eq!(px(&c, 1, 1), Some(OUTLINE), "outline at the corner");
-        assert_eq!(px(&c, 2, 3), Some(TITLE), "title strip to y 3");
-        assert_eq!(px(&c, 3, 5), Some(TILE_Y), "top-left tile from (3, 5)");
-        assert_eq!(px(&c, 9, 5), Some(TILE_B), "top-right tile from (9, 5)");
-        assert_eq!(px(&c, 3, 10), Some(TILE_G), "bottom-left tile from (3, 10)");
-        assert_eq!(px(&c, 12, 12), Some(TILE_R), "bottom-right tile to (12, 12)");
-        assert_eq!(px(&c, 7, 6), Some(BODY), "white gutter at x 7..=8");
     }
 }

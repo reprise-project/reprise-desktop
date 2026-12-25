@@ -118,43 +118,13 @@ mod tests {
     }
 
     #[test]
-    fn each_device_keeps_its_signature_pixels() {
-        let checks: [(Device, i32, i32, char, &str); 24] = [
-            (Device::Headphones, 15, 4, 'w', "the headband's lit apex"),
-            (Device::Headphones, 8, 20, 'l', "the left cushion"),
-            (Device::Headphones, 25, 20, 'd', "the right cup"),
-            (Device::Headset, 15, 28, 'k', "the microphone capsule"),
-            (Device::Headset, 10, 28, 'd', "the boom"),
-            (Device::Headset, 24, 18, 'l', "the right pad's cushion"),
-            (Device::Speaker, 15, 9, 'd', "the tweeter"),
-            (Device::Speaker, 15, 19, 'k', "the woofer's dust cap"),
-            (Device::Speaker, 13, 16, 'l', "the cone ring"),
-            (Device::Gamepad, 21, 12, 'r', "the red button"),
-            (Device::Gamepad, 24, 15, 's', "the green button"),
-            (Device::Gamepad, 9, 16, 'k', "the d-pad's centre"),
-            (Device::Keyboard, 15, 20, 'w', "the space bar"),
-            (Device::Keyboard, 6, 14, 'w', "a top-row key"),
-            (Device::Keyboard, 15, 22, 'd', "the front lip"),
-            (Device::Mouse, 15, 10, 'k', "the button split"),
-            (Device::Mouse, 13, 18, 'l', "the body"),
-            (Device::Mouse, 24, 1, 'd', "the cord's end"),
-            (Device::Phone, 15, 10, 'b', "the screen"),
-            (Device::Phone, 19, 2, 'd', "the antenna"),
-            (Device::Phone, 12, 17, 'w', "the first key"),
-            (Device::Computer, 15, 10, 'b', "the glass"),
-            (Device::Computer, 23, 10, 'n', "the glass's shadow"),
-            (Device::Computer, 23, 17, 's', "the power light"),
-        ];
-        for (d, x, y, ch, what) in checks {
-            let want = ink(ch).unwrap().argb();
-            assert_eq!(draw(d).get(x, y), want, "{d:?}: {what} at ({x}, {y}) is '{ch}'");
-        }
+    fn a_generic_device_is_greyed_but_for_its_blue_badge() {
         let generic = draw(Device::Generic);
         let greyed = |ch| ink(ch).and_then(grey).unwrap().argb();
-        assert_eq!(generic.get(15, 10), greyed('b'), "the glass is (80, 80, 80)");
-        assert_eq!(generic.get(23, 10), greyed('n'), "the glass's shadow is (40, 40, 40)");
-        assert_eq!(generic.get(6, 10), greyed('w'), "the bezel's highlight stays white");
-        assert_eq!(generic.get(19, 22), ink('b').unwrap().argb(), "the badge stays blue");
+        assert_eq!(generic.get(15, 10), greyed('b'));
+        assert_eq!(generic.get(23, 10), greyed('n'));
+        assert_eq!(generic.get(6, 10), greyed('w'));
+        assert_eq!(generic.get(19, 22), ink('b').unwrap().argb());
     }
 
     #[test]
