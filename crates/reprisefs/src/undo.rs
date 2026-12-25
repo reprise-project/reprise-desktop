@@ -2273,8 +2273,8 @@ impl UndoStack {
         if (id.history, left.epoch) != (self.nonce, self.epoch) {
             return None;
         }
-        if left.stuck {
-            self.stuck = Some(id);
+        if left.stuck || self.stuck == Some(id) {
+            self.stuck = left.stuck.then_some(id);
         }
         if left.redoing {
             // A bin that refuses the item now refuses it at every Redo, and Redo never erases.
@@ -3867,11 +3867,16 @@ mod tests {
     fn an_undo_that_brings_nothing_back_twice_frees_the_entry_below() {
         let t = tempfile::tempdir().unwrap();
         let p = |n: &str| t.path().join(n);
-        for (names, merged) in [(&["a"][..], false), (&["a", "b"], false), (&["a", "b"], true)] {
+        for (names, merged, part) in [
+            (&["a"][..], false, false),
+            (&["a", "b"], false, false),
+            (&["a", "b"], true, false),
+            (&["a", "b"], false, true),
+        ] {
             let moved = names.iter().map(|n| {
                 fs::write(p(n), n).unwrap();
                 Undoable::Move {
-                    from: p("gone/in").join(n),
+                    from: p("gone/in").join(n).join(n),
                     to: p(n),
                     listed: false,
                     id: item_id(&p(n)),
@@ -3885,8 +3890,15 @@ mod tests {
             u.push_all(moved.chain(emptied).collect());
             let _ = u.undo().unwrap();
             assert_eq!(u.label(), Some(Label::Move), "{names:?} {merged}: another try");
+            if part {
+                fs::create_dir_all(p("gone/in/a")).unwrap();
+                let _ = u.undo().unwrap();
+                assert!(p("gone/in/a/a").exists());
+                let _ = u.undo().unwrap();
+                assert_eq!(u.label(), Some(Label::Move), "b, which stays, has two tries again");
+            }
             let _ = u.undo().unwrap();
-            assert_eq!(u.label(), Some(Label::New), "{names:?} {merged}");
+            assert_eq!(u.label(), Some(Label::New), "{names:?} {merged} {part}");
         }
     }
 
