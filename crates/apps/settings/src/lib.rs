@@ -571,8 +571,6 @@ struct SettingsApp {
     xkb: Vec<reprisefs::xkb::Layout>,
     /// The layouts an empty `[keyboard] layout` gives, read once at start.
     system_layout: Vec<(String, String)>,
-    /// What [`pages::smooth_w`] last measured.
-    smooth_w: i32,
     add_layout: Option<layoutdlg::LayoutDialog>,
 
     add_item: Option<additem::AddItemDialog>,
@@ -762,7 +760,6 @@ impl SettingsApp {
             layouts: &[],
             models: &[],
             system_layout: &self.system_layout,
-            smooth_w: self.smooth_w,
         };
         for p in Page::all() {
             // The pages built from what they show are built from it here
@@ -800,13 +797,6 @@ impl SettingsApp {
         self.text_size = ctx.text_size;
         self.sheet.drawn_with(&Paint { s: 1, ..forms.paint() });
         self.sheet.fit_list(&ctx.text, forms.fonts.size_px);
-        let smooth_w = pages::smooth_w(&ctx.text, &forms);
-        if smooth_w != self.smooth_w {
-            self.smooth_w = smooth_w;
-            let page = pages::fonts_and_icons(self.area(), &[], &[], false, smooth_w);
-            let offset = self.sheet.page_offset();
-            self.sheet.pages[Page::FontsAndIcons.index()].take_layout(&page, offset);
-        }
         self.sheet.set_row(navhost::glass(&ctx.theme), &forms.controls());
     }
 
@@ -933,7 +923,6 @@ impl SettingsApp {
                 layouts: &xkb,
                 models: &models,
                 system_layout: &system_layout,
-                smooth_w: pages::SMOOTH_W,
             },
         );
         let wallpapers: Vec<PathBuf> = wallpapers::expand(&loaded.wallpaper)
@@ -1056,7 +1045,6 @@ impl SettingsApp {
             clip_icons_due: false,
             xkb,
             system_layout,
-            smooth_w: pages::SMOOTH_W,
             add_layout: None,
             add_item: None,
             rename: None,

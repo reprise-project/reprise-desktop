@@ -18,7 +18,6 @@ fn a_sound_page_without_a_sound_theme_says_none_is_installed() {
             layouts: &[],
             models: &[],
             system_layout: &system_layout(None, None),
-            smooth_w: SMOOTH_W,
         },
     );
     let p = Page::Sound;
@@ -278,7 +277,6 @@ fn the_bell_and_the_sound_theme_write_their_keys() {
             layouts: &[],
             models: &[],
             system_layout: &system_layout(None, None),
-            smooth_w: SMOOTH_W,
         },
     );
     let p = Page::Sound;

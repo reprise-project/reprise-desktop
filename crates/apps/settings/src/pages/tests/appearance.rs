@@ -642,7 +642,7 @@ fn the_default_family_shows_whole_in_the_family_box() {
         let family = Settings::for_interface(i.name()).font_family;
         let mut over = Vec::new();
         for (name, a) in [("smallest", Area::MIN), ("cut short", cut)] {
-            let mut form = fonts_and_icons(a, &[], &[], true, SMOOTH_W);
+            let mut form = fonts_and_icons(a, &[], &[], true);
             if let Some(Control::Edit { edit, .. }) =
                 form.item_mut("font_family").map(|it| &mut it.control)
             {
@@ -705,7 +705,7 @@ fn reprise_toolkits_are_the_second_rows_and_qt_needs_a_tool() {
     read_all(&sheet, &mut got);
     assert_eq!((got.gtk_theme.as_str(), got.qt_platform_theme.as_str()), ("reprise", "reprise"));
     let qt_row = |tools| {
-        let page = fonts_and_icons(Area::MIN, &[], &[], tools, SMOOTH_W);
+        let page = fonts_and_icons(Area::MIN, &[], &[], tools);
         match &page.item("qt_platform_theme").unwrap().control {
             Control::Combo(c) => (c.items[1].text.clone(), c.items[1].greyed),
             _ => unreachable!("the Qt style is a combo"),
@@ -713,48 +713,6 @@ fn reprise_toolkits_are_the_second_rows_and_qt_needs_a_tool() {
     };
     assert_eq!(qt_row(true), (reprise_toolkit_row(), false));
     assert_eq!(qt_row(false), (reprise_toolkit_row(), true));
-}
-
-#[test]
-fn a_wide_fonts_and_icons_page_puts_subpixels_and_contrast_beside_smoothing_while_they_fit() {
-    let placed = |f: &Form, id| {
-        (f.item(id).unwrap()).placed(&reprisekit::controls::metrics::ControlMetrics::CLASSIC)
-    };
-    let form = |w, smooth_w| {
-        let a = Area::of_size((CLIENT.0 + w, CLIENT.1), 0);
-        appearance::fonts_and_icons(a, &[], &[], true, smooth_w)
-    };
-    let wide = form(200, SMOOTH_W);
-    let at = |id| placed(&wide, id);
-    assert_eq!(at("smoothing_group").height, 72);
-    assert_eq!(at("subpixel_label"), Rect::new(GX + 224, 186, 60, 13));
-    assert_eq!(at("font_subpixel"), Rect::new(GX + 288, 182, 100, 21));
-    assert_eq!(at("contrast_label"), Rect::new(GX + 396, 186, 58, 13));
-    assert_eq!(at("font_contrast"), Rect::new(GX + 458, 182, 72, 21));
-    assert_eq!(at("font_smoothing").y, 208);
-    assert_eq!(at("icons_group").y, 244);
-    assert_eq!(at("toolkits_note").y, 444);
-    let narrow = appearance::fonts_and_icons(Area::MIN, &[], &[], true, SMOOTH_W);
-    for (name, f) in
-        [("a column too narrow", form(100, SMOOTH_W)), ("a long label", form(200, SMOOTH_W + 1))]
-    {
-        for id in ["subpixel_label", "font_subpixel", "contrast_label", "font_contrast"] {
-            assert_eq!(placed(&f, id), placed(&narrow, id), "{name}: {id} sits on its own row");
-        }
-        assert_eq!(placed(&f, "font_smoothing").y, 234, "{name}");
-        assert_eq!(placed(&f, "smoothing_group").height, 98, "{name}");
-    }
-}
-
-#[test]
-fn smooth_the_edges_fits_beside_subpixels_in_every_look() {
-    use reprisekit::interface::Interface;
-    for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let theme = reprisekit::interfaces::theme_for(i);
-        let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-        let w = appearance::smooth_w(&text, &theme);
-        assert!(w <= SMOOTH_W, "{i:?}: Smooth the edges is {w} px, its room {SMOOTH_W}");
-    }
 }
 
 #[test]
