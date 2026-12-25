@@ -109,10 +109,9 @@ impl Found {
     }
 }
 
-/// A failed ask logs at `failed`.
-pub fn read(src: &Sources, failed: log::Level) -> Found {
+pub fn read(src: &Sources) -> Found {
     let silent = |why: String| {
-        log::log!(failed, "account status: {why}");
+        log::debug!("account status: {why}");
         (Answer::Silent, Access::Allowed)
     };
     let state = (src.manager)();

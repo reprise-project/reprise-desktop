@@ -13,7 +13,6 @@ use crate::nightlight::{Local, Zone};
 #[derive(Default)]
 pub struct DarkMode {
     zone: Zone,
-    told_no_place: bool,
     /// The schedule's tick, armed while there is a schedule, and the keys it was armed for.
     timer: Option<(RegistrationToken, (ModeConfig, NightLightConfig))>,
 }
@@ -28,9 +27,7 @@ fn scheduled(
 ) -> Option<(bool, Option<i64>)> {
     let plan = match cfg.mode.mode {
         AppearanceMode::Light | AppearanceMode::Dark => return None,
-        AppearanceMode::Night => {
-            crate::nightlight::plan_of(&cfg.night_light, &mut dm.zone, &mut dm.told_no_place)
-        }
+        AppearanceMode::Night => crate::nightlight::plan_of(&cfg.night_light, &mut dm.zone),
         AppearanceMode::Hours => Plan::Fixed { from: cfg.mode.from, to: cfg.mode.to },
     };
     Some(schedule::inside(now, &schedule::nights(plan, now, clock)))

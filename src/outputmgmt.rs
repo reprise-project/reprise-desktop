@@ -606,12 +606,12 @@ impl Dispatch2<ZwlrOutputConfigurationV1, State> for ConfData {
                     return;
                 }
                 let Some(reqs) = resolve(&g.heads, &asks) else {
-                    // A failed test is an answer; a failed apply is worth a line.
-                    let level = if test { log::Level::Debug } else { log::Level::Warn };
-                    log::log!(
-                        level,
-                        "output management: configuration refused (every head off, a position past {MAX_POSITION}, an unknown mode or adaptive sync a head cannot do)"
-                    );
+                    // A failed test is an answer.
+                    if !test {
+                        log::warn!(
+                            "output management: configuration refused (every head off, a position past {MAX_POSITION}, an unknown mode or adaptive sync a head cannot do)"
+                        );
+                    }
                     conf.failed();
                     return;
                 };
