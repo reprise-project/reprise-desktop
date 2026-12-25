@@ -502,7 +502,6 @@ impl Explorer {
                     listed: Listed {
                         items,
                         groups: Vec::new(),
-                        drives: Vec::new(),
                         error: None,
                         zip_writes: false,
                         extract_to: None,

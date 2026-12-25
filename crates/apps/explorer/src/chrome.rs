@@ -197,6 +197,10 @@ impl Explorer {
 
     pub(crate) fn rescale_chrome(&mut self, ctx: &mut Ctx) {
         self.rewear_chrome(ctx);
+        self.refetch_tree_icons(ctx);
+    }
+
+    pub(crate) fn refetch_tree_icons(&mut self, ctx: &mut Ctx) {
         let world = self.tree_world();
         crate::foldertree::refetch_icons(
             &mut self.tree,

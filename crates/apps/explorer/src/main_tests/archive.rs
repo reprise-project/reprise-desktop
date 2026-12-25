@@ -463,7 +463,7 @@ fn undo_after_extract_all_asks_then_takes_back_the_folder_it_made_and_nothing_el
     wake_until(&mut ex, &mut ctx, |ex| ex.undo.is_some());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Extract));
 
-    ex.undo_last(&mut ctx);
+    ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("Undo Extract asks what Delete of the folder asks")
@@ -498,7 +498,7 @@ fn a_merged_extract_here_leaves_undo_nothing_from_before_it_to_reach() {
     assert!(dir.path().join("top.txt").is_file(), "merged into the folder");
     wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
     assert_eq!(ex.undo, None);
-    ex.undo_last(&mut ctx);
+    ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(made.is_dir(), "the entry from before the extraction is gone");
 }
@@ -1451,7 +1451,7 @@ fn a_password_added_or_removed_leaves_undo_nothing_from_before_it_to_reach() {
     wake_until(&mut ex, &mut ctx, |ex| ex.undo_edits_pending == 0);
     assert!(!reprisefs::archive::zip_encrypted(&zip));
     assert_eq!(ex.undo, None, "Remove Password... clears the history");
-    ex.undo_last(&mut ctx);
+    ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(made.is_dir(), "the entry from before the password job is gone");
 }

@@ -3067,7 +3067,6 @@ impl Explorer {
                     .filter(|_| self.listed_groups)
                     .map(|g| (g.title.clone(), g.first))
                     .collect(),
-                drives: Vec::new(),
                 error: None,
                 zip_writes: self.zip_writes,
                 extract_to: self.extract_to.clone(),
@@ -4375,15 +4374,10 @@ impl Explorer {
                 (order, Vec::new())
             }
         };
-        let mut items: Vec<Option<Item>> =
-            std::mem::take(&mut self.items).into_iter().map(Some).collect();
-        let mut entries: Vec<Option<Entry>> =
-            std::mem::take(&mut self.sv.entries).into_iter().map(Some).collect();
-        self.items = order.iter().map(|&i| items[i].take().expect("each index once")).collect();
+        permute(&mut self.items, &order);
+        permute(&mut self.sv.entries, &order);
+        self.sv.names_changed();
         self.sv.hot = None;
-        self.sv.set_entries(
-            (order.iter()).map(|&i| entries[i].take().expect("each index once")).collect(),
-        );
         if self.looks.own.len() == order.len() {
             permute(&mut self.looks.own, &order);
             permute(&mut self.looks.pictures, &order);

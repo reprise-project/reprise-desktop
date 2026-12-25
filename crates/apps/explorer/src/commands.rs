@@ -690,8 +690,8 @@ impl Explorer {
             Command::PlayAll => self.play_all(ctx),
             Command::PlaySelection => self.play_selection(ctx),
             Command::AddToPlaylist => self.add_to_playlist(ctx),
-            Command::Undo => self.undo_last(ctx),
-            Command::Redo => self.redo_last(ctx),
+            Command::Undo => self.reverse_last(false, ctx),
+            Command::Redo => self.reverse_last(true, ctx),
             Command::Properties => self.properties(ctx),
             Command::Customize => self.place_properties(self.place.clone(), true, ctx),
         }

@@ -335,27 +335,6 @@ fn bullet(label: impl AsRef<str>, on: bool) -> MenuItem {
     row(label, true).radio(true).checked(on)
 }
 
-fn bold(label: impl AsRef<str>, enabled: bool) -> MenuItem {
-    with(row(label, enabled), |e| {
-        if let MenuItem::Entry { bold, .. } = e {
-            *bold = true;
-        }
-    })
-}
-
-fn with_icon(item: MenuItem, icon: Option<Canvas>) -> MenuItem {
-    with(item, |e| {
-        if let MenuItem::Entry { icon: i, .. } = e {
-            *i = icon;
-        }
-    })
-}
-
-fn with(mut item: MenuItem, f: impl FnOnce(&mut MenuItem)) -> MenuItem {
-    f(&mut item);
-    item
-}
-
 fn undo_row(state: &MenuState) -> MenuItem {
     match state.can_undo {
         Some(kind) => {
@@ -495,7 +474,7 @@ fn layout_menu(state: &MenuState, glyph: Glyphs) -> Menu {
         ),
     ] {
         let icon = g.filter(|_| !on).and_then(glyph);
-        layout.row(with_icon(check(label, true, on), icon), Command::ToggleLayout(part));
+        layout.row(check(label, true, on).icon(icon), Command::ToggleLayout(part));
     }
     layout
 }
@@ -567,7 +546,7 @@ fn modes_menu(mode: Mode) -> Menu {
 fn open_with_menu(open_with: &[(String, Option<Canvas>)]) -> Menu {
     let mut m = Menu::default();
     for (i, (name, icon)) in open_with.iter().enumerate() {
-        m.row(with_icon(MenuItem::entry(name.as_str()), icon.clone()), Command::OpenWith(i));
+        m.row(MenuItem::entry(name.as_str()).icon(icon.clone()), Command::OpenWith(i));
     }
     if !open_with.is_empty() {
         m.sep();
@@ -581,7 +560,7 @@ fn open_with_menu(open_with: &[(String, Option<Canvas>)]) -> Menu {
 fn send_to_menu(send_to: &[(String, bool, Option<Canvas>)], cmd: fn(usize) -> Command) -> Menu {
     let mut m = Menu::default();
     for (i, (name, enabled, icon)) in send_to.iter().enumerate() {
-        m.row(with_icon(MenuItem::entry(name.as_str()).enabled(*enabled), icon.clone()), cmd(i));
+        m.row(MenuItem::entry(name.as_str()).enabled(*enabled).icon(icon.clone()), cmd(i));
     }
     m
 }
@@ -702,7 +681,7 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
                 .find(|(n, _)| *n == name)
                 .map_or_else(|| folder.clone(), |(_, c)| c.clone()),
         };
-        favorites.row(with_icon(item, icon), f.go.clone().unwrap_or(Command::Nothing));
+        favorites.row(item.icon(icon), f.go.clone().unwrap_or(Command::Nothing));
     }
 
     let mut tools = Menu::default();
@@ -749,7 +728,7 @@ pub fn command_for(title: usize, path: &[usize], state: &MenuState) -> Command {
 pub fn organize_menu(state: &MenuState, glyph: Glyphs) -> Menu {
     let rows = FileRows::of(state);
     let pasteable = state.pasteable();
-    let worn = |item: MenuItem, g: CmdGlyph| with_icon(item, glyph(g));
+    let worn = |item: MenuItem, g: CmdGlyph| item.icon(glyph(g));
     let mut m = Menu::default();
     m.row(
         worn(keyed(tr!("menu-bar-cut"), rows.cut, Command::Cut), CmdGlyph::Cut),
@@ -976,7 +955,7 @@ pub fn row_has_sheet(place: &Place) -> bool {
 pub fn shell_row_menu(place: &Place) -> Menu {
     let sheet = row_has_sheet(place);
     let mut m = Menu::default();
-    m.row(bold(tr!("menu-open"), true), Command::Open);
+    m.row(row(tr!("menu-open"), true).bold(true), Command::Open);
     m.row(row(tr!("menu-shell-row-open-in-new-tab"), true), Command::OpenInNewTab);
     m.row(row(tr!("menu-shell-row-open-in-new-window"), true), Command::OpenInNewWindow);
     m.row(row(tr!("menu-shell-row-explore"), true), Command::Explore);
@@ -989,7 +968,7 @@ pub fn shell_row_menu(place: &Place) -> Menu {
 /// without one); `writes`: a zip that takes files.
 fn archive_item_menu(extracts: Option<&str>, writes: bool) -> Menu {
     let mut m = Menu::default();
-    m.row(bold(tr!("menu-open"), true), Command::Open);
+    m.row(row(tr!("menu-open"), true).bold(true), Command::Open);
     m.sep();
     m.row(row(tr!("menu-item-copy"), true), Command::Copy);
     m.sep();
@@ -1016,7 +995,7 @@ fn bin_item_menu(sheet: bool) -> Menu {
     m.sep();
     m.row(row(tr!("menu-bin-item-delete"), true), Command::Delete { erase: true });
     m.sep();
-    m.row(bold(tr!("menu-properties"), sheet), Command::Properties);
+    m.row(row(tr!("menu-properties"), sheet).bold(true), Command::Properties);
     m
 }
 
@@ -1100,7 +1079,7 @@ pub fn tree_menu(
     drive: DriveRows,
 ) -> Menu {
     let mut m = Menu::default();
-    m.row(bold(expand_label(expanded), has_children), Command::ToggleNode);
+    m.row(row(expand_label(expanded), has_children).bold(true), Command::ToggleNode);
     m.row(row(tr!("menu-open"), true), Command::OpenNode);
     pin_row(&mut m, pinned, Command::NodePin);
     if drive.disk_usage {
@@ -1135,7 +1114,7 @@ pub fn tree_folder_menu(
     send_to: &[(String, bool, Option<Canvas>)],
 ) -> Menu {
     let mut m = Menu::default();
-    m.row(bold(expand_label(expanded), has_children), Command::ToggleNode);
+    m.row(row(expand_label(expanded), has_children).bold(true), Command::ToggleNode);
     let facts = itemmenu::Facts {
         send_to: !send_to.is_empty(),
         // A drive's node has [`tree_menu`].
@@ -1192,9 +1171,7 @@ fn node_command(verb: Verb) -> Command {
 
 /// `default` is drawn bold; a row the dragging program's `source` actions cannot settle is greyed.
 pub fn drop_menu(default: DropOp, source: repriseapp::Actions) -> Menu {
-    let item = |label: &str, op: DropOp, enabled: bool| {
-        if op == default { bold(label, enabled) } else { row(label, enabled) }
-    };
+    let item = |label: &str, op: DropOp, enabled: bool| row(label, enabled).bold(op == default);
     let mut m = Menu::default();
     m.row(
         item(&tr!("menu-drop-copy-here"), DropOp::Copy, source.copy),

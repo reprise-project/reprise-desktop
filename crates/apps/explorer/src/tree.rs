@@ -421,11 +421,7 @@ impl Explorer {
         foldertree::place_of(&self.tree, &self.tree_places, path)
     }
 
-    pub fn node_pin_dir(&self) -> Option<Target> {
-        self.pin_dir_of(&self.place_of(self.tree.selected.as_ref()?)?)
-    }
-
-    /// [`Explorer::node_pin_dir`] for the noted node ([`Explorer::note_node_subject`]).
+    /// None for a noted node ([`Explorer::note_node_subject`]) that cannot be pinned.
     pub(crate) fn subject_pin_dir(&self) -> Option<Target> {
         self.pin_dir_of(&self.node_subject.as_ref()?.0)
     }

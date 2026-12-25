@@ -644,7 +644,7 @@ fn a_rotate_in_another_window_holds_undo_off_until_it_ends_is_cancelled_or_its_w
         other.run(Command::Undo, &mut other_ctx);
         assert!(other.dialog().is_some(), "a box says why");
         assert!(dir.path().join("a.jpg").exists(), "the rename stays");
-        other.undo_with(entry, true, &mut other_ctx);
+        other.reverse_entry(entry, true, false, &mut other_ctx);
         crate::tests::wake_until(&mut other, &mut other_ctx, |ex| {
             ex.dialogs.len() == 2 && !ex.busy()
         });

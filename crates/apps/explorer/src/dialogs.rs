@@ -1746,7 +1746,7 @@ impl Explorer {
                     Reply::redraw_all()
                 }
                 Some(Dialog::Confirm(Confirm { undo: Some((entry, erase)), .. })) => {
-                    self.undo_with(entry, erase, ctx)
+                    self.reverse_entry(entry, erase, false, ctx)
                 }
                 Some(Dialog::Confirm(Confirm { bin: Some(items), .. })) => {
                     self.erase_from_bin(items, ctx)
@@ -1824,8 +1824,7 @@ impl Explorer {
             }
             Dialog::Reading(r) => {
                 let (ask, ..) = *r;
-                let (pending, asker) = ask.into_paste();
-                self.paste_dismissed(pending, asker, ctx)
+                self.paste_dismissed(ask.pending, ask.asker, ctx)
             }
             // Cancelling the attribute question leaves the sheet's box where the file says it
             // should be.

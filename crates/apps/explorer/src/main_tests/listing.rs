@@ -1186,7 +1186,6 @@ fn narrowing_keeps_matching_names_in_any_case_and_the_groups_still_holding_one()
             .map(|n| item(n, false, 0, "File", None))
             .into(),
         groups: vec![("Drives".into(), 0), ("Files".into(), 2)],
-        drives: Vec::new(),
         error: None,
         zip_writes: false,
         extract_to: None,
