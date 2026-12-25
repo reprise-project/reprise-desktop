@@ -3,7 +3,6 @@
 pub mod brokenmark;
 pub mod clockface;
 pub mod cmdglyph;
-pub mod devicon;
 pub mod folderpic;
 pub mod glyph;
 pub mod goarrow;

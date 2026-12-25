@@ -4,14 +4,6 @@
 use crate::art::icons;
 use crate::raster::Canvas;
 
-pub fn draw16() -> Canvas {
-    icons::VIEWS_16.canvas()
-}
-
-pub fn draw16_at(scale: i32) -> Canvas {
-    icons::VIEWS_16.canvas_at(scale)
-}
-
 /// `px` logical px across: the big strip's icon grown with the text, box-resampled from the whole
 /// multiple of 24 px at or above it.
 pub fn draw24_grown(px: i32, scale: i32) -> Canvas {
@@ -23,16 +15,14 @@ pub fn draw24_grown(px: i32, scale: i32) -> Canvas {
     sized.at_scale(s)
 }
 
-/// [`draw16`] at the whole multiple of 16 px nearest `px`: the small strip's icon grown with the
-/// text.
+/// The small strip's icon grown with the text: 16 px at the whole multiple nearest `px`.
 pub fn draw16_near(px: i32) -> Canvas {
-    draw16_at(((px + 8) / 16).max(1))
+    icons::VIEWS_16.canvas_at(((px + 8) / 16).max(1))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::Color;
 
     #[test]
     fn the_grown_big_icon_is_as_wide_as_asked_and_the_24_px_one_at_100() {
@@ -41,51 +31,11 @@ mod tests {
         assert_eq!(at100.pixels, icons::VIEWS_24.canvas().pixels, "the 24 px art itself at 100%");
         let grown = draw24_grown(37, 1);
         assert_eq!((grown.width, grown.height), (37, 37));
-        let (x0, x1) = ink_box(&grown).0;
+        let inked = |x: &i32| (0..37).any(|y| grown.get(*x, y) >> 24 != 0);
+        let (x0, x1) = ((0..37).find(inked).unwrap(), (0..37).rev().find(inked).unwrap());
         assert!(x1 - x0 >= 29, "the window spans the grown icon, got {x0}..={x1}");
         let doubled = draw24_grown(24, 2);
         assert_eq!((doubled.width, doubled.device_size()), (24, (48, 48)));
         assert_eq!(draw24_grown(37, 2).device_size(), (74, 74));
-    }
-
-    fn px(c: &Canvas, x: i32, y: i32) -> Option<Color> {
-        let v = c.get(x, y);
-        (v >> 24 != 0).then(|| Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
-    }
-
-    fn ink_box(c: &Canvas) -> ((i32, i32), (i32, i32)) {
-        let n = c.width as i32;
-        let inked: Vec<(i32, i32)> = (0..n)
-            .flat_map(|y| (0..n).map(move |x| (x, y)))
-            .filter(|&(x, y)| px(c, x, y).is_some())
-            .collect();
-        let xs = inked.iter().map(|p| p.0);
-        let ys = inked.iter().map(|p| p.1);
-        (
-            (xs.clone().min().unwrap(), xs.max().unwrap()),
-            (ys.clone().min().unwrap(), ys.max().unwrap()),
-        )
-    }
-
-    #[test]
-    fn the_window_is_centred_in_its_box() {
-        assert_eq!(
-            ink_box(&icons::VIEWS_24.canvas()),
-            ((2, 21), (3, 20)),
-            "24 px: x 2..=21, y 3..=20"
-        );
-        assert_eq!(ink_box(&draw16()), ((1, 14), (1, 14)), "16 px: x 1..=14, y 1..=14");
-    }
-
-    #[test]
-    fn at_scale_2_each_pixel_is_a_2x2_cell() {
-        let (one, two) = (draw16_at(1), draw16_at(2));
-        assert_eq!(one.pixels, draw16().pixels, "scale 1 is the 16 px icon");
-        assert_eq!((two.width, two.height, two.scale()), (16, 16, 2));
-        assert_eq!(two.device_size(), (32, 32));
-        for (i, &p) in two.pixels.iter().enumerate() {
-            let (x, y) = ((i % 32) as i32, (i / 32) as i32);
-            assert_eq!(p, one.get(x / 2, y / 2), "device pixel ({x}, {y})");
-        }
     }
 }

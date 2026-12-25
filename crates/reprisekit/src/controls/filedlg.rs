@@ -16,7 +16,7 @@
 //! The Views popup is a [`menu`](super::menu) context menu with a radio
 //! bullet on the current mode.
 
-use crate::art::viewsicon;
+use crate::art::icons;
 use crate::classic::widgets::{BUTTON_W, BarHit};
 use crate::controls::combo::{self, Combo};
 use crate::controls::droplist;
@@ -745,7 +745,7 @@ impl FileDlg {
                     },
                     toolbar::Item::DropButton {
                         id: toolbar::VIEWS,
-                        icon: Some(viewsicon::draw16()),
+                        icon: Some(icons::VIEWS_16.canvas()),
                         label: None,
                         enabled: true,
                     },
@@ -1284,7 +1284,7 @@ impl FileDlg {
     }
 
     /// Set the toolbar icons (Back, Up, New Folder, Views); `None` clears a
-    /// slot, except Views, which falls back to `viewsicon::draw16`.
+    /// slot, except Views, which falls back to `icons::VIEWS_16`.
     pub fn set_toolbar_icons(
         &mut self,
         back: Option<Canvas>,
@@ -1296,7 +1296,7 @@ impl FileDlg {
             back,
             up,
             new_folder,
-            views.or_else(|| Some(viewsicon::draw16())),
+            views.or_else(|| Some(icons::VIEWS_16.canvas())),
         ]) {
             match item {
                 toolbar::Item::Button { icon, .. } | toolbar::Item::DropButton { icon, .. } => {

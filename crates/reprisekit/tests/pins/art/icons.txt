@@ -1,12 +1,11 @@
-devicon Headphones 36866c12e5479d14
-devicon Headset 984f6eb549d54959
-devicon Speaker 3a2b48acc34aca5d
-devicon Gamepad 4e376b11b22fdb1c
-devicon Keyboard 0a4c3c64a9c249bc
-devicon Mouse 8288b38de5315e71
-devicon Phone ac46c97e541d1b15
-devicon Computer f5018c18713b1bfc
-devicon Generic a5571206ac4edd08
+device-headphones.png 36866c12e5479d14
+device-headset.png 984f6eb549d54959
+device-speaker.png 3a2b48acc34aca5d
+device-gamepad.png 4e376b11b22fdb1c
+device-keyboard.png 0a4c3c64a9c249bc
+device-mouse.png 8288b38de5315e71
+device-phone.png ac46c97e541d1b15
+device-computer.png f5018c18713b1bfc
 views 24 1419b276d6779ce8
 views 16 39aee8e4c46d3a8c
 views 16 at 2 83b9b3fc3cd48217

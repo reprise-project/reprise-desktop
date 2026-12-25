@@ -1,5 +1,5 @@
 use super::{blue_variants, blurred_stripes};
-use reprisekit::art::{icons, viewsicon};
+use reprisekit::art::icons;
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::menu::{MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu};
@@ -235,7 +235,7 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
             Item::Button { id: toolbar::NEW_FOLDER, icon: None, label: None, enabled: false },
             Item::DropButton {
                 id: toolbar::VIEWS,
-                icon: Some(viewsicon::draw16()),
+                icon: Some(icons::VIEWS_16.canvas()),
                 label: None,
                 enabled: true,
             },
