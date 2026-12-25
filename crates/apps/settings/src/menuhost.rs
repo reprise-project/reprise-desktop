@@ -2,7 +2,7 @@
 
 use crate::registry::Page;
 use crate::{SettingsApp, additem, menupage, pages, quickpage, renamedlg, startmenu};
-use repriseapp::keys::form_input;
+use repriseapp::keys::dialog_input;
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::controls::openwith;
 use reprisekit::controls::{grouplist, listbox, listview, treeview};
@@ -35,22 +35,11 @@ impl SettingsApp {
     }
 
     pub(crate) fn add_item_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(d) = self.add_item.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => additem::Outcome::Cancel,
-                Event::Blink => {
-                    d.form.blink(ctx.caret_on);
-                    return Reply::redraw();
-                }
-                ev => match form_input(&mut d.form, &ev, ctx) {
-                    Some(ev) => d.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(d) = self.add_item.as_mut() else {
+            return Reply::none();
         };
+        let ev = dialog_input(&mut d.form, &ev, ctx);
+        let out = d.event(ev);
         match out {
             additem::Outcome::None => Reply::none(),
             additem::Outcome::Redraw => Reply::redraw(),
@@ -79,22 +68,11 @@ impl SettingsApp {
     }
 
     pub(crate) fn rename_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(d) = self.rename.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => renamedlg::Outcome::Cancel,
-                Event::Blink => {
-                    d.form.blink(ctx.caret_on);
-                    return Reply::redraw();
-                }
-                ev => match form_input(&mut d.form, &ev, ctx) {
-                    Some(ev) => d.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(d) = self.rename.as_mut() else {
+            return Reply::none();
         };
+        let ev = dialog_input(&mut d.form, &ev, ctx);
+        let out = d.event(ev);
         match out {
             renamedlg::Outcome::None => Reply::none(),
             renamedlg::Outcome::Redraw => Reply::redraw(),

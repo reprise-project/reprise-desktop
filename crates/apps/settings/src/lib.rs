@@ -104,7 +104,6 @@ use reprisekit::controls::openwith::{self, OpenWith};
 use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::look::Paint;
 use reprisekit::raster::Canvas;
-use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, TextUnits, Theme};
 use reprisekit::wallpapers::Builtin;
 use std::collections::HashMap;
@@ -606,12 +605,6 @@ struct SettingsApp {
 
     error: NoticeBox,
     asking: Asks<backuphost::Then>,
-    dialog_text: Rc<TextRenderer>,
-    dialog_px: u32,
-    err_icon: Option<Canvas>,
-    info_icon: Option<Canvas>,
-    /// The icon scale the box icons and `display.icon` were fetched at.
-    icons_scale: i32,
     open_error: Option<String>,
     preview_for: Option<PreviewKey>,
     /// As last read on `home`.
@@ -783,7 +776,6 @@ impl SettingsApp {
     fn follow_text(&mut self, ctx: &Ctx) {
         let forms = ctx.forms();
         self.units = forms.text;
-        self.dialog_px = ctx.base_px();
         self.text_size = ctx.text_size;
         self.sheet.drawn_with(&Paint { s: 1, ..forms.paint() });
         self.sheet.fit_list(&ctx.text, forms.fonts.size_px);
@@ -799,14 +791,6 @@ impl SettingsApp {
     fn min_window(&self) -> (i32, i32) {
         let (w, h) = self.units.size(self.smallest_sheet());
         (w, h + self.sheet.row_height())
-    }
-
-    /// The dialog font at the text size.
-    fn dialog_theme(&self, base: &Theme) -> Theme {
-        let mut t = base.clone();
-        t.text = self.units;
-        t.fonts.size_px = self.units.px(self.dialog_px);
-        t
     }
 
     /// What an error raised now covers: the question, Browse... over the chooser, then the one
@@ -927,8 +911,6 @@ impl SettingsApp {
             None,
             &[],
         );
-        let dialog_text = repriseapp::start_text();
-        let dialog_px = repriseapp::start_px();
         let mut app = SettingsApp {
             path,
             want: loaded.clone(),
@@ -1066,11 +1048,6 @@ impl SettingsApp {
             add_for: Pick::Autostart,
             error: NoticeBox::default(),
             asking: Asks::default(),
-            dialog_text,
-            dialog_px,
-            err_icon: None,
-            info_icon: None,
-            icons_scale: 0,
             open_error,
             preview_for: None,
             pointers: None,
@@ -1304,7 +1281,6 @@ impl App for SettingsApp {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.dialog_text = ctx.text.clone();
         self.controls = ctx.theme.look.controls_at_100();
         self.follow_text(ctx);
         let main = win == repriseapp::MAIN;
@@ -1324,8 +1300,8 @@ impl App for SettingsApp {
                 | PointerInput::ScrollAcross { .. },
             ) => self.pending_focus = None,
             Event::StartFailed { title, text } => {
-                let icon = self.err_icon.clone();
-                self.error.show(&title, text, icon);
+                let icon = repriseapp::box_icon(repriseapp::ERROR_ICON);
+                self.error.show(&title, text, Some(icon));
                 return Reply::redraw();
             }
             _ => {}
@@ -1375,7 +1351,6 @@ impl App for SettingsApp {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.dialog_text = ctx.text.clone();
         self.follow_text(ctx);
         if !self.face_picked {
             appearancepage::follow_session(&mut self.sheet, &self.want);

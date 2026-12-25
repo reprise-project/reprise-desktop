@@ -522,16 +522,13 @@ impl SettingsApp {
     }
 
     pub(crate) fn fail_with(&mut self, reason: Message) {
-        // `dialog-error` is the theme's, so it is `None` until the
-        // first event primed it and the box draws without a column.
-        let icon = self.err_icon.clone();
         let over = self.dialog_up().unwrap_or(repriseapp::MAIN);
+        let icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
         (self.error).list_over(over, &tr!("lib-reprise-settings"), reason, icon);
     }
 
     pub(crate) fn error_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
-        let theme = self.dialog_theme(&ctx.theme);
-        self.error.event(win, &ev, &self.dialog_text, &theme)
+        self.error.event(win, &ev, &ctx.text, &ctx.forms())
     }
 
     /// After a write from elsewhere: controls the user moved keep their values, and Apply still

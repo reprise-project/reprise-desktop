@@ -8,13 +8,11 @@ use crate::{
     defaultspage, displayhost, displaypage, filepick::Pick, fonthost, layoutdlg, magnifierpage,
     menupage, notifypage, pages, quickpage, regionpage, renamedlg, saverdlg, saverpage,
 };
-use repriseapp::keys::{BTN_EXTRA, BTN_SIDE, dialog_key, form_clipboard};
-use repriseapp::{
-    BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Ctx, Event, KeyInput, PointerInput, Reply, WinId,
-};
+use repriseapp::keys::{dialog_key, form_clipboard, sheet_fed};
+use repriseapp::{BTN_LEFT, Ctx, Event, KeyInput, PointerInput, Reply, WinId};
 use reprisekit::controls::form;
 use reprisekit::controls::metrics::ControlMetrics;
-use reprisekit::controls::propsheet::{self, RowAsk, RowPointer};
+use reprisekit::controls::propsheet::{self, RowAsk};
 use reprisekit::textedit::{EditKey, keysym};
 use reprisekit::tr;
 
@@ -424,11 +422,6 @@ impl SettingsApp {
     }
 
     pub(crate) fn route(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.err_icon = Some(repriseapp::box_icon(repriseapp::ERROR_ICON));
-            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
-            self.display.icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
-        }
         if matches!(ev, Event::Wake) {
             return self.wake();
         }
@@ -482,7 +475,6 @@ impl SettingsApp {
         if win == CHOOSER_WIN {
             return self.chooser_event(ev, ctx);
         }
-        let px = self.sheet.open().units().px(ctx.theme.fonts.size_px);
         if self.side_held.is_some_and(|p| p.index() != self.sheet.tabs.open) {
             self.blur_side_lists();
         }
@@ -521,12 +513,6 @@ impl SettingsApp {
             Event::Pointer(PointerInput::Motion { x, y }) if self.nav.menu.is_some() => {
                 self.nav_menu_motion(x, y, ctx).unwrap_or_else(Reply::none)
             }
-            Event::Pointer(PointerInput::Press {
-                button: button @ (BTN_SIDE | BTN_EXTRA), ..
-            }) => {
-                let ev = self.sheet.history_step(if button == BTN_SIDE { -1 } else { 1 });
-                self.sheet_event(ev)
-            }
             Event::Key(k)
                 if k.sym == keysym::F5 && registry::open(&self.sheet) == Page::Privacy =>
             {
@@ -538,26 +524,13 @@ impl SettingsApp {
                 let clip = form_clipboard(field, &Event::Key(k.clone()));
                 self.key(k, &ctx.forms().controls()).with_clipboard(clip)
             }
-            Event::Pasted(text) | Event::PastedPrimary(text) => {
-                let ev = self.sheet.paste(&text);
-                self.sheet_event(ev)
-            }
-            Event::FieldDropped(e) => {
-                let ev = self.sheet.dropped(e);
-                self.sheet_event(ev)
-            }
-            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, mods }) => {
-                let row =
-                    self.sheet.row_pointer(RowPointer::Press(x, y, mods.shift), &ctx.text, px);
-                if let (Some(ev), _) = row {
-                    self.sheet_took_keyboard();
-                    return self.sheet_event(ev);
-                }
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. }) => {
                 // A combo's list dropped over the side list covers it.
                 let dropped = self.sheet.open().popup_open();
                 if !dropped && self.over_side_list(x, y, ctx) {
                     return self.list_press(x, y, time, ctx);
                 }
+                let px = self.sheet.open().units().px(ctx.theme.fonts.size_px);
                 let hit = self.sheet.hit(x, y, &ctx.text, px);
                 let on_folder = matches!(hit, Some(propsheet::Hit::Control(h))
                     if self.sheet.open().items[h.item].id == pages::CLICK_TEST);
@@ -567,10 +540,11 @@ impl SettingsApp {
                 let turned = self.click_test.press(on_folder, at);
                 let page_row = matches!(hit, Some(propsheet::Hit::Tab(_)));
                 let was = self.sheet.tabs.open;
-                let at = ctx.theme.metrics.click(x, y, time);
-                let ev = self.sheet.press(hit, at, mods.shift);
+                let out = sheet_fed(&mut self.sheet, &ev, ctx);
                 self.sheet_took_keyboard();
-                if self.sheet.tabs.open != was
+                // `page_turned` follows Back and Forward in the row.
+                if hit != Some(propsheet::Hit::Row)
+                    && self.sheet.tabs.open != was
                     && !self.sheet.tabs.focused
                     && !self.sheet.search_focused
                 {
@@ -580,72 +554,50 @@ impl SettingsApp {
                 if page_row {
                     self.search_opened(&ctx.forms().controls());
                 }
-                let r = self.sheet_event(ev);
+                let r = out.map_or_else(Reply::none, |ev| self.sheet_event(ev));
                 Reply { tick: r.tick || self.sheet.ticking(), redraw: r.redraw || turned, ..r }
             }
             Event::Pointer(PointerInput::Motion { x, y }) => {
-                let (_, row) = self.sheet.row_pointer(RowPointer::Motion(x, y), &ctx.text, px);
-                let pointer = (self.sheet.row_shape(x, y, &ctx.text, px))
-                    .unwrap_or_else(|| self.list_shape(x, y, ctx));
+                let pointer = self.list_shape(x, y, ctx);
                 let changed = self.list_hover(x, y, ctx);
-                if let Some(r) = self.list_motion(x, y, &ctx.forms().controls()) {
-                    return Reply { redraw: r.redraw || row, changed, pointer, ..r };
-                }
-                let hit = self.sheet.hit(x, y, &ctx.text, px);
-                let ev = self.sheet.motion(x, y, hit);
-                let r = self.sheet_event(ev);
-                Reply { redraw: r.redraw || row, changed, pointer, ..r }
+                let r = match self.list_motion(x, y, &ctx.forms().controls()) {
+                    Some(r) => r,
+                    None => self.fed(&ev, ctx),
+                };
+                Reply { changed, pointer, ..r }
             }
             Event::Pointer(PointerInput::Leave) => {
-                let (_, row) = self.sheet.row_pointer(RowPointer::Leave, &ctx.text, px);
-                let lit = self.list_unhover(false, ctx) || row;
-                let ev = self.sheet.leave();
-                let r = self.sheet_event(ev);
+                let lit = self.list_unhover(false, ctx);
+                let r = self.fed(&ev, ctx);
                 Reply { redraw: r.redraw || lit, ..r }
             }
             Event::Pointer(PointerInput::Scroll { x, y, rows }) => {
-                let hit = self.sheet.hit(x, y, &ctx.text, px);
-                let ev = self.sheet.wheel(hit, rows);
-                if ev != propsheet::Event::None {
-                    return self.sheet_event(ev);
+                match sheet_fed(&mut self.sheet, &ev, ctx) {
+                    Some(ev) if ev != propsheet::Event::None => self.sheet_event(ev),
+                    _ => self.list_wheel(x, y, rows, ctx),
                 }
-                self.list_wheel(x, y, rows, ctx)
             }
             Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, .. }) => {
-                let row = self.sheet.row_pointer(RowPointer::Release(x, y), &ctx.text, px);
-                if let (Some(ev), _) = row {
-                    return self.sheet_event(ev);
-                }
                 let lit = self.list_unhover(true, ctx);
                 if let Some(r) = self.list_release(x, y, &ctx.forms().controls()) {
                     return r;
                 }
-                let ev = self.sheet.release();
-                repriseapp::keys::note_pick(self.sheet.settle_pick());
-                let r = self.sheet_event(ev);
+                let r = self.fed(&ev, ctx);
                 Reply { redraw: r.redraw || lit, ..r }
             }
-            Event::Pointer(PointerInput::Press { x, y, button: BTN_RIGHT, .. }) => {
-                let hit = self.sheet.hit(x, y, &ctx.text, px);
-                let ev = self.sheet.right_press(hit);
+            Event::Pointer(PointerInput::Press { x, y, .. }) => {
+                let out = sheet_fed(&mut self.sheet, &ev, ctx);
                 if !self.over_side_list(x, y, ctx) {
                     self.sheet_took_keyboard();
                 }
-                self.sheet_event(ev)
+                out.map_or_else(Reply::none, |ev| self.sheet_event(ev))
             }
-            Event::Pointer(PointerInput::Press { x, y, button: BTN_MIDDLE, .. }) => {
-                if !repriseapp::keys::sheet_middle_press(&mut self.sheet, x, y, ctx, px) {
-                    return Reply::none();
-                }
-                self.sheet_took_keyboard();
-                Reply::redraw()
-            }
-            Event::KeyUp(k) if keysym::is_shift(k.sym) => {
-                repriseapp::keys::note_pick(self.sheet.settle_pick());
-                Reply::none()
-            }
-            _ => Reply::none(),
+            ev => self.fed(&ev, ctx),
         }
+    }
+
+    fn fed(&mut self, ev: &Event, ctx: &Ctx) -> Reply {
+        sheet_fed(&mut self.sheet, ev, ctx).map_or_else(Reply::none, |ev| self.sheet_event(ev))
     }
 }
 

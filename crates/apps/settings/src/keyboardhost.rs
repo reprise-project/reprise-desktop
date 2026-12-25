@@ -3,7 +3,7 @@
 use crate::registry::Page;
 use crate::wake::landed;
 use crate::{SettingsApp, layoutdlg, model, pages, shortcutdlg};
-use repriseapp::keys::form_input;
+use repriseapp::keys::dialog_input;
 use repriseapp::{Ctx, Event, Reply};
 use reprisebus::locale::Keyboard;
 use reprisekit::controls::listview;
@@ -168,22 +168,11 @@ impl SettingsApp {
     }
 
     pub(crate) fn shortcut_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some((d, _)) = self.shortcut.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => shortcutdlg::Outcome::Cancel,
-                Event::Blink => {
-                    d.form.blink(ctx.caret_on);
-                    return Reply::redraw();
-                }
-                ev => match form_input(&mut d.form, &ev, ctx) {
-                    Some(ev) => d.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some((d, _)) = self.shortcut.as_mut() else {
+            return Reply::none();
         };
+        let ev = dialog_input(&mut d.form, &ev, ctx);
+        let out = d.event(ev);
         match out {
             shortcutdlg::Outcome::None => Reply::none(),
             shortcutdlg::Outcome::Redraw => Reply::redraw(),
@@ -235,18 +224,11 @@ impl SettingsApp {
     }
 
     pub(crate) fn add_layout_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(d) = self.add_layout.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => layoutdlg::Outcome::Cancel,
-                ev => match form_input(&mut d.form, &ev, ctx) {
-                    Some(ev) => d.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(d) = self.add_layout.as_mut() else {
+            return Reply::none();
         };
+        let ev = dialog_input(&mut d.form, &ev, ctx);
+        let out = d.event(ev);
         match out {
             layoutdlg::Outcome::None => Reply::none(),
             layoutdlg::Outcome::Redraw => Reply::redraw(),

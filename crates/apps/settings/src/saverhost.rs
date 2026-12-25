@@ -2,7 +2,7 @@ use crate::registry::Page;
 use crate::wake::landed;
 use crate::{SettingsApp, saverdlg, saverpage, take, wallpapers};
 use repriseapp::decode::Decoders;
-use repriseapp::keys::form_input;
+use repriseapp::keys::dialog_input;
 use repriseapp::{Ctx, Event, Reply};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
@@ -16,22 +16,11 @@ pub(crate) enum Photos {
 
 impl SettingsApp {
     pub(crate) fn saver_dlg_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
-        let out = {
-            let Some(d) = self.saver_dlg.as_mut() else {
-                return Reply::none();
-            };
-            match ev {
-                Event::CloseRequest => saverdlg::Outcome::Cancel,
-                Event::Blink => {
-                    d.form.blink(ctx.caret_on);
-                    return Reply::redraw();
-                }
-                ev => match form_input(&mut d.form, &ev, ctx) {
-                    Some(ev) => d.event(ev),
-                    None => return Reply::none(),
-                },
-            }
+        let Some(d) = self.saver_dlg.as_mut() else {
+            return Reply::none();
         };
+        let ev = dialog_input(&mut d.form, &ev, ctx);
+        let out = d.event(ev);
         self.saver_outcome(out)
     }
 

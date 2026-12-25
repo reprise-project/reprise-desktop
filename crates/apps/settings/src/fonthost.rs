@@ -5,7 +5,7 @@ use crate::SettingsApp;
 use crate::pages::{FONT_BROWSE, SHELL_DLG_BROWSE};
 use crate::registry::Page;
 use repriseapp::fontdlg::{self, Outcome, Sample};
-use repriseapp::keys::form_input;
+use repriseapp::keys::dialog_input;
 use repriseapp::{Ctx, Event, Reply};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::fontdlg as kit;
@@ -109,17 +109,7 @@ impl SettingsApp {
         let Some(d) = self.font_dlg.as_mut() else {
             return Reply::none();
         };
-        let out = match ev {
-            Event::CloseRequest => form::Event::Cancel,
-            Event::Blink => {
-                d.form.blink(ctx.caret_on);
-                return Reply::redraw();
-            }
-            ev => match form_input(&mut d.form, &ev, ctx) {
-                Some(out) => out,
-                None => return Reply::none(),
-            },
-        };
+        let out = dialog_input(&mut d.form, &ev, ctx);
         match fontdlg::outcome(&mut d.form, &mut d.sample, out) {
             Outcome::None => Reply::none(),
             Outcome::Redraw | Outcome::BadSize => Reply::redraw(),

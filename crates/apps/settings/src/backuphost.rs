@@ -61,14 +61,14 @@ impl SettingsApp {
 
     /// `yes` and Cancel under `said`, with the button at `default` as the default.
     fn question(&mut self, said: Message, yes: String, default: usize, then: Then) {
-        let msg = MsgBox::ask(tr!("lib-reprise-settings"), said, self.display.icon.clone())
+        let icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
+        let msg = MsgBox::ask(tr!("lib-reprise-settings"), said, icon)
             .buttons(vec![yes, reprisekit::kit_tr!("cancel")], default);
         self.asking.ask(msg, then);
     }
 
     pub(crate) fn ask_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
-        let theme = self.dialog_theme(&ctx.theme);
-        match self.asking.event(win, &ev, &self.dialog_text, &theme) {
+        match self.asking.event(win, &ev, &ctx.text, &ctx.forms()) {
             Answer::Closed(then, button) => {
                 if button == Some(0) {
                     self.carry_out(then);
