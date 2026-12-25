@@ -193,8 +193,20 @@ pub fn set_open_here(
         !(t.get("from_menu").and_then(Item::as_bool) == Some(true)
             && t.get("app_id").and_then(Item::as_str) == Some(app_id))
     });
-    if let Some(r) = rule {
-        rules.push(r.to_table());
+    if let Some(r) = rule.cloned() {
+        let pair = |(a, b): (i32, i32)| [i64::from(a), i64::from(b)];
+        let rule = repriseconf::config::file::FileWindowRule {
+            app_id: r.app_id,
+            size: r.size.map(pair),
+            position: r.position.map(pair),
+            output: r.output,
+            state: r.state.map(|s| s.name().into()),
+            always_on_top: r.always_on_top,
+            sticky: r.sticky,
+            from_menu: true,
+            ..Default::default()
+        };
+        rules.push(rule.table());
     }
     if rules.is_empty() {
         doc.remove("window_rules");

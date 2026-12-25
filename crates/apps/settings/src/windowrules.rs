@@ -2,8 +2,9 @@
 //! came from, so its comments and the keys the page does not know stay.
 
 use crate::startmenu::{array, in_blocks, keep_head, paired, set_tables, tables};
+pub use repriseconf::config::file::FileWindowRule as Rule;
 use repriseconf::{Key, key as k};
-use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value, value};
+use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
 pub const KEY: Key = k("", "window_rules");
 
@@ -21,25 +22,6 @@ const KEYS: [&str; 11] = [
     "tab_group",
     "from_menu",
 ];
-
-/// `None` is a key the table leaves out.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Rule {
-    pub app_id: String,
-    pub title: Option<String>,
-    pub size: Option<[i64; 2]>,
-    pub position: Option<[i64; 2]>,
-    pub output: Option<String>,
-    /// One of the compositor's states: normal, maximized, minimized or fullscreen.
-    pub state: Option<String>,
-    /// 1-based, as the file counts.
-    pub desktop: Option<i64>,
-    pub always_on_top: Option<bool>,
-    pub sticky: Option<bool>,
-    pub tab_group: Option<String>,
-    /// Always Open Here's own rule, which the window menu replaces and removes.
-    pub from_menu: bool,
-}
 
 /// A table without an `app_id` reads as one with an empty one.
 pub fn read(doc: &DocumentMut) -> Vec<Rule> {
@@ -71,42 +53,6 @@ fn read_rule(t: &dyn TableLike) -> Rule {
         tab_group: text("tab_group"),
         from_menu: flag("from_menu") == Some(true),
     }
-}
-
-fn table(r: &Rule) -> Table {
-    let mut t = Table::new();
-    let pair = |[a, b]: [i64; 2]| value(Array::from_iter([a, b]));
-    t["app_id"] = value(&r.app_id);
-    if let Some(v) = &r.title {
-        t["title"] = value(v);
-    }
-    if let Some(v) = r.size {
-        t["size"] = pair(v);
-    }
-    if let Some(v) = r.position {
-        t["position"] = pair(v);
-    }
-    if let Some(v) = &r.output {
-        t["output"] = value(v);
-    }
-    if let Some(v) = &r.state {
-        t["state"] = value(v);
-    }
-    if let Some(v) = r.desktop {
-        t["desktop"] = value(v);
-    }
-    for (name, v) in [("always_on_top", r.always_on_top), ("sticky", r.sticky)] {
-        if let Some(v) = v {
-            t[name] = value(v);
-        }
-    }
-    if let Some(v) = &r.tab_group {
-        t["tab_group"] = value(v);
-    }
-    if r.from_menu {
-        t["from_menu"] = value(true);
-    }
-    t
 }
 
 /// `want`, edited from `base`, over what the file reads now (`have`): a rule added or removed
@@ -191,8 +137,8 @@ pub fn write(doc: &mut DocumentMut, want: &[Rule], base: &[Rule], have: &[Rule])
                 t.set_position(None);
                 t
             }
-            Some(j) => merged(&old[*j], table(w)),
-            None => table(w),
+            Some(j) => merged(&old[*j], w.table()),
+            None => w.table(),
         })
         .collect();
     keep_head(&old, &from, &mut out);
@@ -372,7 +318,7 @@ restore = false   # keep
         want.push(rule("kitty"));
         let menu = Rule { from_menu: true, ..rule("firefox") };
         let mut doc: DocumentMut = FILE.parse().unwrap();
-        doc["window_rules"].as_array_of_tables_mut().unwrap().push(table(&menu));
+        doc["window_rules"].as_array_of_tables_mut().unwrap().push(menu.table());
         let have = read(&doc);
         write(&mut doc, &want, &base, &have);
         let ids: Vec<String> = read(&doc).into_iter().map(|r| r.app_id).collect();

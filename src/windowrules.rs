@@ -64,45 +64,6 @@ impl WindowRule {
             ..WindowRule::default()
         }
     }
-
-    /// The rule as a `[[window_rules]]` table, with only the keys it sets.
-    pub fn to_table(&self) -> toml_edit::Table {
-        use toml_edit::{Array, value};
-        let pair = |(a, b): (i32, i32)| value(Array::from_iter([i64::from(a), i64::from(b)]));
-        let mut t = toml_edit::Table::new();
-        t["app_id"] = value(&self.app_id);
-        if let Some(s) = &self.title {
-            t["title"] = value(s);
-        }
-        if let Some(s) = self.size {
-            t["size"] = pair(s);
-        }
-        if let Some(p) = self.position {
-            t["position"] = pair(p);
-        }
-        if let Some(o) = &self.output {
-            t["output"] = value(o);
-        }
-        if let Some(s) = self.state {
-            t["state"] = value(s.name());
-        }
-        if let Some(d) = self.desktop {
-            t["desktop"] = value(d as i64 + 1);
-        }
-        if let Some(on) = self.always_on_top {
-            t["always_on_top"] = value(on);
-        }
-        if let Some(on) = self.sticky {
-            t["sticky"] = value(on);
-        }
-        if let Some(g) = &self.tab_group {
-            t["tab_group"] = value(g);
-        }
-        if self.from_menu {
-            t["from_menu"] = value(true);
-        }
-        t
-    }
 }
 
 pub fn has_open_here(rules: &[WindowRule], app_id: &str) -> bool {

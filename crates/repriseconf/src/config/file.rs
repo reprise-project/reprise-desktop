@@ -249,7 +249,7 @@ pub enum AutoFlag {
     Word(String),
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct FileWindowRule {
     pub app_id: String,
@@ -257,12 +257,56 @@ pub struct FileWindowRule {
     pub size: Option<[i64; 2]>,
     pub position: Option<[i64; 2]>,
     pub output: Option<String>,
+    /// One of the compositor's states: normal, maximized, minimized or fullscreen.
     pub state: Option<String>,
+    /// 1-based.
     pub desktop: Option<i64>,
     pub always_on_top: Option<bool>,
     pub sticky: Option<bool>,
     pub tab_group: Option<String>,
-    pub from_menu: Option<bool>,
+    /// Always Open Here's own rule, which the window menu replaces and removes.
+    #[serde(default)]
+    pub from_menu: bool,
+}
+
+impl FileWindowRule {
+    /// Only the keys that are set.
+    pub fn table(&self) -> toml_edit::Table {
+        use toml_edit::value;
+        let mut t = toml_edit::Table::new();
+        let pair = |[a, b]: [i64; 2]| value(toml_edit::Array::from_iter([a, b]));
+        t["app_id"] = value(&self.app_id);
+        if let Some(v) = &self.title {
+            t["title"] = value(v);
+        }
+        if let Some(v) = self.size {
+            t["size"] = pair(v);
+        }
+        if let Some(v) = self.position {
+            t["position"] = pair(v);
+        }
+        if let Some(v) = &self.output {
+            t["output"] = value(v);
+        }
+        if let Some(v) = &self.state {
+            t["state"] = value(v);
+        }
+        if let Some(v) = self.desktop {
+            t["desktop"] = value(v);
+        }
+        for (name, v) in [("always_on_top", self.always_on_top), ("sticky", self.sticky)] {
+            if let Some(v) = v {
+                t[name] = value(v);
+            }
+        }
+        if let Some(v) = &self.tab_group {
+            t["tab_group"] = value(v);
+        }
+        if self.from_menu {
+            t["from_menu"] = value(true);
+        }
+        t
+    }
 }
 
 #[derive(Deserialize, Default)]
