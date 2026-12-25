@@ -193,7 +193,7 @@ impl Sampler {
             drm_fds: HashMap::new(),
             proc_gpu: false,
             nested_pids: std::fs::read_to_string(root.join("proc/self/status"))
-                .is_ok_and(|s| nested_pids(&s)),
+                .is_ok_and(|s| crate::procfs::parse_status(&s).nested),
         }
     }
 
@@ -448,13 +448,6 @@ fn nvml_cards(gpus: &[GpuReading], wanted: bool) -> Vec<String> {
         .filter(|g| g.card.driver == "nvidia" && !g.asleep)
         .filter_map(|g| g.card.pci.clone())
         .collect()
-}
-
-/// `NSpid` lists a pid per namespace level.
-fn nested_pids(status: &str) -> bool {
-    (status.lines())
-        .find_map(|l| l.strip_prefix("NSpid:"))
-        .is_some_and(|v| v.split_whitespace().count() > 1)
 }
 
 /// `prev` and `now` are `secs` apart.

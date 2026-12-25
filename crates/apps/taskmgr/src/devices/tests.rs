@@ -144,13 +144,6 @@ fn nvml_lists_processes_only_on_awake_nvidia_cards_and_only_when_wanted() {
 }
 
 #[test]
-fn a_pid_namespace_is_nested_when_nspid_lists_more_than_one_pid() {
-    assert!(!nested_pids("Name:\tx\nNSpid:\t4242\n"));
-    assert!(nested_pids("Name:\tx\nNSpid:\t4242\t17\n"));
-    assert!(!nested_pids("Name:\tx\n"));
-}
-
-#[test]
 fn devices_are_looked_for_again_only_after_the_rescan_interval() {
     let root = tempfile::tempdir().unwrap();
     let r = root.path();

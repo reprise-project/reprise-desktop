@@ -4,6 +4,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+use reprise_taskmgr_helper::procread::socket_inode;
 use repriseapp::detailslist::List;
 use repriseapp::keys::dialog_key;
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, Event, PointerInput};
@@ -20,7 +21,7 @@ use super::read::{FdKind, Got, OpenFile, Thread, printable};
 use super::{Sheet, Tab, percent, state_text};
 use crate::columns::turned;
 use crate::sample::share;
-use crate::sockets::{Proto, socket_inode};
+use crate::sockets::Proto;
 
 /// In the page's 100% coordinates.
 pub(super) const LIST: Rect = Rect::new(15, 40, 331, 364);

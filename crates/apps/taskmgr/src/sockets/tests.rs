@@ -100,13 +100,6 @@ fn a_request_asks_sock_diag_to_dump_every_state_with_tcp_info() {
     assert_eq!(u32_at(&r, 20), u32::MAX);
 }
 
-#[test]
-fn an_fd_link_names_its_socket_inode() {
-    assert_eq!(socket_inode(b"socket:[3611890]"), Some(3_611_890));
-    assert_eq!(socket_inode(b"pipe:[12]"), None);
-    assert_eq!(socket_inode(b"/dev/null"), None);
-}
-
 fn proc_root(procs: &[(i32, Option<&[u64]>)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     for &(pid, socks) in procs {

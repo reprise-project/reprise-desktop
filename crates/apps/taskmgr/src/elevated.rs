@@ -17,16 +17,16 @@ use std::time::{Duration, Instant};
 
 pub use reprise_taskmgr_helper::privs::Run;
 use reprise_taskmgr_helper::privs::{Ends, MAX_TARGETS, Target};
+use reprise_taskmgr_helper::procread::socket_inode;
 use reprise_taskmgr_helper::proto::{
-    self, Ended, FactsReply, Fields, GREETING, Request, Signal, SocketOwner,
+    self, Ended, FactsReply, Fields, GREETING, Io, Request, Signal, SocketOwner,
 };
 use reprisefs::pkexec;
 
-use crate::details::read::{Got, OpenFile, Reading, Rollup, fd_kind, printable};
-use crate::procfs::{self, IoBytes};
+use crate::details::read::{Got, OpenFile, Reading, fd_kind, printable};
+use crate::procfs;
 use crate::sample::Key;
 use crate::sample::watch::Sockets;
-use crate::sockets::socket_inode;
 
 /// How long a stopped helper has to exit before pkexec is killed.
 const STOP_WAIT: Duration = Duration::from_secs(2);
@@ -340,11 +340,11 @@ impl Reader {
     }
 
     /// `slot` is what [`Link::hold`] gave, None while the helper is out.
-    pub fn io(&self, slot: &mut Option<Helper>, pid: i32) -> Option<IoBytes> {
+    pub fn io(&self, slot: &mut Option<Helper>, pid: i32) -> Option<Io> {
         procfs::read_io(&self.root, pid).or_else(|| {
             let got = self.link.as_ref()?.ask(slot, |h| h.facts(pid, Fields::IO))?;
             let FactsReply::Found(f) = got else { return None };
-            f.io.map(|io| IoBytes { read: io.read_bytes, write: io.write_bytes })
+            f.io
         })
     }
 
@@ -472,15 +472,10 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
         r.cwd = Got::Value(path(cwd));
     }
     if let (Got::Denied, Some(io)) = (&r.io, f.io) {
-        r.io = Got::Value(IoBytes { read: io.read_bytes, write: io.write_bytes });
+        r.io = Got::Value(io);
     }
     if let (Some(Got::Denied), Some(m)) = (&r.rollup, f.memory) {
-        r.rollup = Some(Got::Value(Rollup {
-            rss: m.rss,
-            pss: m.pss,
-            private: m.private_clean.saturating_add(m.private_dirty),
-            shared: m.shared_clean.saturating_add(m.shared_dirty),
-        }));
+        r.rollup = Some(Got::Value(m));
     }
     if let (Got::Denied, Some(files)) = (&r.files, f.files) {
         let files = (files.into_iter())
@@ -490,7 +485,7 @@ pub fn with_facts(r: &mut Reading, f: proto::Facts, sockets: Option<&Sockets>) {
                     .and_then(|(s, inode)| s.get(inode).cloned());
                 Some(OpenFile {
                     fd: i32::try_from(o.fd).ok()?,
-                    kind: fd_kind(&target, || (o.file_type != 0).then_some(o.file_type)),
+                    kind: fd_kind(&target, || o.file_type),
                     target: printable(&target),
                     socket,
                 })
@@ -692,8 +687,8 @@ pub(crate) mod tests {
         fill((9, 77), &mut got);
         assert_eq!(got.exe, Got::Value(program));
         assert_eq!(got.cwd, Got::Value("/".into()));
-        assert_eq!(got.io, Got::Value(IoBytes { read: 4096, write: 8192 }));
-        let split = Rollup { rss: 300, pss: 200, private: 120, shared: 15 };
+        assert_eq!(got.io, Got::Value(Io { read_bytes: 4096, write_bytes: 8192 }));
+        let split = proto::Memory { rss: 300, pss: 200, private: 120, shared: 15 };
         assert_eq!(got.rollup, Some(Got::Value(split)));
         let Got::Value(files) = &got.files else {
             panic!("the helper lists its files");
@@ -1078,8 +1073,8 @@ pub(crate) mod tests {
         r.set_helper(Some(served(roots.path())));
         let link = r.link().unwrap();
         let slot = &mut *link.hold(false).unwrap();
-        assert_eq!(r.io(slot, 5), Some(IoBytes { read: 1, write: 2 }));
-        let root = Some(IoBytes { read: 4096, write: 8192 });
+        assert_eq!(r.io(slot, 5), Some(Io { read_bytes: 1, write_bytes: 2 }));
+        let root = Some(Io { read_bytes: 4096, write_bytes: 8192 });
         assert_eq!(r.io(slot, 9), root);
         assert!(!r.take_lost());
         let (ours_end, theirs) = UnixStream::pair().unwrap();

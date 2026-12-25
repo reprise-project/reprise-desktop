@@ -7,13 +7,14 @@ use std::time::{Duration, Instant};
 
 pub mod watch;
 
+use reprise_taskmgr_helper::proto;
 use reprisebus::peer::Placement;
 use reprisebus::tray::AppWindow;
 
 use crate::details::read::{Reader, Reading, placement_of};
 use crate::devices;
 use crate::elevated;
-use crate::procfs::{self, CpuTimes, IoBytes, MemInfo};
+use crate::procfs::{self, CpuTimes, MemInfo};
 use crate::roles::Role;
 use crate::scopes::{self, Scope};
 use crate::sockets;
@@ -176,7 +177,7 @@ pub struct Sampler {
     /// Empty marks no process as Reprise's.
     install_dirs: Vec<PathBuf>,
     /// Each process's storage bytes at the last reading.
-    io: HashMap<Key, IoBytes>,
+    io: HashMap<Key, proto::Io>,
     pub elevated: elevated::Reader,
     at: Option<Instant>,
     /// Disks, adapters, GPUs and sensors; None reads only processes, CPU and memory.
@@ -335,14 +336,14 @@ impl Sampler {
             let io_row = bytes.map(|now| {
                 io.insert(key, now);
                 let was = self.io.get(&key).zip(secs);
-                let rate = |then: fn(&IoBytes) -> u64| {
+                let rate = |then: fn(&proto::Io) -> u64| {
                     was.map_or(0, |(p, s)| (then(&now).saturating_sub(then(p)) as f64 / s) as u64)
                 };
                 Io {
-                    read_rate: rate(|b| b.read),
-                    write_rate: rate(|b| b.write),
-                    read: now.read,
-                    write: now.write,
+                    read_rate: rate(|b| b.read_bytes),
+                    write_rate: rate(|b| b.write_bytes),
+                    read: now.read_bytes,
+                    write: now.write_bytes,
                 }
             });
             if reprise.is_none() && procfs::is_reprise(Path::new(&cmdline.argv0), dirs) {

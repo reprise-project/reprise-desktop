@@ -8,6 +8,7 @@ pub mod read;
 
 use std::time::Instant;
 
+use reprise_taskmgr_helper::proto::Io;
 use repriseapp::WinId;
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::propsheet::{self, PropSheet};
@@ -15,7 +16,6 @@ use reprisekit::raster::Rect;
 use reprisekit::text::escape_mnemonic;
 use reprisekit::tr;
 
-use crate::procfs::IoBytes;
 use crate::sample::{Key, ProcRow};
 use read::{Got, Reading, Sandbox};
 
@@ -92,7 +92,7 @@ pub struct Sheet {
     /// Opened by its link.
     parent: Option<Key>,
     /// At the last reading, for the rates.
-    io: Option<(Instant, IoBytes)>,
+    io: Option<(Instant, Io)>,
     lists: lists::Lists,
 }
 
@@ -208,7 +208,9 @@ impl Sheet {
             (Some((then, prev)), Got::Value(io)) => {
                 let secs = now.saturating_duration_since(then).as_secs_f64();
                 let rate = |a: u64, b: u64| (a.saturating_sub(b) as f64 / secs) as u64;
-                (secs > 0.0).then(|| (rate(io.read, prev.read), rate(io.write, prev.write)))
+                (secs > 0.0).then(|| {
+                    (rate(io.read_bytes, prev.read_bytes), rate(io.write_bytes, prev.write_bytes))
+                })
             }
             _ => None,
         };
@@ -236,7 +238,7 @@ impl Sheet {
         p.set_text("swap", &kb(r.status.swap));
         p.set_text("peak", &kb(r.status.peak));
         p.set_text("faults", &tr!("details-faults-value", minor = r.minflt, major = r.majflt));
-        let io = |total: fn(&IoBytes) -> u64, rate: u64| {
+        let io = |total: fn(&Io) -> u64, rate: u64| {
             got(&r.io, |io| {
                 tr!(
                     "details-io-value",
@@ -245,8 +247,8 @@ impl Sheet {
                 )
             })
         };
-        p.set_text("disk_read", &io(|io| io.read, read_rate));
-        p.set_text("disk_write", &io(|io| io.write, write_rate));
+        p.set_text("disk_read", &io(|io| io.read_bytes, read_rate));
+        p.set_text("disk_write", &io(|io| io.write_bytes, write_rate));
         let oom = r.oom_score.map(|s| crate::count_text(u64::from(s)));
         p.set_text("oom", &oom.unwrap_or_default());
         let open = self.list_tab();

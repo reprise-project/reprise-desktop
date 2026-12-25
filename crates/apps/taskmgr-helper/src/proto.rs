@@ -9,7 +9,7 @@
 use std::io::{self, Read, Write};
 
 /// Holds the protocol's version, on which both sides agree when they come from one build.
-pub const GREETING: [u8; 8] = *b"RTMH\x06\0\0\0";
+pub const GREETING: [u8; 8] = *b"RTMH\x07\0\0\0";
 pub const REQUEST_LEN: usize = 16;
 pub const MAX_REPLY: usize = 32 << 20;
 /// The kernel's `PATH_MAX`.
@@ -118,32 +118,21 @@ impl Request {
     }
 }
 
-/// `/proc/<pid>/io`'s counters.
+/// Read from and written to storage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Io {
-    pub rchar: u64,
-    pub wchar: u64,
-    pub syscr: u64,
-    pub syscw: u64,
     pub read_bytes: u64,
     pub write_bytes: u64,
-    pub cancelled_write_bytes: u64,
 }
 
-/// `/proc/<pid>/smaps_rollup`'s sizes, in KiB.
+/// In KiB: resident, its proportional share, and the resident pages it maps alone and with other
+/// processes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Memory {
     pub rss: u64,
     pub pss: u64,
-    pub pss_anon: u64,
-    pub pss_file: u64,
-    pub pss_shmem: u64,
-    pub shared_clean: u64,
-    pub shared_dirty: u64,
-    pub private_clean: u64,
-    pub private_dirty: u64,
-    pub swap: u64,
-    pub swap_pss: u64,
+    pub private: u64,
+    pub shared: u64,
 }
 
 /// `target` is what the `/proc/<pid>/fd` link reads: a path, or a kind and inode such as
@@ -275,80 +264,6 @@ impl Parse<'_> {
     }
 }
 
-impl Io {
-    fn fields(&self) -> [u64; 7] {
-        [
-            self.rchar,
-            self.wchar,
-            self.syscr,
-            self.syscw,
-            self.read_bytes,
-            self.write_bytes,
-            self.cancelled_write_bytes,
-        ]
-    }
-
-    fn from_fields(f: [u64; 7]) -> Io {
-        let [rchar, wchar, syscr, syscw, read_bytes, write_bytes, cancelled_write_bytes] = f;
-        Io { rchar, wchar, syscr, syscw, read_bytes, write_bytes, cancelled_write_bytes }
-    }
-}
-
-impl Memory {
-    fn fields(&self) -> [u64; 11] {
-        [
-            self.rss,
-            self.pss,
-            self.pss_anon,
-            self.pss_file,
-            self.pss_shmem,
-            self.shared_clean,
-            self.shared_dirty,
-            self.private_clean,
-            self.private_dirty,
-            self.swap,
-            self.swap_pss,
-        ]
-    }
-
-    fn from_fields(f: [u64; 11]) -> Memory {
-        let [
-            rss,
-            pss,
-            pss_anon,
-            pss_file,
-            pss_shmem,
-            shared_clean,
-            shared_dirty,
-            private_clean,
-            private_dirty,
-            swap,
-            swap_pss,
-        ] = f;
-        Memory {
-            rss,
-            pss,
-            pss_anon,
-            pss_file,
-            pss_shmem,
-            shared_clean,
-            shared_dirty,
-            private_clean,
-            private_dirty,
-            swap,
-            swap_pss,
-        }
-    }
-}
-
-fn u64s<const N: usize>(p: &mut Parse) -> io::Result<[u64; N]> {
-    let mut v = [0; N];
-    for x in &mut v {
-        *x = p.u64()?;
-    }
-    Ok(v)
-}
-
 impl FactsReply {
     pub fn encode(&self) -> Vec<u8> {
         let mut b = Body::default();
@@ -357,8 +272,12 @@ impl FactsReply {
             return b.0;
         };
         b.u8(1);
-        b.present(&f.io, |b, io| io.fields().into_iter().for_each(|v| b.u64(v)));
-        b.present(&f.memory, |b, m| m.fields().into_iter().for_each(|v| b.u64(v)));
+        b.present(&f.io, |b, io| {
+            [io.read_bytes, io.write_bytes].into_iter().for_each(|v| b.u64(v))
+        });
+        b.present(&f.memory, |b, m| {
+            [m.rss, m.pss, m.private, m.shared].into_iter().for_each(|v| b.u64(v));
+        });
         b.present(&f.exe, |b, p| b.bytes(p));
         b.present(&f.cwd, |b, p| b.bytes(p));
         b.present(&f.files, |b, files| {
@@ -379,8 +298,10 @@ impl FactsReply {
             return Ok(FactsReply::Gone);
         }
         let facts = Facts {
-            io: p.present(|p| u64s(p).map(Io::from_fields))?,
-            memory: p.present(|p| u64s(p).map(Memory::from_fields))?,
+            io: p.present(|p| Ok(Io { read_bytes: p.u64()?, write_bytes: p.u64()? }))?,
+            memory: p.present(|p| {
+                Ok(Memory { rss: p.u64()?, pss: p.u64()?, private: p.u64()?, shared: p.u64()? })
+            })?,
             exe: p.present(|p| p.bytes(MAX_PATH))?,
             cwd: p.present(|p| p.bytes(MAX_PATH))?,
             files: p.present(|p| {
@@ -520,16 +441,8 @@ mod tests {
 
     fn facts() -> Facts {
         Facts {
-            io: Some(Io {
-                rchar: 1,
-                wchar: 2,
-                syscr: 3,
-                syscw: 4,
-                read_bytes: 4096,
-                write_bytes: 8192,
-                cancelled_write_bytes: 7,
-            }),
-            memory: Some(Memory { rss: 10, pss: 9, swap: 3, ..Memory::default() }),
+            io: Some(Io { read_bytes: 4096, write_bytes: 8192 }),
+            memory: Some(Memory { rss: 10, pss: 9, private: 7, shared: 3 }),
             exe: Some(b"/usr/bin/sshd".to_vec()),
             cwd: None,
             files: Some(vec![

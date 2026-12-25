@@ -11,6 +11,8 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use reprise_taskmgr_helper::procread::socket_inode;
+
 use crate::sample::Key;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -333,11 +335,6 @@ pub fn list() -> io::Result<Vec<Socket>> {
         }
     }
     Ok(out)
-}
-
-/// The inode of a `/proc/<pid>/fd` link to a socket, `socket:[N]`.
-pub fn socket_inode(link: &[u8]) -> Option<u64> {
-    std::str::from_utf8(link.strip_prefix(b"socket:[")?.strip_suffix(b"]")?).ok()?.parse().ok()
 }
 
 /// None where the `fd` folder is unreadable (another user's process) or the process is gone.
