@@ -419,21 +419,7 @@ fn laid(theme: &Theme, l: &LogonLayout) -> Laid {
     Laid { button_w, rows: rows.max(NOTICE_ROWS) }
 }
 
-/// `c` covers `l.output` at scale `s` and starts clear: the host lays it over the wallpaper, or the
-/// desktop colour under a High Contrast scheme.
-/// `theme` is the output's (`Theme::scaled(s)`) and `text` its renderer.
-pub fn draw(
-    c: &mut Canvas,
-    m: &Logon,
-    l: &LogonLayout,
-    theme: &Theme,
-    text: &TextRenderer,
-    s: i32,
-) {
-    draw_shown(c, m, l, theme, text, s, Show::All);
-}
-
-/// [`draw`] limited to `show`. The picture frames go on last, so a frame drawn with
+/// `c` covers `l.output` at scale `s` and starts clear. The picture frames go on last, so
 /// [`draw_frame`] over `Show::AllBut` its part gives the whole screen.
 pub fn draw_shown(
     c: &mut Canvas,

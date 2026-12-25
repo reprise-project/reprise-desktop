@@ -127,7 +127,7 @@ fn drawn_in(
     let l = layout(m, &theme, &text, OUTPUT);
     let mut c = Canvas::new((OUTPUT.width * s) as u32, (OUTPUT.height * s) as u32);
     c.set_preedit(preedit);
-    draw(&mut c, m, &l, &theme, text.for_output(s), s);
+    draw_shown(&mut c, m, &l, &theme, text.for_output(s), s, Show::All);
     (c, l)
 }
 

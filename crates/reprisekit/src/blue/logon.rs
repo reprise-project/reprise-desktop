@@ -458,37 +458,14 @@ pub fn go(state: State, d: i32) -> Canvas {
     })
 }
 
-fn field_box(fill: Color, rim: Color, w: i32, h: i32, d: i32) -> Canvas {
+/// `fill` inside a one design px `rim`, its corners `r` design px round.
+fn ringed_box(fill: Px, rim: Px, (w, h): (i32, i32), r: f64, d: i32) -> Canvas {
     let k = f64::from(d);
     let (fw, fh) = (f64::from(w) * k, f64::from(h) * k);
     shape::draw(w, h, d, |x, y| {
-        let outer = rounded(x, y, fw, fh, FIELD_R * k);
-        let inner = rounded(x - k, y - k, fw - 2.0 * k, fh - 2.0 * k, (FIELD_R - 1.0) * k);
-        shares(&[(solid(rim), outer - inner), (solid(fill), inner)])
-    })
-}
-
-/// A clear box inside a `rim`: marks the now-playing strip's text as the player's.
-fn rim_box(rim: Color, w: i32, h: i32, d: i32) -> Canvas {
-    let k = f64::from(d);
-    let (fw, fh) = (f64::from(w) * k, f64::from(h) * k);
-    shape::draw(w, h, d, |x, y| {
-        let outer = rounded(x, y, fw, fh, FIELD_R * k);
-        let inner = rounded(x - k, y - k, fw - 2.0 * k, fh - 2.0 * k, (FIELD_R - 1.0) * k);
-        shape::scale(solid(rim), outer - inner)
-    })
-}
-
-fn badge_box(fill: Color, ring: Option<Color>, d: i32) -> Canvas {
-    let k = f64::from(d);
-    let n = f64::from(BADGE) * k;
-    shape::draw(BADGE, BADGE, d, |x, y| {
-        let outer = rounded(x, y, n, n, BADGE_R * k);
-        let Some(ring) = ring else {
-            return shape::scale(solid(fill), outer);
-        };
-        let inner = rounded(x - k, y - k, n - 2.0 * k, n - 2.0 * k, (BADGE_R - 1.0) * k);
-        shares(&[(solid(ring), outer - inner), (solid(fill), inner)])
+        let outer = rounded(x, y, fw, fh, r * k);
+        let inner = rounded(x - k, y - k, fw - 2.0 * k, fh - 2.0 * k, (r - 1.0) * k);
+        shares(&[(rim, outer - inner), (fill, inner)])
     })
 }
 
@@ -518,7 +495,7 @@ impl Pen<'_> {
     fn line(&self, c: &mut Canvas, r: Rect, text: &str, bold: bool, px: u32, align: Align) {
         let r = self.at(r);
         let shown = self.text.ellipsize(text, r.width, bold, px);
-        self.put(self.text.pinned(shown.lang), c, r, &shown.text, bold, px, align);
+        self.text.pinned(shown.lang).draw(c, r, &shown.text, bold, self.ink, align, px);
     }
 
     /// Cut to fit on its words, its access key underlined while `keys`.
@@ -527,20 +504,6 @@ impl Pen<'_> {
         let (with, marked) = fitted_label(self.text, label, r.width, self.px);
         let marked = Cues { focus: false, keys }.label(&marked);
         with.draw_marked(c, r, &marked, false, self.ink, Align::Left, self.px, self.s);
-    }
-
-    #[expect(clippy::too_many_arguments)]
-    fn put(
-        &self,
-        with: &TextRenderer,
-        c: &mut Canvas,
-        r: Rect,
-        text: &str,
-        bold: bool,
-        px: u32,
-        align: Align,
-    ) {
-        with.draw(c, r, text, bold, self.ink, align, px);
     }
 
     fn wrapped(&self, msg: &str, w: i32, room: usize) -> Vec<Cut<'static>> {
@@ -557,7 +520,7 @@ impl Pen<'_> {
     ) {
         for (i, line) in lines.iter().enumerate() {
             let r = self.at(Rect::new(x, y + i as i32 * k.line, w, k.line));
-            self.put(self.text.pinned(line.lang), c, r, &line.text, false, self.px, align);
+            self.text.pinned(line.lang).draw(c, r, &line.text, false, self.ink, align, self.px);
         }
     }
 }
@@ -579,20 +542,8 @@ pub fn plan(change: Change) -> Option<Plan> {
     }
 }
 
-/// `c` covers `l.output` at scale `s`; `theme` is the output's (`Theme::scaled(s)`) in a Blue
-/// scheme, and `text` its renderer.
-pub fn draw(
-    c: &mut Canvas,
-    m: &Logon,
-    l: &LogonLayout,
-    theme: &Theme,
-    text: &TextRenderer,
-    s: i32,
-) {
-    draw_shown(c, m, l, theme, text, s, Show::All);
-}
-
-/// [`draw`] limited to `show`; Blue moves no picture frame, so `Show::AllBut` draws it all.
+/// `c` covers `l.output` at scale `s`; `theme` is the output's, in a Blue scheme. Blue moves no
+/// picture frame, so `Show::AllBut` draws it all.
 pub fn draw_shown(
     c: &mut Canvas,
     m: &Logon,
@@ -647,7 +598,8 @@ fn draw_titled(
         if let (Some(np), Some(frame)) = (&m.media, l.media) {
             let at = pen.at(frame);
             if c.reaches(at) {
-                let rim = rim_box(sc.welcome_tile_frame, frame.width, frame.height, s);
+                let rim = solid(sc.welcome_tile_frame);
+                let rim = ringed_box(CLEAR, rim, (frame.width, frame.height), FIELD_R, s);
                 c.blit_over(at.x, at.y, &rim);
             }
             let strip = frame.inset(theme.text.len(media::PAD));
@@ -767,7 +719,7 @@ fn draw_logo(c: &mut Canvas, f: &Frame, k: Lines, pen: &Pen) {
     let word_w = t.measure(MARK, spec.bold, mark_px);
     let word = pen.at(Rect::new(right, top, 0, k.mark));
     let word = Rect::new(word.x - word_w, word.y, word_w, word.height);
-    pen.put(t, c, word, MARK, spec.bold, mark_px, Align::Left);
+    t.draw(c, word, MARK, spec.bold, pen.ink, Align::Left, mark_px);
     let logo_x = word.x - (LOGO_GAP + LOGO) * s;
     let logo_y = word.y + (word.height - LOGO * s) / 2;
     logo::draw_any(c, logo_x, logo_y, LOGO * s, pen.ink);
@@ -919,7 +871,8 @@ fn draw_password_row(
     if let (Some(short), Some(b)) = (&m.layout, l.rect(Part::Layout)) {
         let at = pen.at(b);
         let ring = (m.focus == Part::Layout).then_some(pen.ink);
-        c.blit_over(at.x, at.y, &badge_box(sc.welcome_band, ring, s));
+        let (band, ring) = (solid(sc.welcome_band), solid(ring.unwrap_or(sc.welcome_band)));
+        c.blit_over(at.x, at.y, &ringed_box(band, ring, (BADGE, BADGE), BADGE_R, s));
         let px = pen.u.base_px(pen.px);
         pen.text.draw(c, at, short, false, pen.ink, Align::Center, px);
     }
@@ -972,7 +925,8 @@ fn draw_field(
         _ => m.password.clone(),
     };
     let fill = if edit.is_read_only() { cs.button_face } else { cs.window };
-    c.blit_over(at.x, at.y, &field_box(fill, sc.edit_border.normal.rim, r.width, r.height, s));
+    let rim = solid(sc.edit_border.normal.rim);
+    c.blit_over(at.x, at.y, &ringed_box(solid(fill), rim, (r.width, r.height), FIELD_R, s));
     let inner =
         Rect::new(at.x + FIELD_PAD * s, at.y + s, at.width - 2 * FIELD_PAD * s, at.height - 2 * s);
     let p = Paint { s, ..theme.paint() };
