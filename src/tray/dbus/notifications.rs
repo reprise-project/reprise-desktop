@@ -1,12 +1,12 @@
 use super::decoders::Decoders;
 use super::item::{DECODERS, icon_ref, owner_pid};
-use super::{Apps, Events, Icons, lock};
+use super::{Icons, Kept, lock};
 use crate::tray::{
     ACTION_ICON_SIZES, APP_CHARS, BODY_CHARS, NOTIFY_SIZES, Notification, Reply, SUMMARY_CHARS,
     TrayEvent, clip, decode_named_at, notify, reply_send,
 };
 use repriseaudio::sounds::Sound;
-use reprisebus::peer::{AppIdentity, Identities};
+use reprisebus::peer::AppIdentity;
 use reprisebus::turns::Turns;
 use reprisefs::apps::AppEntry;
 use reprisefs::names::shown_line;
@@ -14,8 +14,8 @@ use reprisekit::elide::shorten;
 use reprisekit::icon::IconSource;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zbus::Connection;
 use zbus::message::Header;
@@ -120,13 +120,7 @@ impl Programs {
 }
 
 pub(super) struct Notifications {
-    pub(super) events: Events,
-    pub(super) next_id: Arc<std::sync::atomic::AtomicU32>,
-    pub(super) senders: Arc<Mutex<Senders>>,
-    pub(super) programs: Arc<Mutex<Programs>>,
-    pub(super) icons: Icons,
-    pub(super) identities: Arc<Identities>,
-    pub(super) apps: Apps,
+    pub(super) kept: Arc<Kept>,
     /// By sender and notification.
     pub(super) turns: Turns<(String, u32)>,
 }
@@ -161,17 +155,23 @@ impl Notifications {
         let sender = hdr.sender().map_or("", |s| s.as_str()).to_string();
         let turn = (replaces_id != 0).then(|| self.turns.take((sender.clone(), replaces_id)));
         let mut hints = notify::hints(hints.0);
-        let identity = self.identities.of(conn, &sender).await;
-        let apps = lock(&self.apps).clone();
+        let identity = self.kept.identities.of(conn, &sender).await;
+        let apps = lock(&self.kept.apps).clone();
         let app_id = app_id_of(&identity, &apps);
         let (app_name, app_icon) = as_sent_by(&identity, &mut hints, app_name, app_icon);
         let app_name = clip(app_name, notify::KEY_CHARS);
         let pid = owner_pid(conn, &sender).await;
         let sound = hints.balloon_sound();
         let entry = (hints.desktop_entry.as_deref()).and_then(|h| desktop_entry(&apps, h));
-        let (app_icon, image) =
-            notification_icons(&self.icons, &DECODERS, &sender, &hints, app_icon, entry.as_ref())
-                .await;
+        let (app_icon, image) = notification_icons(
+            &self.kept.icons,
+            &DECODERS,
+            &sender,
+            &hints,
+            app_icon,
+            entry.as_ref(),
+        )
+        .await;
         let _at_work = match &turn {
             Some(turn) => match turn.begin().await {
                 None => return replaces_id,
@@ -179,19 +179,22 @@ impl Notifications {
             },
             None => None,
         };
-        let other = lock(&self.senders).other_sender(replaces_id, &sender, pid, &app_name);
+        let other = lock(&self.kept.senders).other_sender(replaces_id, &sender, pid, &app_name);
         let left = match other {
             Some(other) => reprisebus::on_bus(conn, &other).await == Some(false),
             None => false,
         };
-        let id = lock(&self.senders).claim(&sender, pid, &app_name, replaces_id, left, || {
-            self.next_id.fetch_add(1, Ordering::Relaxed)
+        let id = lock(&self.kept.senders).claim(&sender, pid, &app_name, replaces_id, left, || {
+            self.kept.next_id.fetch_add(1, Ordering::Relaxed)
         });
         let key =
             clip(notify::program_key(hints.desktop_entry.as_deref(), &app_name), notify::KEY_CHARS);
         let actions = notify::actions(&actions.0);
-        let action_icons =
-            if hints.action_icons { action_icons(&self.icons, &actions) } else { HashMap::new() };
+        let action_icons = if hints.action_icons {
+            action_icons(&self.kept.icons, &actions)
+        } else {
+            HashMap::new()
+        };
         let reply = actions.iter().any(|(k, _)| k == notify::INLINE_REPLY).then(|| {
             Box::new(Reply {
                 placeholder: shown_line(
@@ -205,17 +208,17 @@ impl Notifications {
             })
         });
         // Held until the notice is sent, so a first index landing meanwhile renames it after.
-        let mut programs = lock(&self.programs);
+        let mut programs = lock(&self.kept.programs);
         let hinted = hints.desktop_entry.as_deref() == Some(key.as_str());
         let index =
-            (entry.is_none() && apps.is_empty() && hinted).then(|| lock(&self.apps).clone());
+            (entry.is_none() && apps.is_empty() && hinted).then(|| lock(&self.kept.apps).clone());
         let entry = entry.or_else(|| desktop_entry(index.as_deref()?, &key));
         let app = shown_line(&entry.map_or(app_name, |e| e.name), APP_CHARS);
         programs.saw(&key, &app);
         if index.is_some_and(|apps| apps.is_empty()) {
             programs.owe(&key);
         }
-        self.events.emit(TrayEvent::Notify(Notification {
+        self.kept.events.emit(TrayEvent::Notify(Notification {
             id,
             app,
             key,
@@ -248,11 +251,11 @@ impl Notifications {
         let Some(_at_work) = turn.begin().await else {
             return;
         };
-        let event = match lock(&self.senders).owns(id, &sender) {
+        let event = match lock(&self.kept.senders).owns(id, &sender) {
             true => TrayEvent::CloseRequest(id),
             false => TrayEvent::TakeBack { id, sender },
         };
-        self.events.emit(event);
+        self.kept.events.emit(event);
     }
 
     fn get_capabilities(&self) -> Vec<String> {

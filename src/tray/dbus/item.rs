@@ -1,9 +1,9 @@
 use super::decoders::{Decoders, Limits};
-use super::{Apps, ITEM_IFACE, Icons, Sizes, lock, sizes_now};
+use super::{ITEM_IFACE, Icons, Kept, lock};
 use crate::tray::{IconFiles, ItemIcon, TrayItem, decode_item_icons, item_pixmaps};
 use reprisebus::bounded::{self, Refused};
 use reprisebus::instance::Handoff;
-use reprisebus::peer::{AppIdentity, Files, Identities};
+use reprisebus::peer::{AppIdentity, Files};
 use reprisebus::tray::ITEM_INTERFACE;
 use reprisefs::apps::AppEntry;
 use reprisefs::confined::Confined;
@@ -122,22 +122,18 @@ fn tip_text(title: &str, description: &str) -> String {
 /// too busy to answer; None when it serves no item there.
 pub(super) async fn fetch_item(
     conn: &Connection,
-    icons: &Icons,
-    sizes: &Sizes,
-    identities: &Identities,
-    apps: &Apps,
+    kept: &Kept,
     bus: &str,
     path: &str,
 ) -> Option<(TrayItem, bool)> {
     let (mut item, files, sizes) = loop {
-        let apps = lock(apps).clone();
-        match read_item(conn, sizes, identities, &apps, bus, path).await {
+        match read_item(conn, kept, bus, path).await {
             Ok(read) => break read,
             Err(NoItem::Silent) => answered(conn, bus, path).await,
             Err(NoItem::NotServed) => return None,
         }
     };
-    let decoded = decode_names(icons, files, &mut item, &sizes).await;
+    let decoded = decode_names(&kept.icons, files, &mut item, &sizes).await;
     Some((item, decoded))
 }
 
@@ -160,12 +156,11 @@ enum NoItem {
 /// body is dropped on return.
 async fn read_item(
     conn: &Connection,
-    sizes: &Sizes,
-    identities: &Identities,
-    apps: &[AppEntry],
+    kept: &Kept,
     bus: &str,
     path: &str,
 ) -> Result<(TrayItem, IconFiles, Vec<i32>), NoItem> {
+    let apps = lock(&kept.apps).clone();
     let proxy = reprisebus::uncached(conn, bus, path, ITEM_IFACE).await;
     let proxy = proxy.map_err(|_| NoItem::NotServed)?;
     // Concurrent, so a silent peer costs one METHOD_TIMEOUT, not one per property.
@@ -201,7 +196,7 @@ async fn read_item(
         prop_body(&proxy, "AttentionIconPixmap"),
         prop::<String>(&proxy, "OverlayIconName"),
         prop_body(&proxy, "OverlayIconPixmap"),
-        identities.of(conn, bus),
+        kept.identities.of(conn, bus),
         art_of(conn, bus, path),
     );
     // `IconThemePath` is left out, as plenty of well-behaved items omit it.
@@ -231,7 +226,7 @@ async fn read_item(
         .and_then(|b| b.deserialize::<as_variant::Deserialize<ToolTip>>().ok())
         .map(|v| v.0);
     // After the properties, so a size change during the read counts.
-    let sizes = sizes_now(sizes);
+    let sizes = lock(&kept.sizes).clone();
     let pixmaps: Arc<[IconSource]> = item_pixmaps(&pixmaps.unwrap_or_default(), &sizes).into();
     let attention = ItemIcon {
         name: icon_ref(attention_name),
@@ -256,13 +251,13 @@ async fn read_item(
         AppIdentity::Host { .. } => {
             let program = pid.and_then(program_name);
             let key = item_key(sni_id.as_deref(), program.as_deref(), title.as_deref(), bus);
-            let title = host_title(title, sni_id.as_deref(), program.as_deref(), apps);
+            let title = host_title(title, sni_id.as_deref(), program.as_deref(), &apps);
             (key, title, IconFiles::Host, icon_name.clone())
         }
         AppIdentity::Sandboxed { app_id } => {
-            let entry = super::notifications::desktop_entry(apps, app_id);
+            let entry = super::notifications::desktop_entry(&apps, app_id);
             let files = match has_names {
-                true => sandbox_files(identities.files(conn, bus).await, app_id),
+                true => sandbox_files(kept.identities.files(conn, bus).await, app_id),
                 false => IconFiles::Refused,
             };
             let (name, icon) = entry.map_or((app_id.clone(), None), |e| (e.name, e.icon));
@@ -290,7 +285,7 @@ async fn read_item(
         is_menu: is_menu == Some(true),
         passive: status.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("Passive")),
         pid,
-        app_id: super::notifications::app_id_of(&identity, apps),
+        app_id: super::notifications::app_id_of(&identity, &apps),
         sandboxed: matches!(identity, AppIdentity::Sandboxed { .. }),
         needs_attention: status.is_some_and(|s| s.eq_ignore_ascii_case("NeedsAttention")),
         attention,
