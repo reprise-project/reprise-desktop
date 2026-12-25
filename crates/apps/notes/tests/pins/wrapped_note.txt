@@ -1,6 +1,3 @@
-Classic@1 7653556eec6abc08
-Classic@2 7b00650a4b424f47
-Blue@1 f9908bbe5fa18e8d
-Blue@2 4abae9ca683e610e
-Glass@1 2c7b427aa2c02dbd
-Glass@2 2677e047bcff9b71
+Classic 7653556eec6abc08 7b00650a4b424f47
+Blue f9908bbe5fa18e8d 4abae9ca683e610e
+Glass 2c7b427aa2c02dbd 2677e047bcff9b71

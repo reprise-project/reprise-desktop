@@ -1,24 +1,12 @@
-defaults x1 Classic 396e20fd574cd278
-defaults x1 Blue 32ccf0fac36b4af2
-defaults x1 Glass 4e64b271a176e570
-defaults x2 Classic d78b97de49eb43de
-defaults x2 Blue 334c1bd01cf00c49
-defaults x2 Glass aa2082303e872e80
-JPEG XL lossy, pointer screen, after a probe x1 Classic 28f1d598f26a2cad
-JPEG XL lossy, pointer screen, after a probe x1 Blue 7ce0bcd0405f9cfc
-JPEG XL lossy, pointer screen, after a probe x1 Glass 9a4305824d8da864
-JPEG XL lossy, pointer screen, after a probe x2 Classic 6ec1bd3769fa68ba
-JPEG XL lossy, pointer screen, after a probe x2 Blue cc2f051d78465f6e
-JPEG XL lossy, pointer screen, after a probe x2 Glass 4aca80e631c095a7
-JPG after a failed probe x1 Classic bdecf425946666b9
-JPG after a failed probe x1 Blue 268d8d51998e5bdf
-JPG after a failed probe x1 Glass 492b6730fd7878d2
-JPG after a failed probe x2 Classic ae81e377caf234eb
-JPG after a failed probe x2 Blue 8e9361cafbe8d595
-JPG after a failed probe x2 Glass d3e61527e32e1e9c
-JPEG XL lossless while checking x1 Classic e8a0e5e4e65d6dc5
-JPEG XL lossless while checking x1 Blue 2cd213bf7336ec9b
-JPEG XL lossless while checking x1 Glass 1beb45583338ebbf
-JPEG XL lossless while checking x2 Classic 1b1b5f2c431ca942
-JPEG XL lossless while checking x2 Blue f09c69d2c770ce08
-JPEG XL lossless while checking x2 Glass 967bc807ebe7cf8a
+defaults Classic 396e20fd574cd278 d78b97de49eb43de
+defaults Blue 32ccf0fac36b4af2 334c1bd01cf00c49
+defaults Glass 4e64b271a176e570 aa2082303e872e80
+JPEG XL lossy, pointer screen, after a probe Classic 28f1d598f26a2cad 6ec1bd3769fa68ba
+JPEG XL lossy, pointer screen, after a probe Blue 7ce0bcd0405f9cfc cc2f051d78465f6e
+JPEG XL lossy, pointer screen, after a probe Glass 9a4305824d8da864 4aca80e631c095a7
+JPG after a failed probe Classic bdecf425946666b9 ae81e377caf234eb
+JPG after a failed probe Blue 268d8d51998e5bdf 8e9361cafbe8d595
+JPG after a failed probe Glass 492b6730fd7878d2 d3e61527e32e1e9c
+JPEG XL lossless while checking Classic e8a0e5e4e65d6dc5 1b1b5f2c431ca942
+JPEG XL lossless while checking Blue 2cd213bf7336ec9b f09c69d2c770ce08
+JPEG XL lossless while checking Glass 1beb45583338ebbf 967bc807ebe7cf8a

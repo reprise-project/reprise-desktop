@@ -1,6 +1,3 @@
-Classic 1 cf68f701e491949c
-Classic 2 82edebee335c6ccf
-Blue 1 419878b758e7a1f4
-Blue 2 4cfb54b580bfa5c5
-Glass 1 b27a60adcd1a4dcf
-Glass 2 b2697759e80cb413
+Classic cf68f701e491949c 82edebee335c6ccf
+Blue 419878b758e7a1f4 4cfb54b580bfa5c5
+Glass b27a60adcd1a4dcf b2697759e80cb413

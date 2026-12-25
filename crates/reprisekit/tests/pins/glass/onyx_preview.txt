@@ -1,4 +1,2 @@
-one@1 31d398fbcd6d3ee5
-two-hot@1 0c374bbf73b06000
-one@2 7e99e869b925fa0f
-two-hot@2 df6063aa297d7b6c
+one 31d398fbcd6d3ee5 7e99e869b925fa0f
+two-hot 0c374bbf73b06000 df6063aa297d7b6c

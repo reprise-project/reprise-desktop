@@ -1,160 +1,80 @@
-Blue Minimize 1 4672d7fdb592899a
-Blue Minimize 2 d3ca05885766f680
-Blue Maximize 1 a3f1ac0c2bf7c0e7
-Blue Maximize 2 af93b3c13f2cb00a
-Blue Restore 1 76a8e3e0858b0558
-Blue Restore 2 71b70ac86f2bce73
-Blue Close 1 72ad6bb5b131a8ba
-Blue Close 2 af9a6442dbd3cccd
-Olive Minimize 1 ab4b8d379cff9fbb
-Olive Minimize 2 32de7d02ab35e071
-Olive Maximize 1 c9b500ee4a2da772
-Olive Maximize 2 d75f1fe61d2810a2
-Olive Restore 1 0afd7d431af2e50d
-Olive Restore 2 22dea8aa1836d61d
-Olive Close 1 58fa6895a45848f2
-Olive Close 2 3fb7f737713536e0
-Silver Minimize 1 4be800bc1fe36bd1
-Silver Minimize 2 570692c81f013d74
-Silver Maximize 1 dc1b468244481766
-Silver Maximize 2 31896fae6ef162e9
-Silver Restore 1 d365d8478b05e42f
-Silver Restore 2 b373a95ea1557778
-Silver Close 1 be613da6081346ac
-Silver Close 2 a823a13c582e093b
-Slate Minimize 1 0711b1f4448c66da
-Slate Minimize 2 37eb10a4dba897a1
-Slate Maximize 1 73f34e43a26e6b3f
-Slate Maximize 2 029f03ece1617157
-Slate Restore 1 98b551d2906972a3
-Slate Restore 2 e0f3dd77d863128c
-Slate Close 1 6e5fdf0bd6deeb47
-Slate Close 2 39dfdb9b1e26eb36
-Sapphire Minimize 1 30e92cbd97af06e4
-Sapphire Minimize 2 a2af52259e615fb8
-Sapphire Maximize 1 a195c89a7965047c
-Sapphire Maximize 2 f7b52bb5f824352a
-Sapphire Restore 1 a2547d16ea5d5b78
-Sapphire Restore 2 1809f42d241f6ef4
-Sapphire Close 1 37dfcddbc8686cf3
-Sapphire Close 2 cfadb10311993fe4
-Obsidian Minimize 1 f1f996df210af3b1
-Obsidian Minimize 2 cdd77e2181344928
-Obsidian Maximize 1 79855b5c370f6fcb
-Obsidian Maximize 2 15ba03dfb554f677
-Obsidian Restore 1 6938dc3eef552fff
-Obsidian Restore 2 6b19b0365c8d83be
-Obsidian Close 1 7724961fe32989fe
-Obsidian Close 2 f036d611c3e86088
-Ember Minimize 1 88bd7838a538f445
-Ember Minimize 2 33ba326ebd292ee0
-Ember Maximize 1 7d291922c47421bc
-Ember Maximize 2 c6b0b1cad3fa63e2
-Ember Restore 1 d48c8f4409287634
-Ember Restore 2 08772c1c2e8a4db7
-Ember Close 1 3d2a9ed1a10f271b
-Ember Close 2 7b8183e73c4548c6
-Cobalt Minimize 1 4fb564307b7dec95
-Cobalt Minimize 2 613673f42f7132fb
-Cobalt Maximize 1 d126b3c208038aac
-Cobalt Maximize 2 43ea6bfcb2b3424f
-Cobalt Restore 1 df74432b5ad80a0a
-Cobalt Restore 2 b3ee278e5de936bd
-Cobalt Close 1 82b4a4e0ee43501d
-Cobalt Close 2 a7b14a22fe8112d1
-Carbon Minimize 1 a043fbb4f87b407c
-Carbon Minimize 2 28fc71fee7e71056
-Carbon Maximize 1 aae8b09ad67fd049
-Carbon Maximize 2 7f7595d2fab6812c
-Carbon Restore 1 fc3bcef98e5ab97a
-Carbon Restore 2 41f66f8555a7bcd8
-Carbon Close 1 e9f7a19480496be8
-Carbon Close 2 ff35a18747a3d100
-Steel Minimize 1 1e2e9f21f07658dd
-Steel Minimize 2 edbba8cefef9586d
-Steel Maximize 1 1bbf2f95b46006c1
-Steel Maximize 2 7625513c7221170e
-Steel Restore 1 e3360a7b7376c179
-Steel Restore 2 c6b2c271e2605883
-Steel Close 1 673807b8e979ca9e
-Steel Close 2 7f99c0774c1dc164
-Blue dark Minimize 1 f6ad9d24728b2a0a
-Blue dark Minimize 2 f4aef0e99a4cc2a1
-Blue dark Maximize 1 7967baf91d6fe076
-Blue dark Maximize 2 79af0f98e1b09894
-Blue dark Restore 1 179368fcf2089e63
-Blue dark Restore 2 94f517a66205aa78
-Blue dark Close 1 f44ca1830374d771
-Blue dark Close 2 ea2d1da79fba73cc
-Olive dark Minimize 1 ee1265a9c3d8654b
-Olive dark Minimize 2 0668926608a16e37
-Olive dark Maximize 1 863aa3b27e3885d8
-Olive dark Maximize 2 f46476b27aaa4ce0
-Olive dark Restore 1 a66964a2e1aaa999
-Olive dark Restore 2 eeec4edfa10121a8
-Olive dark Close 1 bb71e8f9cbafed6c
-Olive dark Close 2 2d10b4aaadb0b5f0
-Silver dark Minimize 1 ace82c32476a1ea8
-Silver dark Minimize 2 27d44582b1943b40
-Silver dark Maximize 1 b75a06d8ac21d917
-Silver dark Maximize 2 22f151ee463223be
-Silver dark Restore 1 9e3fe01fd93e09c4
-Silver dark Restore 2 f9ee80232699432c
-Silver dark Close 1 7a8ec4d2b9d6ebf2
-Silver dark Close 2 332d79e89d8d4816
-Slate dark Minimize 1 bc623547d71c9524
-Slate dark Minimize 2 29c60b619bcefb89
-Slate dark Maximize 1 a4fbacbbf5de8f24
-Slate dark Maximize 2 9200bcfca8bf0299
-Slate dark Restore 1 9a2481ed5d242f92
-Slate dark Restore 2 c02a3fa678679a4f
-Slate dark Close 1 5e7bc3641ce1ee7c
-Slate dark Close 2 b35224eb6dabcb01
-Sapphire dark Minimize 1 f65e050da43bfc20
-Sapphire dark Minimize 2 c9ff040e10800642
-Sapphire dark Maximize 1 ddbcfbca7049444d
-Sapphire dark Maximize 2 9ae8be1a6cd00ea6
-Sapphire dark Restore 1 fba473605fa7ff92
-Sapphire dark Restore 2 79db65ca87ff89b2
-Sapphire dark Close 1 8422112aebf27397
-Sapphire dark Close 2 418b25723b6d6f2c
-Obsidian dark Minimize 1 f1f996df210af3b1
-Obsidian dark Minimize 2 cdd77e2181344928
-Obsidian dark Maximize 1 79855b5c370f6fcb
-Obsidian dark Maximize 2 15ba03dfb554f677
-Obsidian dark Restore 1 6938dc3eef552fff
-Obsidian dark Restore 2 6b19b0365c8d83be
-Obsidian dark Close 1 7724961fe32989fe
-Obsidian dark Close 2 f036d611c3e86088
-Ember dark Minimize 1 88bd7838a538f445
-Ember dark Minimize 2 33ba326ebd292ee0
-Ember dark Maximize 1 7d291922c47421bc
-Ember dark Maximize 2 c6b0b1cad3fa63e2
-Ember dark Restore 1 d48c8f4409287634
-Ember dark Restore 2 08772c1c2e8a4db7
-Ember dark Close 1 3d2a9ed1a10f271b
-Ember dark Close 2 7b8183e73c4548c6
-Cobalt dark Minimize 1 62c8edb76733a8f1
-Cobalt dark Minimize 2 d695f6d28f8d6b44
-Cobalt dark Maximize 1 ec014db74aa2ab7b
-Cobalt dark Maximize 2 10fd63df2e8d4c08
-Cobalt dark Restore 1 e78fec00c960c638
-Cobalt dark Restore 2 4703668669c990e0
-Cobalt dark Close 1 a92d6c15ecff870f
-Cobalt dark Close 2 013040677bbcb88c
-Carbon dark Minimize 1 a043fbb4f87b407c
-Carbon dark Minimize 2 28fc71fee7e71056
-Carbon dark Maximize 1 aae8b09ad67fd049
-Carbon dark Maximize 2 7f7595d2fab6812c
-Carbon dark Restore 1 fc3bcef98e5ab97a
-Carbon dark Restore 2 41f66f8555a7bcd8
-Carbon dark Close 1 e9f7a19480496be8
-Carbon dark Close 2 ff35a18747a3d100
-Steel dark Minimize 1 e7592467db6fd156
-Steel dark Minimize 2 82262c376246a123
-Steel dark Maximize 1 34c06953b5f2a473
-Steel dark Maximize 2 e81e46779cda00da
-Steel dark Restore 1 90f99a5d04395d4d
-Steel dark Restore 2 42b79e2dba035e45
-Steel dark Close 1 206a0deec3efaca4
-Steel dark Close 2 f3fbb681c0c0fa58
+Blue Minimize 4672d7fdb592899a d3ca05885766f680
+Blue Maximize a3f1ac0c2bf7c0e7 af93b3c13f2cb00a
+Blue Restore 76a8e3e0858b0558 71b70ac86f2bce73
+Blue Close 72ad6bb5b131a8ba af9a6442dbd3cccd
+Olive Minimize ab4b8d379cff9fbb 32de7d02ab35e071
+Olive Maximize c9b500ee4a2da772 d75f1fe61d2810a2
+Olive Restore 0afd7d431af2e50d 22dea8aa1836d61d
+Olive Close 58fa6895a45848f2 3fb7f737713536e0
+Silver Minimize 4be800bc1fe36bd1 570692c81f013d74
+Silver Maximize dc1b468244481766 31896fae6ef162e9
+Silver Restore d365d8478b05e42f b373a95ea1557778
+Silver Close be613da6081346ac a823a13c582e093b
+Slate Minimize 0711b1f4448c66da 37eb10a4dba897a1
+Slate Maximize 73f34e43a26e6b3f 029f03ece1617157
+Slate Restore 98b551d2906972a3 e0f3dd77d863128c
+Slate Close 6e5fdf0bd6deeb47 39dfdb9b1e26eb36
+Sapphire Minimize 30e92cbd97af06e4 a2af52259e615fb8
+Sapphire Maximize a195c89a7965047c f7b52bb5f824352a
+Sapphire Restore a2547d16ea5d5b78 1809f42d241f6ef4
+Sapphire Close 37dfcddbc8686cf3 cfadb10311993fe4
+Obsidian Minimize f1f996df210af3b1 cdd77e2181344928
+Obsidian Maximize 79855b5c370f6fcb 15ba03dfb554f677
+Obsidian Restore 6938dc3eef552fff 6b19b0365c8d83be
+Obsidian Close 7724961fe32989fe f036d611c3e86088
+Ember Minimize 88bd7838a538f445 33ba326ebd292ee0
+Ember Maximize 7d291922c47421bc c6b0b1cad3fa63e2
+Ember Restore d48c8f4409287634 08772c1c2e8a4db7
+Ember Close 3d2a9ed1a10f271b 7b8183e73c4548c6
+Cobalt Minimize 4fb564307b7dec95 613673f42f7132fb
+Cobalt Maximize d126b3c208038aac 43ea6bfcb2b3424f
+Cobalt Restore df74432b5ad80a0a b3ee278e5de936bd
+Cobalt Close 82b4a4e0ee43501d a7b14a22fe8112d1
+Carbon Minimize a043fbb4f87b407c 28fc71fee7e71056
+Carbon Maximize aae8b09ad67fd049 7f7595d2fab6812c
+Carbon Restore fc3bcef98e5ab97a 41f66f8555a7bcd8
+Carbon Close e9f7a19480496be8 ff35a18747a3d100
+Steel Minimize 1e2e9f21f07658dd edbba8cefef9586d
+Steel Maximize 1bbf2f95b46006c1 7625513c7221170e
+Steel Restore e3360a7b7376c179 c6b2c271e2605883
+Steel Close 673807b8e979ca9e 7f99c0774c1dc164
+Blue dark Minimize f6ad9d24728b2a0a f4aef0e99a4cc2a1
+Blue dark Maximize 7967baf91d6fe076 79af0f98e1b09894
+Blue dark Restore 179368fcf2089e63 94f517a66205aa78
+Blue dark Close f44ca1830374d771 ea2d1da79fba73cc
+Olive dark Minimize ee1265a9c3d8654b 0668926608a16e37
+Olive dark Maximize 863aa3b27e3885d8 f46476b27aaa4ce0
+Olive dark Restore a66964a2e1aaa999 eeec4edfa10121a8
+Olive dark Close bb71e8f9cbafed6c 2d10b4aaadb0b5f0
+Silver dark Minimize ace82c32476a1ea8 27d44582b1943b40
+Silver dark Maximize b75a06d8ac21d917 22f151ee463223be
+Silver dark Restore 9e3fe01fd93e09c4 f9ee80232699432c
+Silver dark Close 7a8ec4d2b9d6ebf2 332d79e89d8d4816
+Slate dark Minimize bc623547d71c9524 29c60b619bcefb89
+Slate dark Maximize a4fbacbbf5de8f24 9200bcfca8bf0299
+Slate dark Restore 9a2481ed5d242f92 c02a3fa678679a4f
+Slate dark Close 5e7bc3641ce1ee7c b35224eb6dabcb01
+Sapphire dark Minimize f65e050da43bfc20 c9ff040e10800642
+Sapphire dark Maximize ddbcfbca7049444d 9ae8be1a6cd00ea6
+Sapphire dark Restore fba473605fa7ff92 79db65ca87ff89b2
+Sapphire dark Close 8422112aebf27397 418b25723b6d6f2c
+Obsidian dark Minimize f1f996df210af3b1 cdd77e2181344928
+Obsidian dark Maximize 79855b5c370f6fcb 15ba03dfb554f677
+Obsidian dark Restore 6938dc3eef552fff 6b19b0365c8d83be
+Obsidian dark Close 7724961fe32989fe f036d611c3e86088
+Ember dark Minimize 88bd7838a538f445 33ba326ebd292ee0
+Ember dark Maximize 7d291922c47421bc c6b0b1cad3fa63e2
+Ember dark Restore d48c8f4409287634 08772c1c2e8a4db7
+Ember dark Close 3d2a9ed1a10f271b 7b8183e73c4548c6
+Cobalt dark Minimize 62c8edb76733a8f1 d695f6d28f8d6b44
+Cobalt dark Maximize ec014db74aa2ab7b 10fd63df2e8d4c08
+Cobalt dark Restore e78fec00c960c638 4703668669c990e0
+Cobalt dark Close a92d6c15ecff870f 013040677bbcb88c
+Carbon dark Minimize a043fbb4f87b407c 28fc71fee7e71056
+Carbon dark Maximize aae8b09ad67fd049 7f7595d2fab6812c
+Carbon dark Restore fc3bcef98e5ab97a 41f66f8555a7bcd8
+Carbon dark Close e9f7a19480496be8 ff35a18747a3d100
+Steel dark Minimize e7592467db6fd156 82262c376246a123
+Steel dark Maximize 34c06953b5f2a473 e81e46779cda00da
+Steel dark Restore 90f99a5d04395d4d 42b79e2dba035e45
+Steel dark Close 206a0deec3efaca4 f3fbb681c0c0fa58

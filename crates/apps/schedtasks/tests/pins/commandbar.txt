@@ -1,16 +1,8 @@
-rest Light 1 a1d9b9e99f694511
-run hot Light 1 8b0209a5f54724d9
-new focused Light 1 c7b2a76e1b15f6dc
-folded Light 1 b51b0e2dcc93816f
-rest Light 2 17569b7fdb724457
-run hot Light 2 aa3e1db54f951ae9
-new focused Light 2 8e2e81cdb021607f
-folded Light 2 de79675450b91c83
-rest Dark 1 f6a262138c01d5bd
-run hot Dark 1 f240f62275e1106b
-new focused Dark 1 65e47b385c53975b
-folded Dark 1 7f46202e23242718
-rest Dark 2 b802c75f425f17e1
-run hot Dark 2 5d1f57c26cc43a75
-new focused Dark 2 1add690ad24709b9
-folded Dark 2 e4059f9924a06df7
+rest Light a1d9b9e99f694511 17569b7fdb724457
+run hot Light 8b0209a5f54724d9 aa3e1db54f951ae9
+new focused Light c7b2a76e1b15f6dc 8e2e81cdb021607f
+folded Light b51b0e2dcc93816f de79675450b91c83
+rest Dark f6a262138c01d5bd b802c75f425f17e1
+run hot Dark f240f62275e1106b 5d1f57c26cc43a75
+new focused Dark 65e47b385c53975b 1add690ad24709b9
+folded Dark 7f46202e23242718 e4059f9924a06df7

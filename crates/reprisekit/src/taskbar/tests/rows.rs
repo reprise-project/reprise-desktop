@@ -438,7 +438,7 @@ fn a_bar_of_one_two_and_three_rows_pins_in_every_interface_at_scale_1_and_2() {
                 let h = crate::pins::fnv(&drawn_rows(&theme, rows, s));
                 assert!(!seen.contains(&h), "{name} {rows} rows at {s}: a bar of its own");
                 seen.push(h);
-                got.push((format!("{name} {rows} rows {s}"), h));
+                got.push((format!("{name} {rows} rows @{s}"), h));
             }
         }
     }

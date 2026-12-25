@@ -1,22 +1,11 @@
-Blue locked @1 3cd22b28cf0c4894
-Blue locked @2 f0f49aac4615496c
-Blue locked arrow focused @1 87942e985df72c9b
-Blue locked arrow focused @2 15e74dceb0363b7d
-Blue locked remote @1 51329ea7e4a649fe
-Blue locked remote @2 9139f02ad580546e
-Blue locked remote on another day with caps lock @1 edc601b90057e68e
-Blue locked remote on another day with caps lock @2 7fb351a04beb1a44
-Blue locked remote from three computers with caps lock @1 90fd9fe22bc01e61
-Blue locked remote from three computers with caps lock @2 51f005b64ee0ea09
-Blue locked typed with caps lock and badge @1 4d7ae6e310639eb2
-Blue locked typed with caps lock and badge @2 28c0a38f31b353cd
-Blue locked failed @1 9d978a212cc4c05c
-Blue locked failed @2 508d128b6adf7817
-Blue locked busy @1 1aaf7bc9393da34b
-Blue locked busy @2 44376f9f40374019
-Blue locked switch user hot @1 a560bd2247b051ad
-Blue locked switch user hot @2 d790940c746164f4
-Blue locked without power @1 415d19077a7f0757
-Blue locked without power @2 3bf3fb300d754f60
-Blue locked without switch user @1 ff50e4bf59dc85d9
-Blue locked without switch user @2 0d6c8280de8a1e20
+Blue locked 3cd22b28cf0c4894 f0f49aac4615496c
+Blue locked arrow focused 87942e985df72c9b 15e74dceb0363b7d
+Blue locked remote 51329ea7e4a649fe 9139f02ad580546e
+Blue locked remote on another day with caps lock edc601b90057e68e 7fb351a04beb1a44
+Blue locked remote from three computers with caps lock 90fd9fe22bc01e61 51f005b64ee0ea09
+Blue locked typed with caps lock and badge 4d7ae6e310639eb2 28c0a38f31b353cd
+Blue locked failed 9d978a212cc4c05c 508d128b6adf7817
+Blue locked busy 1aaf7bc9393da34b 44376f9f40374019
+Blue locked switch user hot a560bd2247b051ad d790940c746164f4
+Blue locked without power 415d19077a7f0757 3bf3fb300d754f60
+Blue locked without switch user ff50e4bf59dc85d9 0d6c8280de8a1e20

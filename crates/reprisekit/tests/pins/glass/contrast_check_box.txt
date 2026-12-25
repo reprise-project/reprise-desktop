@@ -1,8 +1,4 @@
-Glass High Contrast #1 @1 f2219293635fcd88
-Glass High Contrast #1 @2 d8fcfd5fc68f07ab
-Glass High Contrast #2 @1 40197270213542e0
-Glass High Contrast #2 @2 2aa5b477b884d2e3
-Glass High Contrast Black @1 412845b3408b4bf4
-Glass High Contrast Black @2 bd9d00aa3161578b
-Glass High Contrast White @1 e3ab7cfcd3cafa25
-Glass High Contrast White @2 82b716884651dc2f
+Glass High Contrast #1 f2219293635fcd88 d8fcfd5fc68f07ab
+Glass High Contrast #2 40197270213542e0 2aa5b477b884d2e3
+Glass High Contrast Black 412845b3408b4bf4 bd9d00aa3161578b
+Glass High Contrast White e3ab7cfcd3cafa25 82b716884651dc2f

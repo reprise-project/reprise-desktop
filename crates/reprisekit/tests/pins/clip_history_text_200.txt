@@ -1,6 +1,3 @@
-Classic@1 9c7756d06f3f2edd
-Classic@2 cd9de1d66e8cfffe
-Blue@1 837a466ca0ecce43
-Blue@2 dd1bb11f526a1b99
-Glass@1 c5928e7ca340f839
-Glass@2 8f38a06efe0a7b11
+Classic 9c7756d06f3f2edd cd9de1d66e8cfffe
+Blue 837a466ca0ecce43 dd1bb11f526a1b99
+Glass c5928e7ca340f839 8f38a06efe0a7b11

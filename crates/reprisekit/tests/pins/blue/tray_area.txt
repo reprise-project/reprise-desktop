@@ -1,40 +1,20 @@
-Blue 1 34225ca0d46c1265
-Blue 2 e0f90fccd55b1bdc
-Olive 1 cbd5e5d4fc3e92de
-Olive 2 85817423c67c9394
-Silver 1 a0757512d4e557f0
-Silver 2 0fd803008fd5dd24
-Slate 1 6408810ba2f88892
-Slate 2 a4c6211469cfcfa4
-Sapphire 1 8597183cc28119bd
-Sapphire 2 09d08cfec52f9fd8
-Obsidian 1 38df5cd4a5af771f
-Obsidian 2 11cb4b3a3b84d8d8
-Ember 1 7e0e9ec44f16fb2c
-Ember 2 72ea817a64934168
-Cobalt 1 39d26b4f175f033f
-Cobalt 2 df54788d104bb34c
-Carbon 1 61ed8c08e8c9c42d
-Carbon 2 30fa4c6c643a2e48
-Steel 1 44364912987bf02b
-Steel 2 6edd0c282b104900
-Blue dark 1 f8e7496d6b4f3c5e
-Blue dark 2 4f403c4c4a092fc8
-Olive dark 1 350bc2b2d116ed11
-Olive dark 2 f00b805c720c80c0
-Silver dark 1 0e4f854a8643997e
-Silver dark 2 14268df57431622c
-Slate dark 1 458a4f667d0abba7
-Slate dark 2 355f2e35ad05648c
-Sapphire dark 1 9dcb2fcd9f9b1b0c
-Sapphire dark 2 3539364488f12fc0
-Obsidian dark 1 38df5cd4a5af771f
-Obsidian dark 2 11cb4b3a3b84d8d8
-Ember dark 1 7e0e9ec44f16fb2c
-Ember dark 2 72ea817a64934168
-Cobalt dark 1 49586fc4ce9c1960
-Cobalt dark 2 8dde575984e44760
-Carbon dark 1 61ed8c08e8c9c42d
-Carbon dark 2 30fa4c6c643a2e48
-Steel dark 1 6c011b3fbc3f3949
-Steel dark 2 9a86806df2ff2e70
+Blue 34225ca0d46c1265 e0f90fccd55b1bdc
+Olive cbd5e5d4fc3e92de 85817423c67c9394
+Silver a0757512d4e557f0 0fd803008fd5dd24
+Slate 6408810ba2f88892 a4c6211469cfcfa4
+Sapphire 8597183cc28119bd 09d08cfec52f9fd8
+Obsidian 38df5cd4a5af771f 11cb4b3a3b84d8d8
+Ember 7e0e9ec44f16fb2c 72ea817a64934168
+Cobalt 39d26b4f175f033f df54788d104bb34c
+Carbon 61ed8c08e8c9c42d 30fa4c6c643a2e48
+Steel 44364912987bf02b 6edd0c282b104900
+Blue dark f8e7496d6b4f3c5e 4f403c4c4a092fc8
+Olive dark 350bc2b2d116ed11 f00b805c720c80c0
+Silver dark 0e4f854a8643997e 14268df57431622c
+Slate dark 458a4f667d0abba7 355f2e35ad05648c
+Sapphire dark 9dcb2fcd9f9b1b0c 3539364488f12fc0
+Obsidian dark 38df5cd4a5af771f 11cb4b3a3b84d8d8
+Ember dark 7e0e9ec44f16fb2c 72ea817a64934168
+Cobalt dark 49586fc4ce9c1960 8dde575984e44760
+Carbon dark 61ed8c08e8c9c42d 30fa4c6c643a2e48
+Steel dark 6c011b3fbc3f3949 9a86806df2ff2e70

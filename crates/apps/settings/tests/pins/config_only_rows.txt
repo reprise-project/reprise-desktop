@@ -1,36 +1,18 @@
-session exclude x1 Classic e9eb7123dbac45cd
-session exclude x1 Blue dc4ae00fc0f9f1f0
-session exclude x1 Glass 8c4a427296dc1f26
-session exclude x2 Classic 7a2725b4fd54eac7
-session exclude x2 Blue fa7235a3a6455521
-session exclude x2 Glass 6396a15f3ad8286a
-session exclude greyed x1 Classic 7766ddaa9049eb88
-session exclude greyed x1 Blue 1ca501d90fa9879a
-session exclude greyed x1 Glass 3a7e00b83c80186d
-session exclude greyed x2 Classic ccf3203c94fc7946
-session exclude greyed x2 Blue d2c386e2f94a93a6
-session exclude greyed x2 Glass 44788f8e69db5a55
-terminal apps x1 Classic f6c2de60953474e8
-terminal apps x1 Blue 69d9274316ac2b07
-terminal apps x1 Glass 55b34ce5e4c95bee
-terminal apps x2 Classic 0915e8986a438ee7
-terminal apps x2 Blue 9f7f7711a2fe8141
-terminal apps x2 Glass 9c2e3119034d37c2
-terminal apps greyed x1 Classic c217d63ef5936fe0
-terminal apps greyed x1 Blue c186ae79545ead2e
-terminal apps greyed x1 Glass 8b54c31de8911405
-terminal apps greyed x2 Classic a4383edca21a5766
-terminal apps greyed x2 Blue af79810b3ac3b1a7
-terminal apps greyed x2 Glass a11ec0279baa3a6f
-attention flash 30 x1 Classic c8d591c2d3c8cd7f
-attention flash 30 x1 Blue ad06b997fd9ea2c2
-attention flash 30 x1 Glass cabaccaf86a31a87
-attention flash 30 x2 Classic 381ccd1ca3f0363a
-attention flash 30 x2 Blue a96cf9c3fb917f89
-attention flash 30 x2 Glass c39ce327ed3a0e06
-attention flash 0 x1 Classic a99da07fae24b782
-attention flash 0 x1 Blue d77ea879e4937e3f
-attention flash 0 x1 Glass 85e000883bda9ea4
-attention flash 0 x2 Classic 395b780424b16b2f
-attention flash 0 x2 Blue 0f3e9dfcbc7b1474
-attention flash 0 x2 Glass b3aecf5433ae18b9
+session exclude Classic e9eb7123dbac45cd 7a2725b4fd54eac7
+session exclude Blue dc4ae00fc0f9f1f0 fa7235a3a6455521
+session exclude Glass 8c4a427296dc1f26 6396a15f3ad8286a
+session exclude greyed Classic 7766ddaa9049eb88 ccf3203c94fc7946
+session exclude greyed Blue 1ca501d90fa9879a d2c386e2f94a93a6
+session exclude greyed Glass 3a7e00b83c80186d 44788f8e69db5a55
+terminal apps Classic f6c2de60953474e8 0915e8986a438ee7
+terminal apps Blue 69d9274316ac2b07 9f7f7711a2fe8141
+terminal apps Glass 55b34ce5e4c95bee 9c2e3119034d37c2
+terminal apps greyed Classic c217d63ef5936fe0 a4383edca21a5766
+terminal apps greyed Blue c186ae79545ead2e af79810b3ac3b1a7
+terminal apps greyed Glass 8b54c31de8911405 a11ec0279baa3a6f
+attention flash 30 Classic c8d591c2d3c8cd7f 381ccd1ca3f0363a
+attention flash 30 Blue ad06b997fd9ea2c2 a96cf9c3fb917f89
+attention flash 30 Glass cabaccaf86a31a87 c39ce327ed3a0e06
+attention flash 0 Classic a99da07fae24b782 395b780424b16b2f
+attention flash 0 Blue d77ea879e4937e3f 0f3e9dfcbc7b1474
+attention flash 0 Glass 85e000883bda9ea4 b3aecf5433ae18b9

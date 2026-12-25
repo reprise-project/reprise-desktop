@@ -1,144 +1,72 @@
-Blue 1 hot=None pressed=None 6ffedb749afe135c
-Blue 1 hot=Some(Program(0)) pressed=None 24c6b5939e50699a
-Blue 1 hot=Some(Place(1)) pressed=None 6bc4c7aca5f45a04
-Blue 1 hot=Some(AllPrograms) pressed=None 1fd043da869fa4ce
-Blue 1 hot=Some(LogOff) pressed=None 3eb529d95e96c9f7
-Blue 1 hot=Some(Shutdown) pressed=Some(Shutdown) 21f43a732fa2030f
-Blue 2 hot=None pressed=None f72441becfbff6e5
-Blue 2 hot=Some(Program(0)) pressed=None d1a4258745c209bf
-Blue 2 hot=Some(Place(1)) pressed=None 89ddf051e9db9d36
-Blue 2 hot=Some(AllPrograms) pressed=None f46b40bc5f3ca0f3
-Blue 2 hot=Some(LogOff) pressed=None 8bf63a0e19de3822
-Blue 2 hot=Some(Shutdown) pressed=Some(Shutdown) ee18da5362a7f290
-Olive 1 hot=None pressed=None afe084d255cbeff5
-Olive 1 hot=Some(Program(0)) pressed=None 20cb49504695406f
-Olive 1 hot=Some(Place(1)) pressed=None 106f2d697620e155
-Olive 1 hot=Some(AllPrograms) pressed=None 22f00368edbe5aaf
-Olive 1 hot=Some(LogOff) pressed=None 33190434eb6f3101
-Olive 1 hot=Some(Shutdown) pressed=Some(Shutdown) c90c634973e281fe
-Olive 2 hot=None pressed=None 32229a1fdedf7d4e
-Olive 2 hot=Some(Program(0)) pressed=None 6e5a3cdb9193f658
-Olive 2 hot=Some(Place(1)) pressed=None 90aa977e930be89c
-Olive 2 hot=Some(AllPrograms) pressed=None 7d5e3a7adc15e59c
-Olive 2 hot=Some(LogOff) pressed=None b040d27d5bb939b5
-Olive 2 hot=Some(Shutdown) pressed=Some(Shutdown) c49dc8caab948edc
-Blue dark 1 hot=None pressed=None a9948e5b1f85cdff
-Blue dark 1 hot=Some(Program(0)) pressed=None 0c02a7e50bb00891
-Blue dark 1 hot=Some(Place(1)) pressed=None abe1e372f77205eb
-Blue dark 1 hot=Some(AllPrograms) pressed=None 7894a81424bbb1a5
-Blue dark 1 hot=Some(LogOff) pressed=None 6deca439994dd8c0
-Blue dark 1 hot=Some(Shutdown) pressed=Some(Shutdown) 9351d1eecc4b7815
-Blue dark 2 hot=None pressed=None a7ed2cd14144477f
-Blue dark 2 hot=Some(Program(0)) pressed=None d7170c74a25460ad
-Blue dark 2 hot=Some(Place(1)) pressed=None f3ee906d169535a5
-Blue dark 2 hot=Some(AllPrograms) pressed=None f86079463b560141
-Blue dark 2 hot=Some(LogOff) pressed=None ef3d145537c41d10
-Blue dark 2 hot=Some(Shutdown) pressed=Some(Shutdown) 91bf1e51df9ff528
-Olive dark 1 hot=None pressed=None 979f5bd3c3129601
-Olive dark 1 hot=Some(Program(0)) pressed=None 8048711a46ed90b0
-Olive dark 1 hot=Some(Place(1)) pressed=None c9d78c53c5895849
-Olive dark 1 hot=Some(AllPrograms) pressed=None 7293d4adfff211e8
-Olive dark 1 hot=Some(LogOff) pressed=None 9a4a3ef2fad0fd55
-Olive dark 1 hot=Some(Shutdown) pressed=Some(Shutdown) f84f88176ceab614
-Olive dark 2 hot=None pressed=None 6b63479a0b6cd2ec
-Olive dark 2 hot=Some(Program(0)) pressed=None f170a00a15984e21
-Olive dark 2 hot=Some(Place(1)) pressed=None 720df8fceb8bac24
-Olive dark 2 hot=Some(AllPrograms) pressed=None 5fc6940ee2b5d25d
-Olive dark 2 hot=Some(LogOff) pressed=None 0f66a4f069731af1
-Olive dark 2 hot=Some(Shutdown) pressed=Some(Shutdown) 5fb6387b54eff461
-Silver dark 1 hot=None pressed=None ae2e6d11c5383d11
-Silver dark 1 hot=Some(Program(0)) pressed=None e521b3d26ea7c525
-Silver dark 1 hot=Some(Place(1)) pressed=None 504d9e6faccab605
-Silver dark 1 hot=Some(AllPrograms) pressed=None d780fe1d3e67f9f9
-Silver dark 1 hot=Some(LogOff) pressed=None d3fd80882a136229
-Silver dark 1 hot=Some(Shutdown) pressed=Some(Shutdown) 9e1c894de8c31f36
-Silver dark 2 hot=None pressed=None 9996ab8e513fe365
-Silver dark 2 hot=Some(Program(0)) pressed=None f08df864637293a9
-Silver dark 2 hot=Some(Place(1)) pressed=None 07a353d3340d461f
-Silver dark 2 hot=Some(AllPrograms) pressed=None e5fc6d43f5c97ac5
-Silver dark 2 hot=Some(LogOff) pressed=None 741647ab2d5c4096
-Silver dark 2 hot=Some(Shutdown) pressed=Some(Shutdown) 1e7d2fa4884c5a4c
-Slate dark 1 hot=None pressed=None 76138236d739b830
-Slate dark 1 hot=Some(Program(0)) pressed=None fbd8fcda193f5f83
-Slate dark 1 hot=Some(Place(1)) pressed=None f9a4f09a583bd9a0
-Slate dark 1 hot=Some(AllPrograms) pressed=None 755b01c439725b8f
-Slate dark 1 hot=Some(LogOff) pressed=None a509a8dce4c6cbe9
-Slate dark 1 hot=Some(Shutdown) pressed=Some(Shutdown) e1a7b1daaae22403
-Slate dark 2 hot=None pressed=None b0055997cdbfcb7a
-Slate dark 2 hot=Some(Program(0)) pressed=None 4533d594bf00d65d
-Slate dark 2 hot=Some(Place(1)) pressed=None 67409d5575aee6f9
-Slate dark 2 hot=Some(AllPrograms) pressed=None e9f2baeadf961605
-Slate dark 2 hot=Some(LogOff) pressed=None a9f7fef576709c9d
-Slate dark 2 hot=Some(Shutdown) pressed=Some(Shutdown) 3934bcae2054d96b
-Sapphire dark 1 hot=None pressed=None 8994039a75b3b81c
-Sapphire dark 1 hot=Some(Program(0)) pressed=None 53a3fcd0d76f720e
-Sapphire dark 1 hot=Some(Place(1)) pressed=None 5b543a377d63afdc
-Sapphire dark 1 hot=Some(AllPrograms) pressed=None d417fa4421db3938
-Sapphire dark 1 hot=Some(LogOff) pressed=None b4049eb6c5cef591
-Sapphire dark 1 hot=Some(Shutdown) pressed=Some(Shutdown) 288d767bd03196fe
-Sapphire dark 2 hot=None pressed=None c6838825df5147aa
-Sapphire dark 2 hot=Some(Program(0)) pressed=None 2ce5d9f73cb7f368
-Sapphire dark 2 hot=Some(Place(1)) pressed=None e8d71bcb849efcbe
-Sapphire dark 2 hot=Some(AllPrograms) pressed=None e7c27f7985b31418
-Sapphire dark 2 hot=Some(LogOff) pressed=None 1e3711e0e7bfd2a9
-Sapphire dark 2 hot=Some(Shutdown) pressed=Some(Shutdown) aad0fa5c01a844e7
-Obsidian dark 1 hot=None pressed=None 920be97f6c9a733b
-Obsidian dark 1 hot=Some(Program(0)) pressed=None 4b14accf81f3df55
-Obsidian dark 1 hot=Some(Place(1)) pressed=None ddf7197974a752d7
-Obsidian dark 1 hot=Some(AllPrograms) pressed=None 192a7c80971850ad
-Obsidian dark 1 hot=Some(LogOff) pressed=None 33555ef1950e0632
-Obsidian dark 1 hot=Some(Shutdown) pressed=Some(Shutdown) 7fbc377165278dac
-Obsidian dark 2 hot=None pressed=None 0b3ca6aac4bd1b46
-Obsidian dark 2 hot=Some(Program(0)) pressed=None bf10ab0ff3cc9504
-Obsidian dark 2 hot=Some(Place(1)) pressed=None 38f021be30e260cc
-Obsidian dark 2 hot=Some(AllPrograms) pressed=None 2104f082b8326e5c
-Obsidian dark 2 hot=Some(LogOff) pressed=None 0a1f288f0ee30edf
-Obsidian dark 2 hot=Some(Shutdown) pressed=Some(Shutdown) bedad613c2669276
-Ember dark 1 hot=None pressed=None 63503d827beee755
-Ember dark 1 hot=Some(Program(0)) pressed=None e715fa6e95536f35
-Ember dark 1 hot=Some(Place(1)) pressed=None 69ccee3cf9116585
-Ember dark 1 hot=Some(AllPrograms) pressed=None fa52dcc6d9cb0045
-Ember dark 1 hot=Some(LogOff) pressed=None 267241e024d29350
-Ember dark 1 hot=Some(Shutdown) pressed=Some(Shutdown) 79544d07f0028c9d
-Ember dark 2 hot=None pressed=None 0bc5c1fd24cdaf01
-Ember dark 2 hot=Some(Program(0)) pressed=None fedcd3cd4ab620bd
-Ember dark 2 hot=Some(Place(1)) pressed=None c590b970cd5bc8a6
-Ember dark 2 hot=Some(AllPrograms) pressed=None fc216e3a605fd4b9
-Ember dark 2 hot=Some(LogOff) pressed=None a442e9bbea2728be
-Ember dark 2 hot=Some(Shutdown) pressed=Some(Shutdown) bb45162ed49a16bd
-Cobalt dark 1 hot=None pressed=None ec4239cd9bc18f87
-Cobalt dark 1 hot=Some(Program(0)) pressed=None e32c62c0909a864d
-Cobalt dark 1 hot=Some(Place(1)) pressed=None 34f9a27c7c62be8f
-Cobalt dark 1 hot=Some(AllPrograms) pressed=None 7754e57da36bf513
-Cobalt dark 1 hot=Some(LogOff) pressed=None cca21f27bba6c411
-Cobalt dark 1 hot=Some(Shutdown) pressed=Some(Shutdown) 1085b71bb87f4941
-Cobalt dark 2 hot=None pressed=None 5a579755279fbe11
-Cobalt dark 2 hot=Some(Program(0)) pressed=None aaabfa24c62e4407
-Cobalt dark 2 hot=Some(Place(1)) pressed=None a6a65434f7fdd59b
-Cobalt dark 2 hot=Some(AllPrograms) pressed=None a8fbe99cf912165f
-Cobalt dark 2 hot=Some(LogOff) pressed=None 13c5b3a85baac57c
-Cobalt dark 2 hot=Some(Shutdown) pressed=Some(Shutdown) 811d4684c4928070
-Carbon dark 1 hot=None pressed=None 7fafa86924d06009
-Carbon dark 1 hot=Some(Program(0)) pressed=None 05338e501dcd0408
-Carbon dark 1 hot=Some(Place(1)) pressed=None 0b7a813f7302a8c5
-Carbon dark 1 hot=Some(AllPrograms) pressed=None 20a66ec306ab1adc
-Carbon dark 1 hot=Some(LogOff) pressed=None 3f662d755764e6b7
-Carbon dark 1 hot=Some(Shutdown) pressed=Some(Shutdown) d70448856058f001
-Carbon dark 2 hot=None pressed=None 2b57c0499697aee9
-Carbon dark 2 hot=Some(Program(0)) pressed=None a0f10fd0f48e2818
-Carbon dark 2 hot=Some(Place(1)) pressed=None 139cb9f8fbe49a2d
-Carbon dark 2 hot=Some(AllPrograms) pressed=None 16d73df6661e7868
-Carbon dark 2 hot=Some(LogOff) pressed=None 650b9cea1680f8bc
-Carbon dark 2 hot=Some(Shutdown) pressed=Some(Shutdown) 8cc693432e232faf
-Steel dark 1 hot=None pressed=None 8312926eb001fee0
-Steel dark 1 hot=Some(Program(0)) pressed=None 042a22f69978b545
-Steel dark 1 hot=Some(Place(1)) pressed=None caf34570613e65e4
-Steel dark 1 hot=Some(AllPrograms) pressed=None 6590c7535c078cc1
-Steel dark 1 hot=Some(LogOff) pressed=None bb8f16fafa37072e
-Steel dark 1 hot=Some(Shutdown) pressed=Some(Shutdown) 328a4138a9c97779
-Steel dark 2 hot=None pressed=None d8c8d4865b80a5a8
-Steel dark 2 hot=Some(Program(0)) pressed=None 1af0ae3824ea3101
-Steel dark 2 hot=Some(Place(1)) pressed=None a0a4f22aa955deef
-Steel dark 2 hot=Some(AllPrograms) pressed=None 910da401b6d49725
-Steel dark 2 hot=Some(LogOff) pressed=None e1f4bbd869d5f1c1
-Steel dark 2 hot=Some(Shutdown) pressed=Some(Shutdown) 51810a6f9df2dc50
+Blue hot=None pressed=None 6ffedb749afe135c f72441becfbff6e5
+Blue hot=Some(Program(0)) pressed=None 24c6b5939e50699a d1a4258745c209bf
+Blue hot=Some(Place(1)) pressed=None 6bc4c7aca5f45a04 89ddf051e9db9d36
+Blue hot=Some(AllPrograms) pressed=None 1fd043da869fa4ce f46b40bc5f3ca0f3
+Blue hot=Some(LogOff) pressed=None 3eb529d95e96c9f7 8bf63a0e19de3822
+Blue hot=Some(Shutdown) pressed=Some(Shutdown) 21f43a732fa2030f ee18da5362a7f290
+Olive hot=None pressed=None afe084d255cbeff5 32229a1fdedf7d4e
+Olive hot=Some(Program(0)) pressed=None 20cb49504695406f 6e5a3cdb9193f658
+Olive hot=Some(Place(1)) pressed=None 106f2d697620e155 90aa977e930be89c
+Olive hot=Some(AllPrograms) pressed=None 22f00368edbe5aaf 7d5e3a7adc15e59c
+Olive hot=Some(LogOff) pressed=None 33190434eb6f3101 b040d27d5bb939b5
+Olive hot=Some(Shutdown) pressed=Some(Shutdown) c90c634973e281fe c49dc8caab948edc
+Blue dark hot=None pressed=None a9948e5b1f85cdff a7ed2cd14144477f
+Blue dark hot=Some(Program(0)) pressed=None 0c02a7e50bb00891 d7170c74a25460ad
+Blue dark hot=Some(Place(1)) pressed=None abe1e372f77205eb f3ee906d169535a5
+Blue dark hot=Some(AllPrograms) pressed=None 7894a81424bbb1a5 f86079463b560141
+Blue dark hot=Some(LogOff) pressed=None 6deca439994dd8c0 ef3d145537c41d10
+Blue dark hot=Some(Shutdown) pressed=Some(Shutdown) 9351d1eecc4b7815 91bf1e51df9ff528
+Olive dark hot=None pressed=None 979f5bd3c3129601 6b63479a0b6cd2ec
+Olive dark hot=Some(Program(0)) pressed=None 8048711a46ed90b0 f170a00a15984e21
+Olive dark hot=Some(Place(1)) pressed=None c9d78c53c5895849 720df8fceb8bac24
+Olive dark hot=Some(AllPrograms) pressed=None 7293d4adfff211e8 5fc6940ee2b5d25d
+Olive dark hot=Some(LogOff) pressed=None 9a4a3ef2fad0fd55 0f66a4f069731af1
+Olive dark hot=Some(Shutdown) pressed=Some(Shutdown) f84f88176ceab614 5fb6387b54eff461
+Silver dark hot=None pressed=None ae2e6d11c5383d11 9996ab8e513fe365
+Silver dark hot=Some(Program(0)) pressed=None e521b3d26ea7c525 f08df864637293a9
+Silver dark hot=Some(Place(1)) pressed=None 504d9e6faccab605 07a353d3340d461f
+Silver dark hot=Some(AllPrograms) pressed=None d780fe1d3e67f9f9 e5fc6d43f5c97ac5
+Silver dark hot=Some(LogOff) pressed=None d3fd80882a136229 741647ab2d5c4096
+Silver dark hot=Some(Shutdown) pressed=Some(Shutdown) 9e1c894de8c31f36 1e7d2fa4884c5a4c
+Slate dark hot=None pressed=None 76138236d739b830 b0055997cdbfcb7a
+Slate dark hot=Some(Program(0)) pressed=None fbd8fcda193f5f83 4533d594bf00d65d
+Slate dark hot=Some(Place(1)) pressed=None f9a4f09a583bd9a0 67409d5575aee6f9
+Slate dark hot=Some(AllPrograms) pressed=None 755b01c439725b8f e9f2baeadf961605
+Slate dark hot=Some(LogOff) pressed=None a509a8dce4c6cbe9 a9f7fef576709c9d
+Slate dark hot=Some(Shutdown) pressed=Some(Shutdown) e1a7b1daaae22403 3934bcae2054d96b
+Sapphire dark hot=None pressed=None 8994039a75b3b81c c6838825df5147aa
+Sapphire dark hot=Some(Program(0)) pressed=None 53a3fcd0d76f720e 2ce5d9f73cb7f368
+Sapphire dark hot=Some(Place(1)) pressed=None 5b543a377d63afdc e8d71bcb849efcbe
+Sapphire dark hot=Some(AllPrograms) pressed=None d417fa4421db3938 e7c27f7985b31418
+Sapphire dark hot=Some(LogOff) pressed=None b4049eb6c5cef591 1e3711e0e7bfd2a9
+Sapphire dark hot=Some(Shutdown) pressed=Some(Shutdown) 288d767bd03196fe aad0fa5c01a844e7
+Obsidian dark hot=None pressed=None 920be97f6c9a733b 0b3ca6aac4bd1b46
+Obsidian dark hot=Some(Program(0)) pressed=None 4b14accf81f3df55 bf10ab0ff3cc9504
+Obsidian dark hot=Some(Place(1)) pressed=None ddf7197974a752d7 38f021be30e260cc
+Obsidian dark hot=Some(AllPrograms) pressed=None 192a7c80971850ad 2104f082b8326e5c
+Obsidian dark hot=Some(LogOff) pressed=None 33555ef1950e0632 0a1f288f0ee30edf
+Obsidian dark hot=Some(Shutdown) pressed=Some(Shutdown) 7fbc377165278dac bedad613c2669276
+Ember dark hot=None pressed=None 63503d827beee755 0bc5c1fd24cdaf01
+Ember dark hot=Some(Program(0)) pressed=None e715fa6e95536f35 fedcd3cd4ab620bd
+Ember dark hot=Some(Place(1)) pressed=None 69ccee3cf9116585 c590b970cd5bc8a6
+Ember dark hot=Some(AllPrograms) pressed=None fa52dcc6d9cb0045 fc216e3a605fd4b9
+Ember dark hot=Some(LogOff) pressed=None 267241e024d29350 a442e9bbea2728be
+Ember dark hot=Some(Shutdown) pressed=Some(Shutdown) 79544d07f0028c9d bb45162ed49a16bd
+Cobalt dark hot=None pressed=None ec4239cd9bc18f87 5a579755279fbe11
+Cobalt dark hot=Some(Program(0)) pressed=None e32c62c0909a864d aaabfa24c62e4407
+Cobalt dark hot=Some(Place(1)) pressed=None 34f9a27c7c62be8f a6a65434f7fdd59b
+Cobalt dark hot=Some(AllPrograms) pressed=None 7754e57da36bf513 a8fbe99cf912165f
+Cobalt dark hot=Some(LogOff) pressed=None cca21f27bba6c411 13c5b3a85baac57c
+Cobalt dark hot=Some(Shutdown) pressed=Some(Shutdown) 1085b71bb87f4941 811d4684c4928070
+Carbon dark hot=None pressed=None 7fafa86924d06009 2b57c0499697aee9
+Carbon dark hot=Some(Program(0)) pressed=None 05338e501dcd0408 a0f10fd0f48e2818
+Carbon dark hot=Some(Place(1)) pressed=None 0b7a813f7302a8c5 139cb9f8fbe49a2d
+Carbon dark hot=Some(AllPrograms) pressed=None 20a66ec306ab1adc 16d73df6661e7868
+Carbon dark hot=Some(LogOff) pressed=None 3f662d755764e6b7 650b9cea1680f8bc
+Carbon dark hot=Some(Shutdown) pressed=Some(Shutdown) d70448856058f001 8cc693432e232faf
+Steel dark hot=None pressed=None 8312926eb001fee0 d8c8d4865b80a5a8
+Steel dark hot=Some(Program(0)) pressed=None 042a22f69978b545 1af0ae3824ea3101
+Steel dark hot=Some(Place(1)) pressed=None caf34570613e65e4 a0a4f22aa955deef
+Steel dark hot=Some(AllPrograms) pressed=None 6590c7535c078cc1 910da401b6d49725
+Steel dark hot=Some(LogOff) pressed=None bb8f16fafa37072e e1f4bbd869d5f1c1
+Steel dark hot=Some(Shutdown) pressed=Some(Shutdown) 328a4138a9c97779 51810a6f9df2dc50

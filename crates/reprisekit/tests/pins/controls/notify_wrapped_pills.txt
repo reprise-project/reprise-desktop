@@ -1,6 +1,3 @@
-Lozenge x1 650c24fa19d05c39
-Lozenge x2 29cdd45800d12074
-Halo x1 8dbcd60054d29e65
-Halo x2 bea49fe85039882f
-Droplet x1 de578cd66cf8082d
-Droplet x2 ddb59bdb075d9d97
+Lozenge 650c24fa19d05c39 29cdd45800d12074
+Halo 8dbcd60054d29e65 bea49fe85039882f
+Droplet de578cd66cf8082d ddb59bdb075d9d97

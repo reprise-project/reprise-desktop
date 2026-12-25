@@ -1,4 +1,2 @@
-Light 1 c1021f9c7f92b831
-Light 2 c30cf3b94def27a5
-Dark 1 e100a7cf81dcba2b
-Dark 2 9ec83dc7e4dc0425
+Light c1021f9c7f92b831 c30cf3b94def27a5
+Dark e100a7cf81dcba2b 9ec83dc7e4dc0425

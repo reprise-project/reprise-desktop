@@ -1,66 +1,33 @@
-typed Classic 1 89cffbba799533a6
-typed Classic 2 8b97ea210e59956e
-typed Blue 1 f28d79f8f319aec8
-typed Blue 2 0c080f6b1ca8069a
-typed Glass 1 50c7e3bfe8d06af9
-typed Glass 2 741162aac764c17e
-refused Classic 1 84af5a5123dca72e
-refused Classic 2 4244039d29d1acfe
-refused Blue 1 a8bddf54aee00067
-refused Blue 2 6b6ed69ffda19cab
-refused Glass 1 751b5026264f48f3
-refused Glass 2 eb9204d702a28bcf
-key Classic 1 149c873477ede516
-key Classic 2 3458cd8c5a63305e
-key Blue 1 12ed96a17772792f
-key Blue 2 29e406361d889473
-key Glass 1 b35d3cdc3331d499
-key Glass 2 baaee46034efb2ee
-phase2 key Classic 1 f172479c1c3ba6f6
-phase2 key Classic 2 3740f7a8c3f5cafe
-phase2 key Blue 1 2bfd9a9ffaba1f48
-phase2 key Blue 2 2ebbedf386dec90a
-phase2 key Glass 1 fdae9b87531a61c6
-phase2 key Glass 2 7175e312fa80b29d
-key shared Classic 1 e70a2a5335934644
-key shared Classic 2 2b34d44ef1b7a69a
-key shared Blue 1 bfbf672216c2a6f7
-key shared Blue 2 f73dcbd0705e776b
-key shared Glass 1 eb61db2fe1a8b9b6
-key shared Glass 2 c17e58d037c94940
-card typed Classic 1 e3a4af71d23009d6
-card typed Classic 2 1cdc3d8b3deb3c22
-card typed Blue 1 bd1c67cf98320598
-card typed Blue 2 340109fb50de5e1c
-card typed Glass 1 4f6701d034ef29d1
-card typed Glass 2 868cfc3a939a671e
-card refused Classic 1 998d653299d19eda
-card refused Classic 2 9f9f1aa67005187a
-card refused Blue 1 c88cc920b8ca5671
-card refused Blue 2 b3468700341dc269
-card refused Glass 1 4df2d3158960c08f
-card refused Glass 2 29d63707ab44959b
-key and card Classic 1 f5f1f3cf92a256a5
-key and card Classic 2 eb8d2c048417c3b2
-key and card Blue 1 050680a2b81429cd
-key and card Blue 2 2ffddbbc3d85fdff
-key and card Glass 1 b23b51668c549c98
-key and card Glass 2 ffb577e0277e0c78
-two cards refused Classic 1 dc92547f515fad71
-two cards refused Classic 2 92652dc5299508da
-two cards refused Blue 1 88f4e627330d37e3
-two cards refused Blue 2 19601adf35ee70bf
-two cards refused Glass 1 9a3d210afb6f2584
-two cards refused Glass 2 51368c8d69d0ccba
-card Classic 1 2a7f08ff2114d21a
-card Classic 2 1adaa2b303673c02
-card Blue 1 7bdae7168eccc6b1
-card Blue 2 52ab8fc6240edda9
-card Glass 1 65b1073799d48f52
-card Glass 2 066d999a7c37fc3f
-password Classic 1 b86d549b068b5186
-password Classic 2 353cd2ff55a8d0ce
-password Blue 1 beb56294664be5af
-password Blue 2 ad48756f75a98d03
-password Glass 1 e37afacf6d4b8ede
-password Glass 2 36ee13da14007999
+typed Classic 89cffbba799533a6 8b97ea210e59956e
+typed Blue f28d79f8f319aec8 0c080f6b1ca8069a
+typed Glass 50c7e3bfe8d06af9 741162aac764c17e
+refused Classic 84af5a5123dca72e 4244039d29d1acfe
+refused Blue a8bddf54aee00067 6b6ed69ffda19cab
+refused Glass 751b5026264f48f3 eb9204d702a28bcf
+key Classic 149c873477ede516 3458cd8c5a63305e
+key Blue 12ed96a17772792f 29e406361d889473
+key Glass b35d3cdc3331d499 baaee46034efb2ee
+phase2 key Classic f172479c1c3ba6f6 3740f7a8c3f5cafe
+phase2 key Blue 2bfd9a9ffaba1f48 2ebbedf386dec90a
+phase2 key Glass fdae9b87531a61c6 7175e312fa80b29d
+key shared Classic e70a2a5335934644 2b34d44ef1b7a69a
+key shared Blue bfbf672216c2a6f7 f73dcbd0705e776b
+key shared Glass eb61db2fe1a8b9b6 c17e58d037c94940
+card typed Classic e3a4af71d23009d6 1cdc3d8b3deb3c22
+card typed Blue bd1c67cf98320598 340109fb50de5e1c
+card typed Glass 4f6701d034ef29d1 868cfc3a939a671e
+card refused Classic 998d653299d19eda 9f9f1aa67005187a
+card refused Blue c88cc920b8ca5671 b3468700341dc269
+card refused Glass 4df2d3158960c08f 29d63707ab44959b
+key and card Classic f5f1f3cf92a256a5 eb8d2c048417c3b2
+key and card Blue 050680a2b81429cd 2ffddbbc3d85fdff
+key and card Glass b23b51668c549c98 ffb577e0277e0c78
+two cards refused Classic dc92547f515fad71 92652dc5299508da
+two cards refused Blue 88f4e627330d37e3 19601adf35ee70bf
+two cards refused Glass 9a3d210afb6f2584 51368c8d69d0ccba
+card Classic 2a7f08ff2114d21a 1adaa2b303673c02
+card Blue 7bdae7168eccc6b1 52ab8fc6240edda9
+card Glass 65b1073799d48f52 066d999a7c37fc3f
+password Classic b86d549b068b5186 353cd2ff55a8d0ce
+password Blue beb56294664be5af ad48756f75a98d03
+password Glass e37afacf6d4b8ede 36ee13da14007999

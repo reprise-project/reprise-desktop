@@ -1,6 +1,3 @@
-Classic x1 59e5ad54716eafdd
-Classic x2 b1d48cf9beaf2d78
-Blue x1 016670938ad6a978
-Blue x2 c36db946823a8f01
-Glass x1 7110ffbe45a68be9
-Glass x2 2801de251d7210aa
+Classic 59e5ad54716eafdd b1d48cf9beaf2d78
+Blue 016670938ad6a978 c36db946823a8f01
+Glass 7110ffbe45a68be9 2801de251d7210aa

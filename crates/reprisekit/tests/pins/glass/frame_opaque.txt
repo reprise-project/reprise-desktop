@@ -1,20 +1,10 @@
-Light caption at 1 85a1f6479e0606d9
-Light max caption at 1 84094db929efdc72
-Light left at 1 7bb6cd3b858a75ae
-Light right at 1 bc09c6482a681fca
-Light bottom at 1 bf9e37a3a5c547e2
-Light caption at 2 9828e079d4b56f49
-Light max caption at 2 10b6e90b738d8078
-Light left at 2 cfc22b7e8438eb25
-Light right at 2 75eae192358ee935
-Light bottom at 2 8dd117c8a9194df0
-Dark caption at 1 3ec0651266e73579
-Dark max caption at 1 e2ec2ec966da1aba
-Dark left at 1 af1712d3e2a20083
-Dark right at 1 f9d65dc6a195d5e3
-Dark bottom at 1 5ce84a18e86c19e6
-Dark caption at 2 6775b7d5be301c29
-Dark max caption at 2 a4371fae013da818
-Dark left at 2 7d7292298a82af7d
-Dark right at 2 3c18b13b66beef0d
-Dark bottom at 2 3bcadfe4cc88fc08
+Light caption at 85a1f6479e0606d9 9828e079d4b56f49
+Light max caption at 84094db929efdc72 10b6e90b738d8078
+Light left at 7bb6cd3b858a75ae cfc22b7e8438eb25
+Light right at bc09c6482a681fca 75eae192358ee935
+Light bottom at bf9e37a3a5c547e2 8dd117c8a9194df0
+Dark caption at 3ec0651266e73579 6775b7d5be301c29
+Dark max caption at e2ec2ec966da1aba a4371fae013da818
+Dark left at af1712d3e2a20083 7d7292298a82af7d
+Dark right at f9d65dc6a195d5e3 3c18b13b66beef0d
+Dark bottom at 5ce84a18e86c19e6 3bcadfe4cc88fc08

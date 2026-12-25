@@ -1,6 +1,3 @@
-Classic at 200% scale 1 cfd4ee9065343b42
-Classic at 200% scale 2 76a0ed08af80b62b
-Blue at 200% scale 1 1fde4af2279c6047
-Blue at 200% scale 2 c447dca63b441bcb
-Glass at 200% scale 1 2add124df5eccc65
-Glass at 200% scale 2 8859f5ebe03f5445
+Classic at 200% scale cfd4ee9065343b42 76a0ed08af80b62b
+Blue at 200% scale 1fde4af2279c6047 c447dca63b441bcb
+Glass at 200% scale 2add124df5eccc65 8859f5ebe03f5445

@@ -276,7 +276,7 @@ mod tests {
                     ("current focus", ToolBox { focus: Some(0), ..rest.clone() }),
                 ];
                 for (state, tb) in states {
-                    got.push((format!("{name} {s} {state}"), fnv(&drawn(&theme, &tb).0)));
+                    got.push((format!("{name} @{s} {state}"), fnv(&drawn(&theme, &tb).0)));
                 }
             }
         }

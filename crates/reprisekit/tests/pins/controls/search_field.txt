@@ -1,12 +1,6 @@
-Classic @1 at rest b59ef2a542916bfd
-Classic @1 typed 2fb08317796f750d
-Classic @2 at rest 04a6670f0fec9209
-Classic @2 typed bcbe0cf14f167909
-Blue @1 at rest be48cd1908b5918b
-Blue @1 typed b01a763bdbc817ca
-Blue @2 at rest 3982009c5462fa34
-Blue @2 typed 356180543834b664
-Glass @1 at rest f658364ae83b85e8
-Glass @1 typed 82f9d585e598086e
-Glass @2 at rest 2f1977287ca3ddaa
-Glass @2 typed 730de3cc0d3d91ef
+Classic at rest b59ef2a542916bfd 04a6670f0fec9209
+Classic typed 2fb08317796f750d bcbe0cf14f167909
+Blue at rest be48cd1908b5918b 3982009c5462fa34
+Blue typed b01a763bdbc817ca 356180543834b664
+Glass at rest f658364ae83b85e8 2f1977287ca3ddaa
+Glass typed 82f9d585e598086e 730de3cc0d3d91ef

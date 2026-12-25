@@ -1,16 +1,8 @@
-PushButton 1 20c8518ec0b4e51a
-PushButton 2 b5c151d2332aef17
-PushButton 1 dark f5304ee2e8fa8dd5
-PushButton 2 dark 3ac7073d2462cb33
-GroupBox 1 c773c1cdf8aa253d
-GroupBox 2 17d7c4903428f3a6
-GroupBox 1 dark b1b034d007125445
-GroupBox 2 dark 776781eea0c3244e
-TabItem 1 95dd8c615678e942
-TabItem 2 36d6b4d64250b7d6
-TabItem 1 dark f7ec4634e9a3af9d
-TabItem 2 dark 50aa4a614c4424fe
-TabPane 1 9bc151d7db023825
-TabPane 2 c3b7958d8f4e5546
-TabPane 1 dark e3269f2f20b67545
-TabPane 2 dark 193a64f7432c4a66
+PushButton 20c8518ec0b4e51a b5c151d2332aef17
+PushButton dark f5304ee2e8fa8dd5 3ac7073d2462cb33
+GroupBox c773c1cdf8aa253d 17d7c4903428f3a6
+GroupBox dark b1b034d007125445 776781eea0c3244e
+TabItem 95dd8c615678e942 36d6b4d64250b7d6
+TabItem dark f7ec4634e9a3af9d 50aa4a614c4424fe
+TabPane 9bc151d7db023825 c3b7958d8f4e5546
+TabPane dark e3269f2f20b67545 193a64f7432c4a66

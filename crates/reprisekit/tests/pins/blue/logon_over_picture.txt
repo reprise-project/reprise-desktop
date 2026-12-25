@@ -1,4 +1,2 @@
-tiles over a bright picture @1 ad57ba8fb5de7566
-tiles over a bright picture @2 1ac8b83d61adcd91
-tiles over a dark picture @1 4b7c9deeb9174ab2
-tiles over a dark picture @2 b94720dad258b748
+tiles over a bright picture ad57ba8fb5de7566 1ac8b83d61adcd91
+tiles over a dark picture 4b7c9deeb9174ab2 b94720dad258b748

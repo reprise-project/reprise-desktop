@@ -1,4 +1,2 @@
-classic @1 08bbf0c09925ecba
-classic @2 bbe6f7227d4e4b1a
-blue @1 73d8e7b3229ab8be
-blue @2 b59f8325c215d985
+classic 08bbf0c09925ecba bbe6f7227d4e4b1a
+blue 73d8e7b3229ab8be b59f8325c215d985

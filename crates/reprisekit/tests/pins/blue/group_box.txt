@@ -1,40 +1,20 @@
-Blue 1 9482c2e120b3df3d
-Blue 2 68616e5889335ae6
-Olive 1 9482c2e120b3df3d
-Olive 2 68616e5889335ae6
-Silver 1 c36b42726f5e1e0d
-Silver 2 e072c3326b759ff6
-Slate 1 c8b288433f7a369d
-Slate 2 b8112fb478f1a5c6
-Sapphire 1 c8b288433f7a369d
-Sapphire 2 b8112fb478f1a5c6
-Obsidian 1 c8b288433f7a369d
-Obsidian 2 b8112fb478f1a5c6
-Ember 1 c8b288433f7a369d
-Ember 2 b8112fb478f1a5c6
-Cobalt 1 c8b288433f7a369d
-Cobalt 2 b8112fb478f1a5c6
-Carbon 1 c8b288433f7a369d
-Carbon 2 b8112fb478f1a5c6
-Steel 1 c36b42726f5e1e0d
-Steel 2 e072c3326b759ff6
-Blue dark 1 069dd782ff590b5d
-Blue dark 2 a490e1ce77d2ce66
-Olive dark 1 36f97b22a80302ad
-Olive dark 2 a3f8530889e9b126
-Silver dark 1 edb5a86f4e89c8ed
-Silver dark 2 c51392c3ab4d89f6
-Slate dark 1 21c522d3f92b990d
-Slate dark 2 58e92146e9688e76
-Sapphire dark 1 3844f54be972e4cd
-Sapphire dark 2 fbeee0c5f88cdfc6
-Obsidian dark 1 3844f54be972e4cd
-Obsidian dark 2 fbeee0c5f88cdfc6
-Ember dark 1 48ba434e37d50fcd
-Ember dark 2 abdafa2cab9fb246
-Cobalt dark 1 3844f54be972e4cd
-Cobalt dark 2 fbeee0c5f88cdfc6
-Carbon dark 1 8b1be4930d86020d
-Carbon dark 2 49f3baea3b148d36
-Steel dark 1 eaabac0b09dac9ed
-Steel dark 2 4fde64ba5bf58ab6
+Blue 9482c2e120b3df3d 68616e5889335ae6
+Olive 9482c2e120b3df3d 68616e5889335ae6
+Silver c36b42726f5e1e0d e072c3326b759ff6
+Slate c8b288433f7a369d b8112fb478f1a5c6
+Sapphire c8b288433f7a369d b8112fb478f1a5c6
+Obsidian c8b288433f7a369d b8112fb478f1a5c6
+Ember c8b288433f7a369d b8112fb478f1a5c6
+Cobalt c8b288433f7a369d b8112fb478f1a5c6
+Carbon c8b288433f7a369d b8112fb478f1a5c6
+Steel c36b42726f5e1e0d e072c3326b759ff6
+Blue dark 069dd782ff590b5d a490e1ce77d2ce66
+Olive dark 36f97b22a80302ad a3f8530889e9b126
+Silver dark edb5a86f4e89c8ed c51392c3ab4d89f6
+Slate dark 21c522d3f92b990d 58e92146e9688e76
+Sapphire dark 3844f54be972e4cd fbeee0c5f88cdfc6
+Obsidian dark 3844f54be972e4cd fbeee0c5f88cdfc6
+Ember dark 48ba434e37d50fcd abdafa2cab9fb246
+Cobalt dark 3844f54be972e4cd fbeee0c5f88cdfc6
+Carbon dark 8b1be4930d86020d 49f3baea3b148d36
+Steel dark eaabac0b09dac9ed 4fde64ba5bf58ab6

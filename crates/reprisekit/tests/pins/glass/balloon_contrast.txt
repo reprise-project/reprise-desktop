@@ -1,24 +1,12 @@
-Glass High Contrast #1@1 rest 092855959d4a1cc5
-Glass High Contrast #1@1 close-hot f042fda30fa20bd5
-Glass High Contrast #1@1 tip ae898b35c9ce3322
-Glass High Contrast #1@2 rest be31b89b5060cfe7
-Glass High Contrast #1@2 close-hot c79e5702ef798077
-Glass High Contrast #1@2 tip 9f367b7c24a569ee
-Glass High Contrast #2@1 rest 65cbb2804fd9faf1
-Glass High Contrast #2@1 close-hot c9840e6f1facc195
-Glass High Contrast #2@1 tip 513049085a1ec7ae
-Glass High Contrast #2@2 rest ee3a3fc234fa291f
-Glass High Contrast #2@2 close-hot 181ded4eb917e31b
-Glass High Contrast #2@2 tip ff48803385730346
-Glass High Contrast Black@1 rest 092855959d4a1cc5
-Glass High Contrast Black@1 close-hot 57bafa169044d965
-Glass High Contrast Black@1 tip ae898b35c9ce3322
-Glass High Contrast Black@2 rest be31b89b5060cfe7
-Glass High Contrast Black@2 close-hot 2de704d00e50bfd7
-Glass High Contrast Black@2 tip 9f367b7c24a569ee
-Glass High Contrast White@1 rest 052869da5d28280d
-Glass High Contrast White@1 close-hot acdd52d4d3105415
-Glass High Contrast White@1 tip 3729a8fd70a9ddea
-Glass High Contrast White@2 rest 0926f91a2a541b4f
-Glass High Contrast White@2 close-hot 7d64e270072b98ef
-Glass High Contrast White@2 tip 2368740d845b3f7e
+Glass High Contrast #1 rest 092855959d4a1cc5 be31b89b5060cfe7
+Glass High Contrast #1 close-hot f042fda30fa20bd5 c79e5702ef798077
+Glass High Contrast #1 tip ae898b35c9ce3322 9f367b7c24a569ee
+Glass High Contrast #2 rest 65cbb2804fd9faf1 ee3a3fc234fa291f
+Glass High Contrast #2 close-hot c9840e6f1facc195 181ded4eb917e31b
+Glass High Contrast #2 tip 513049085a1ec7ae ff48803385730346
+Glass High Contrast Black rest 092855959d4a1cc5 be31b89b5060cfe7
+Glass High Contrast Black close-hot 57bafa169044d965 2de704d00e50bfd7
+Glass High Contrast Black tip ae898b35c9ce3322 9f367b7c24a569ee
+Glass High Contrast White rest 052869da5d28280d 0926f91a2a541b4f
+Glass High Contrast White close-hot acdd52d4d3105415 7d64e270072b98ef
+Glass High Contrast White tip 3729a8fd70a9ddea 2368740d845b3f7e

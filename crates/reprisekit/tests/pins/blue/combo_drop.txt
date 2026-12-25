@@ -1,40 +1,20 @@
-Blue 1 de559a9426dae517
-Blue 2 3c375c0f1a1c1329
-Olive 1 4fa6509f0fe26fe7
-Olive 2 228bd593699993dd
-Silver 1 e4b05e0174a030cf
-Silver 2 82332d68c2899d06
-Slate 1 c05a3c1acfe948f5
-Slate 2 7d3b585ec376ed5d
-Sapphire 1 b25b1a87898462c6
-Sapphire 2 05634749dd0752ca
-Obsidian 1 b25b1a87898462c6
-Obsidian 2 05634749dd0752ca
-Ember 1 c36df17a11a51657
-Ember 2 7d7b47337ab79e99
-Cobalt 1 b25b1a87898462c6
-Cobalt 2 05634749dd0752ca
-Carbon 1 b25b1a87898462c6
-Carbon 2 05634749dd0752ca
-Steel 1 f1b12016ffccf1f0
-Steel 2 48d62dca2b384a5e
-Blue dark 1 c041750cef6ebefc
-Blue dark 2 747c23d3b633edfd
-Olive dark 1 4da64e84880e3456
-Olive dark 2 8a728536af5c93a9
-Silver dark 1 a5be33dafb56605e
-Silver dark 2 8c8f1b613ff1d50d
-Slate dark 1 80f2502ce03d0e65
-Slate dark 2 5aa2133db27fdd15
-Sapphire dark 1 17eb3d3d2b276b65
-Sapphire dark 2 fe647585b802e4a2
-Obsidian dark 1 8054cd1dd7a7b2f2
-Obsidian dark 2 7e5a3c085351a4f6
-Ember dark 1 95c0511a6128c161
-Ember dark 2 ee3f0c241eb5cecc
-Cobalt dark 1 4cdae730c053bdfe
-Cobalt dark 2 005a0ea8247e2007
-Carbon dark 1 2890e307af866a6c
-Carbon dark 2 e42470b079e7cc19
-Steel dark 1 50fa3c806e008fb3
-Steel dark 2 78339d0dbb0f2bc8
+Blue de559a9426dae517 3c375c0f1a1c1329
+Olive 4fa6509f0fe26fe7 228bd593699993dd
+Silver e4b05e0174a030cf 82332d68c2899d06
+Slate c05a3c1acfe948f5 7d3b585ec376ed5d
+Sapphire b25b1a87898462c6 05634749dd0752ca
+Obsidian b25b1a87898462c6 05634749dd0752ca
+Ember c36df17a11a51657 7d7b47337ab79e99
+Cobalt b25b1a87898462c6 05634749dd0752ca
+Carbon b25b1a87898462c6 05634749dd0752ca
+Steel f1b12016ffccf1f0 48d62dca2b384a5e
+Blue dark c041750cef6ebefc 747c23d3b633edfd
+Olive dark 4da64e84880e3456 8a728536af5c93a9
+Silver dark a5be33dafb56605e 8c8f1b613ff1d50d
+Slate dark 80f2502ce03d0e65 5aa2133db27fdd15
+Sapphire dark 17eb3d3d2b276b65 fe647585b802e4a2
+Obsidian dark 8054cd1dd7a7b2f2 7e5a3c085351a4f6
+Ember dark 95c0511a6128c161 ee3f0c241eb5cecc
+Cobalt dark 4cdae730c053bdfe 005a0ea8247e2007
+Carbon dark 2890e307af866a6c e42470b079e7cc19
+Steel dark 50fa3c806e008fb3 78339d0dbb0f2bc8

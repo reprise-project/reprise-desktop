@@ -1,8 +1,4 @@
-Tahoma End @1 c6e502d2299f0853
-Tahoma End @2 7646609e4105c323
-Tahoma Home @1 fec69ed12c8a3d73
-Tahoma Home @2 170fe95d7dbce9eb
-DejaVu Sans End @1 6225b68ec3470da6
-DejaVu Sans End @2 f7eac329f6e10a7e
-DejaVu Sans Home @1 8ab349196f41622b
-DejaVu Sans Home @2 59dcf001fd4a297e
+Tahoma End c6e502d2299f0853 7646609e4105c323
+Tahoma Home fec69ed12c8a3d73 170fe95d7dbce9eb
+DejaVu Sans End 6225b68ec3470da6 f7eac329f6e10a7e
+DejaVu Sans Home 8ab349196f41622b 59dcf001fd4a297e

@@ -1547,7 +1547,7 @@ mod tests {
                     let frames = if name == "label edges" { 2 } else { 1 };
                     for k in 0..frames {
                         let key = format!(
-                            "{:?} {:?} {} {name} {n} {k}",
+                            "{:?} {:?} {} {name} @{n} {k}",
                             s.color, s.material, s.intensity
                         );
                         let f = frame_pixels(&img, State::Attention, k);

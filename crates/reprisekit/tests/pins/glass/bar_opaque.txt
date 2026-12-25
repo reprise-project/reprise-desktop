@@ -1,8 +1,4 @@
-Light taskbar at 1 319ccd73d8d94812
-Light strip at 1 86bf301f73c35e36
-Light taskbar at 2 815e3f7c13cafdf8
-Light strip at 2 b01b9a57dfb3284f
-Dark taskbar at 1 d465246c1cfc741e
-Dark strip at 1 19ead2b0d83a7ab6
-Dark taskbar at 2 7c3c652f8a25e068
-Dark strip at 2 743f8620f62ffbb1
+Light taskbar at 319ccd73d8d94812 815e3f7c13cafdf8
+Light strip at 86bf301f73c35e36 b01b9a57dfb3284f
+Dark taskbar at d465246c1cfc741e 7c3c652f8a25e068
+Dark strip at 19ead2b0d83a7ab6 743f8620f62ffbb1

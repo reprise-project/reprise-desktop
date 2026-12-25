@@ -1,4 +1,2 @@
-restore 413x159 @1 cc35955fbab6b96c
-restore 413x159 @2 6d831e0504c7e41d
-restore file 420x229 @1 adbc3f63b34f512e
-restore file 420x229 @2 9fb3ea4239ac1feb
+restore 413x159 cc35955fbab6b96c 6d831e0504c7e41d
+restore file 420x229 adbc3f63b34f512e 9fb3ea4239ac1feb

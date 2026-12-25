@@ -231,7 +231,7 @@ mod tests {
                     ("focus on black", on_black),
                     ("focus on white", on_white),
                 ] {
-                    got.push((format!("{name} {s} {state}"), fnv(&drawn(&theme, &pal).0)));
+                    got.push((format!("{name} @{s} {state}"), fnv(&drawn(&theme, &pal).0)));
                 }
             }
         }

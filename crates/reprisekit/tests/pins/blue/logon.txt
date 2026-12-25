@@ -1,28 +1,14 @@
-Blue tiles at rest @1 c518016ae8294ee7
-Blue tiles at rest @2 8e7342d1d4574c5a
-Blue tile hot @1 5e700e16d8e6104e
-Blue tile hot @2 027cb09e11f9f254
-Blue tile open empty @1 dd835dd2c41cb923
-Blue tile open empty @2 6c1c0d446ca17492
-Blue tile open with message @1 7897d679594b8029
-Blue tile open with message @2 e6e3aa2a0fca0202
-Blue tile open with the badge focused @1 8fcaa15f0403e96c
-Blue tile open with the badge focused @2 da5472ebe73d0984
-Blue busy @1 eeb3994a0801f071
-Blue busy @2 e70b7d5ed971794b
-Blue typed @1 99f225df9bb308ca
-Blue typed @2 7f4fee983566c4f2
-Blue admin shut down @1 ed66ed3313f8c0b3
-Blue admin shut down @2 a5a7a20d3cdedabc
-Blue admin restart filled @1 40cdb7e397f30fe6
-Blue admin restart filled @2 12fe2fc0007a1281
-Blue shutting down @1 4475f7878ffa6c0a
-Blue shutting down @2 84e47ad07feb3191
-Blue remote note @1 475b7d3db0b48f2f
-Blue remote note @2 80f9a43f2215cb2a
-Blue tiles over a picture @1 ebae07761155934c
-Blue tiles over a picture @2 102a5b23096fca6d
-Blue admin shut down caps lock 125% @1 b283f12579b80122
-Blue admin shut down caps lock 125% @2 d3ab80855245f83a
-Blue admin shut down caps lock 150% @1 b1ea3c56e55127d0
-Blue admin shut down caps lock 150% @2 ef03ca42f9d94d83
+Blue tiles at rest c518016ae8294ee7 8e7342d1d4574c5a
+Blue tile hot 5e700e16d8e6104e 027cb09e11f9f254
+Blue tile open empty dd835dd2c41cb923 6c1c0d446ca17492
+Blue tile open with message 7897d679594b8029 e6e3aa2a0fca0202
+Blue tile open with the badge focused 8fcaa15f0403e96c da5472ebe73d0984
+Blue busy eeb3994a0801f071 e70b7d5ed971794b
+Blue typed 99f225df9bb308ca 7f4fee983566c4f2
+Blue admin shut down ed66ed3313f8c0b3 a5a7a20d3cdedabc
+Blue admin restart filled 40cdb7e397f30fe6 12fe2fc0007a1281
+Blue shutting down 4475f7878ffa6c0a 84e47ad07feb3191
+Blue remote note 475b7d3db0b48f2f 80f9a43f2215cb2a
+Blue tiles over a picture ebae07761155934c 102a5b23096fca6d
+Blue admin shut down caps lock 125% b283f12579b80122 d3ab80855245f83a
+Blue admin shut down caps lock 150% b1ea3c56e55127d0 ef03ca42f9d94d83

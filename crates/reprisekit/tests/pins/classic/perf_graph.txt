@@ -1,8 +1,4 @@
-graph @1 57a029c078303396
-meter 0 @1 e44570617f432fa2
-meter 0.37 @1 8c4ecbc3191bbe62
-meter 1 @1 fcb0ee8653102ee2
-graph @2 a6a498e21b8feaee
-meter 0 @2 11d20a4f13ea96e8
-meter 0.37 @2 e5a10c3931c9b3e8
-meter 1 @2 203df2738db119e8
+graph 57a029c078303396 a6a498e21b8feaee
+meter 0 e44570617f432fa2 11d20a4f13ea96e8
+meter 0.37 8c4ecbc3191bbe62 e5a10c3931c9b3e8
+meter 1 fcb0ee8653102ee2 203df2738db119e8

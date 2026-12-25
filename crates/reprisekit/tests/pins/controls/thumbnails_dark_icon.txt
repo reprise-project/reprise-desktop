@@ -1,4 +1,2 @@
-dark @1 1fef3ca48caa79f3
-dark @2 8dc96dee25f56fed
-light @1 100180e99b54b5de
-light @2 0d62c632310aac9c
+dark 1fef3ca48caa79f3 8dc96dee25f56fed
+light 100180e99b54b5de 0d62c632310aac9c

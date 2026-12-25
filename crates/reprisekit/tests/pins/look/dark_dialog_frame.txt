@@ -1,24 +1,12 @@
-rounded rest 1 0af416c670308510
-rounded inactive 1 cf3a6227e6ca47e0
-rounded help hot 1 405ec50a4aacd8ee
-rounded help pressed 1 f1b87ed2cc2cb4ab
-rounded close hot 1 437028b234905123
-rounded close pressed 1 43d0a2fc0e1e5eb9
-rounded rest 2 13f34f606880a002
-rounded inactive 2 38cc0d4aea29d8df
-rounded help hot 2 47d2879e16b4104e
-rounded help pressed 2 f4d844a489f07210
-rounded close hot 2 f7ef60183c2ba216
-rounded close pressed 2 587119017e27f33f
-square rest 1 6ce80b33d00b86d9
-square inactive 1 a45cee3bb9d5cf8f
-square help hot 1 fa59c5987c499937
-square help pressed 1 5e73f5b6e94e7d19
-square close hot 1 4e0d78162bf16841
-square close pressed 1 cc93d97db64e17e9
-square rest 2 21fa96f6474f2a5e
-square inactive 2 3eab1082533ded3c
-square help hot 2 6760ac84eb269265
-square help pressed 2 b394ff52d9088723
-square close hot 2 d8e44c65aa67e38e
-square close pressed 2 1994f496510d7756
+rounded rest 0af416c670308510 13f34f606880a002
+rounded inactive cf3a6227e6ca47e0 38cc0d4aea29d8df
+rounded help hot 405ec50a4aacd8ee 47d2879e16b4104e
+rounded help pressed f1b87ed2cc2cb4ab f4d844a489f07210
+rounded close hot 437028b234905123 f7ef60183c2ba216
+rounded close pressed 43d0a2fc0e1e5eb9 587119017e27f33f
+square rest 6ce80b33d00b86d9 21fa96f6474f2a5e
+square inactive a45cee3bb9d5cf8f 3eab1082533ded3c
+square help hot fa59c5987c499937 6760ac84eb269265
+square help pressed 5e73f5b6e94e7d19 b394ff52d9088723
+square close hot 4e0d78162bf16841 d8e44c65aa67e38e
+square close pressed cc93d97db64e17e9 1994f496510d7756

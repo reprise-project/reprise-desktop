@@ -1,4 +1,2 @@
-classic @1 fbff180c08dffb69
-classic @2 2a4e9402869612b2
-glass @1 8a1d8a2c85d376d2
-glass @2 e407fadd037254de
+classic fbff180c08dffb69 2a4e9402869612b2
+glass 8a1d8a2c85d376d2 e407fadd037254de

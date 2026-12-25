@@ -1,4 +1,2 @@
-Light 1 67795ff6d8aea098
-Light 2 28704c87a57d27b4
-Dark 1 4a5a34bd8b319124
-Dark 2 0bbbfe57a0907f9f
+Light 67795ff6d8aea098 28704c87a57d27b4
+Dark 4a5a34bd8b319124 0bbbfe57a0907f9f

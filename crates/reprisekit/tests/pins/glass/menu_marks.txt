@@ -1,10 +1,5 @@
-MenuCheck 1 626e2d4ac3e9ad58
-MenuCheckMark 1 2a5cbe7d872f9aa3
-MenuRadioMark 1 f647cb65899ca324
-MenuBar 1 3bd19177db8e7599
-MenuBarItem 1 7328cab2ea24ac78
-MenuCheck 2 8bb5dd6ab3d1a3cc
-MenuCheckMark 2 626f75d6def807d4
-MenuRadioMark 2 9cb09d75a0ded4b9
-MenuBar 2 3dc914419ed3e95a
-MenuBarItem 2 255124a7c1b4b2a5
+MenuCheck 626e2d4ac3e9ad58 8bb5dd6ab3d1a3cc
+MenuCheckMark 2a5cbe7d872f9aa3 626f75d6def807d4
+MenuRadioMark f647cb65899ca324 9cb09d75a0ded4b9
+MenuBar 3bd19177db8e7599 3dc914419ed3e95a
+MenuBarItem 7328cab2ea24ac78 255124a7c1b4b2a5

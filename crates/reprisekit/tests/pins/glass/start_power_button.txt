@@ -1,8 +1,4 @@
-shut_down 1 dd0ad3917e6c0085
-log_off 1 b3eb11aa12694846
-lock 1 b3a890afdb1955f6
-restart 1 c3e61342bcab5006
-shut_down 2 6c09dd8552696eaa
-log_off 2 c8ae0ba84abf0b82
-lock 2 3f8760d9ab1b9975
-restart 2 2ace9e62856c3500
+shut_down dd0ad3917e6c0085 6c09dd8552696eaa
+log_off b3eb11aa12694846 c8ae0ba84abf0b82
+lock b3a890afdb1955f6 3f8760d9ab1b9975
+restart c3e61342bcab5006 2ace9e62856c3500

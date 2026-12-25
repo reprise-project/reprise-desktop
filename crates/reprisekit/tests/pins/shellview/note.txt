@@ -1,36 +1,18 @@
-Classic List pressed false x1 b23a731e007f8796
-Classic List pressed false x2 d8e3acb7308cc9c7
-Classic List pressed true x1 e8881bc78ad063b7
-Classic List pressed true x2 47704910ccc6fae7
-Classic Details pressed false x1 801e7bc540235086
-Classic Details pressed false x2 38f2ebbc88366d0b
-Classic Details pressed true x1 7a3bd895c03638a7
-Classic Details pressed true x2 e965a2807384bfeb
-Blue List pressed false x1 bb636fe18b9d50f0
-Blue List pressed false x2 eb6d38180ad2e635
-Blue List pressed true x1 5e8ff104f5daba10
-Blue List pressed true x2 03d1ad6062351c9b
-Blue Details pressed false x1 f9ddba5162f2cdf2
-Blue Details pressed false x2 93eb61784d25d608
-Blue Details pressed true x1 b75c343fcca8a4a6
-Blue Details pressed true x2 d1c8fc0739fed6ba
-Glass List pressed false x1 abf1aa0e3899740c
-Glass List pressed false x2 f494572fc0877ef5
-Glass List pressed true x1 c4187944d9f1d2e3
-Glass List pressed true x2 ce233cf297d217fa
-Glass Details pressed false x1 812484f49f5a397a
-Glass Details pressed false x2 2af3713290c8c1e1
-Glass Details pressed true x1 1c00c3099d7f9975
-Glass Details pressed true x2 c2d2361061fe93ae
-Classic two buttons in a row, the second pressed x1 53bdd2d63841728e
-Classic two buttons in a row, the second pressed x2 e3f38a9e61f005af
-Classic two buttons stacked, the second pressed x1 31f7482100697968
-Classic two buttons stacked, the second pressed x2 497ae04acf4e061a
-Blue two buttons in a row, the second pressed x1 1cf2385bfc27a5c5
-Blue two buttons in a row, the second pressed x2 5b507bcebc005f61
-Blue two buttons stacked, the second pressed x1 530ffdf3758f8939
-Blue two buttons stacked, the second pressed x2 4f703faa17d4bc64
-Glass two buttons in a row, the second pressed x1 9452c6a705ac610b
-Glass two buttons in a row, the second pressed x2 f4b8296aa0c1cf89
-Glass two buttons stacked, the second pressed x1 d884621e8a0e5a80
-Glass two buttons stacked, the second pressed x2 b79dbbfc32626ea6
+Classic List pressed false b23a731e007f8796 d8e3acb7308cc9c7
+Classic List pressed true e8881bc78ad063b7 47704910ccc6fae7
+Classic Details pressed false 801e7bc540235086 38f2ebbc88366d0b
+Classic Details pressed true 7a3bd895c03638a7 e965a2807384bfeb
+Blue List pressed false bb636fe18b9d50f0 eb6d38180ad2e635
+Blue List pressed true 5e8ff104f5daba10 03d1ad6062351c9b
+Blue Details pressed false f9ddba5162f2cdf2 93eb61784d25d608
+Blue Details pressed true b75c343fcca8a4a6 d1c8fc0739fed6ba
+Glass List pressed false abf1aa0e3899740c f494572fc0877ef5
+Glass List pressed true c4187944d9f1d2e3 ce233cf297d217fa
+Glass Details pressed false 812484f49f5a397a 2af3713290c8c1e1
+Glass Details pressed true 1c00c3099d7f9975 c2d2361061fe93ae
+Classic two buttons in a row, the second pressed 53bdd2d63841728e e3f38a9e61f005af
+Classic two buttons stacked, the second pressed 31f7482100697968 497ae04acf4e061a
+Blue two buttons in a row, the second pressed 1cf2385bfc27a5c5 5b507bcebc005f61
+Blue two buttons stacked, the second pressed 530ffdf3758f8939 4f703faa17d4bc64
+Glass two buttons in a row, the second pressed 9452c6a705ac610b f4b8296aa0c1cf89
+Glass two buttons stacked, the second pressed d884621e8a0e5a80 b79dbbfc32626ea6

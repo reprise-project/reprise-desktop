@@ -474,7 +474,7 @@ mod tests {
             for scale in [1, 2] {
                 for i in 0..8 {
                     got.push((
-                        format!("active={active} {scale} piece {i}"),
+                        format!("active={active} @{scale} piece {i}"),
                         fnv(&piece(active, i, scale)),
                     ));
                 }

@@ -1,4 +1,2 @@
-List @1 656b7e2fda5d98b9
-List @2 d9ebf43d3c9835ef
-Details @1 1aad20bdc1a1448d
-Details @2 1bf93025319c2bf7
+List 656b7e2fda5d98b9 d9ebf43d3c9835ef
+Details 1aad20bdc1a1448d 1bf93025319c2bf7
