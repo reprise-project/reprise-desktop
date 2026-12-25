@@ -19,7 +19,8 @@ impl Paint {
         let color = art::color_of(px);
         let well = well.or_else(|| self.wells.iter().position(|&c| c == color));
         let shown = well.map_or(color, |i| self.wells[i]);
-        self.edit_colors = Some((ColorDialog::new(shown, self.custom), Target { secondary, well }));
+        let custom = self.custom();
+        self.edit_colors = Some((ColorDialog::new(shown, custom), Target { secondary, well }));
     }
 
     pub(crate) fn colors_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -28,21 +29,19 @@ impl Paint {
         };
         let target = *target;
         let out = d.event(&ev, ctx);
-        if d.dlg.custom != self.custom {
-            self.custom = d.dlg.custom;
-            self.save_custom();
+        let custom = d.dlg.custom;
+        if self.custom != Some(custom) {
+            self.save_custom(custom);
         }
         match out {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
             Outcome::Cancel => {
                 self.edit_colors = None;
-                self.take_custom();
                 Reply::redraw_all()
             }
             Outcome::Ok(c) => {
                 self.edit_colors = None;
-                self.take_custom();
                 self.set_color(c, target);
                 Reply::redraw_all()
             }

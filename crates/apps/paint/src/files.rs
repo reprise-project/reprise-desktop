@@ -533,14 +533,13 @@ impl Paint {
     }
 
     /// One question at a time for each file no other Paint holds, claimed while it is asked about.
-    /// Past [`state::START_WAIT`], or while the custom colours' read holds the worker, they are
-    /// offered at the next start.
+    /// Past [`state::HOME_WAIT`] they are offered at the next start.
     pub(crate) fn offer_recovered(&mut self) {
         let Some(dir) = self.rescue_dir.clone() else {
             return;
         };
         let found = move || reprisefs::recovery::claim_found(&dir, RECOVERY.extension());
-        let claims = self.home().ask(state::START_WAIT, found).unwrap_or_else(|| {
+        let claims = self.home().ask(state::HOME_WAIT, found).unwrap_or_else(|| {
             log::warn!("the recovery dir does not answer; its files are offered at the next start");
             Vec::new()
         });

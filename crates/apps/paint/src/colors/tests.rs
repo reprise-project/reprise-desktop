@@ -51,7 +51,7 @@ fn edit_colors_defines_a_custom_colour_that_ok_sets_and_paint_keeps() {
     assert_ne!(picked, Color::rgb(0, 0, 0));
     let at = button(&p, colordlg::ADD);
     click(&mut p, &mut ctx, COLORS, at, BTN_LEFT);
-    assert_eq!(p.custom[0], picked);
+    assert_eq!(p.custom.unwrap()[0], picked);
     assert_eq!(state::custom_colors(&path)[0], picked, "kept as it is added");
     let at = button(&p, form::OK);
     click(&mut p, &mut ctx, COLORS, at, BTN_LEFT);
@@ -61,7 +61,7 @@ fn edit_colors_defines_a_custom_colour_that_ok_sets_and_paint_keeps() {
     assert_eq!(p.palette(&ctx).swatches[0].1, colordlg::hex(picked));
 
     let mut again = Paint::new(None);
-    again.custom = state::custom_colors(&path);
+    again.state_path = Some(path);
     again.command(menu::title::COLORS, menu::row::EDIT_COLORS, &ctx);
     shown(&mut again, &ctx);
     assert_eq!(again.edit_colors.as_ref().unwrap().0.dlg.custom[0], picked);
@@ -113,31 +113,27 @@ fn cancel_changes_nothing() {
 }
 
 #[test]
-fn custom_colours_that_land_while_the_dialog_is_open_are_kept_on_disk() {
+fn a_home_that_does_not_answer_opens_the_dialog_on_white_and_keeps_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("paint.toml");
-    let red = Color::rgb(0xFF, 0, 0);
-    std::fs::write(&path, "custom_colors = [\"#ff0000\"]\n").unwrap();
+    let kept = "custom_colors = [\"#ff0000\"]\n";
+    std::fs::write(&path, kept).unwrap();
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
+    p.state_path = Some(path.clone());
     let go = state::tests::stop_home(&mut p);
-    p.load_custom(path.clone());
     p.command(menu::title::COLORS, menu::row::EDIT_COLORS, &ctx);
     shown(&mut p, &ctx);
-    go.send(()).unwrap();
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while p.custom_late.lock().unwrap().is_none() {
-        assert!(std::time::Instant::now() < until, "the read never landed");
-        std::thread::yield_now();
-    }
-    p.event(MAIN, Event::Wake, &mut ctx);
-    p.event(COLORS, key(keysym::TAB, false), &mut ctx);
+    let at = button(&p, colordlg::DEFINE);
+    click(&mut p, &mut ctx, COLORS, at, BTN_LEFT);
+    let at = button(&p, colordlg::ADD);
+    click(&mut p, &mut ctx, COLORS, at, BTN_LEFT);
+    let black = Color::rgb(0, 0, 0);
+    assert_eq!(p.custom.unwrap()[..2], [black, Color::rgb(0xFF, 0xFF, 0xFF)]);
     p.event(COLORS, key(keysym::ESCAPE, false), &mut ctx);
-    assert!(p.edit_colors.is_none());
-    assert_eq!(p.custom[0], red, "the file's colours are taken once it closes");
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while p.home().ask(std::time::Duration::from_secs(1), || ()).is_none() {
-        assert!(std::time::Instant::now() < until, "home never answered");
-    }
-    assert_eq!(state::custom_colors(&path)[0], red, "paint.toml keeps red");
+    go.send(()).unwrap();
+    assert_eq!(p.home().send(|| ()).recv(), Some(()));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), kept);
+    p.command(menu::title::COLORS, menu::row::EDIT_COLORS, &ctx);
+    assert_eq!(p.edit_colors.as_ref().unwrap().0.dlg.custom[0], black, "added for this run");
 }

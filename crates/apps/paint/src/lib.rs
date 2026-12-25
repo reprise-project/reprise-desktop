@@ -183,13 +183,10 @@ struct Paint {
     screen: Option<(i32, i32)>,
     /// The main window's client size: `Ctx` holds the Fonts bar's for a key it passes on.
     main_size: (i32, i32),
-    custom: state::Custom,
+    /// The Color dialog's custom colours; None before it first opens.
+    custom: Option<state::Custom>,
     /// None keeps the custom colours for this run only.
     state_path: Option<PathBuf>,
-    /// The custom colours read past the start's wait, once they land.
-    custom_late: Arc<Mutex<Option<state::Custom>>>,
-    /// The Color dialog changed the custom colours this run: a late read leaves them.
-    custom_set: bool,
     /// Reads and writes the files Paint keeps under home, in order, off the loop.
     home: Option<reprisexdg::worker::Worker>,
     /// The loop's waker for `home`'s jobs, once the loop runs.
@@ -316,14 +313,11 @@ impl Paint {
             well_clicks: DoubleClick::default(),
             drawer_clicks: DoubleClick::default(),
             wells: art::PALETTE.iter().map(|&(c, _)| c).collect(),
-            custom: [reprisekit::theme::Color::rgb(0xFF, 0xFF, 0xFF);
-                reprisekit::controls::colordlg::CUSTOM],
+            custom: None,
             config: repriseconf::config_path(),
             screen: None,
             main_size: view::INITIAL_SIZE,
             state_path: None,
-            custom_late: Arc::default(),
-            custom_set: false,
             home: None,
             home_wake: Arc::default(),
             closing: false,
@@ -431,7 +425,6 @@ impl Paint {
 
     /// Takes what the threads finished.
     fn woke(&mut self, ctx: &Ctx) -> Reply {
-        self.take_custom();
         let redraw_all = self.printing.wake() | self.recent.wake();
         let zipped = match self.zip_save.wake() {
             Woke::Nothing => None,
@@ -778,7 +771,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     let path = args.into_iter().next().map(PathBuf::from);
     let mut paint = Paint::new(path);
     paint.forms = repriseapp::start_forms();
-    paint.load_custom(state::path());
+    paint.state_path = Some(state::path());
     paint.rescue_dir = reprisefs::recovery::dir("paint");
     paint.recent = Recent::new(DESKTOP);
     if let Some(p) = paint.path.clone() {
