@@ -2,7 +2,6 @@
 //! all processes and End Process on another user's process. [`Reader`] reads `/proc` first and asks
 //! the helper only where that is denied.
 
-use reprisebus::mutex::lock;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -11,8 +10,9 @@ use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 pub use reprise_taskmgr_helper::privs::Run;
@@ -48,6 +48,7 @@ pub enum Failure {
 /// A running helper, spoken to over a socket pair: unlike a pipe, a socket cannot be reopened
 /// through `/proc/<pid>/fd`, so no other process of the user can write it requests. Dropping it
 /// shuts the socket, on which the helper exits.
+#[derive(Debug)]
 pub struct Helper {
     conn: UnixStream,
     child: Option<Child>,
@@ -214,16 +215,11 @@ impl SocketAsk {
 fn list_sockets(link: Arc<Link>, root: PathBuf, procs: Vec<Key>) -> io::Result<Receiver<Listed>> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let ask = move || {
-        let Some(mut taken) = Taken::new(&link) else {
-            return;
-        };
+        let Some(mut held) = link.hold(true) else { return };
         let t = Instant::now();
-        let owners = match taken.helper().sockets() {
-            Ok(o) => o,
-            Err(e) => return taken.fail(e),
-        };
+        let Some(owners) = link.ask(&mut held, Helper::sockets) else { return };
         let took = t.elapsed();
-        taken.give_back();
+        drop(held);
         let owners = holders(&root, owners, &procs);
         let _ = tx.send(Listed { owners, took });
     };
@@ -251,131 +247,60 @@ fn holders(root: &Path, owners: Vec<SocketOwner>, procs: &[Key]) -> HashMap<u64,
     by_inode
 }
 
-/// The running helper, shared by the sampler and other threads. No side holds the lock across an
-/// ask: it takes the helper out and puts it back. The sampler never waits for it, so an ask stuck
-/// in the kernel does not hold up the process list.
+/// The running helper, shared by the sampler, which holds it for a whole sample, and the threads
+/// that hold it for one ask.
+#[derive(Debug)]
 pub struct Link {
-    slot: Mutex<Slot>,
-    back: Condvar,
-    /// A stop shuts it to end an ask stuck while the helper is out.
+    /// None once it stopped.
+    helper: Mutex<Option<Helper>>,
+    /// A stop shuts it to end an ask stuck while the helper is held.
     conn: UnixStream,
-}
-
-impl std::fmt::Debug for Link {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Link")
-    }
-}
-
-enum Slot {
-    In(Helper),
-    Out,
-    /// Stopped, or failed while out (`lost`).
-    Off {
-        lost: bool,
-    },
+    /// It failed by itself.
+    lost: AtomicBool,
 }
 
 impl Link {
     fn new(h: Helper) -> io::Result<Arc<Link>> {
-        Ok(Arc::new(Link {
-            conn: h.conn.try_clone()?,
-            slot: Mutex::new(Slot::In(h)),
-            back: Condvar::new(),
-        }))
+        let conn = h.conn.try_clone()?;
+        Ok(Arc::new(Link { helper: Mutex::new(Some(h)), conn, lost: AtomicBool::new(false) }))
     }
 
-    fn take(&self, wait: bool) -> Option<Helper> {
-        let mut slot = lock(&self.slot);
-        loop {
-            match &*slot {
-                Slot::In(_) => {
-                    let Slot::In(h) = std::mem::replace(&mut *slot, Slot::Out) else {
-                        unreachable!()
-                    };
-                    return Some(h);
+    /// The sampler does not `wait`, so an ask stuck in the kernel does not hold up the process
+    /// list. None as well once an ask panicked, which leaves half a reply on the socket.
+    pub fn hold(&self, wait: bool) -> Option<MutexGuard<'_, Option<Helper>>> {
+        let held = match wait {
+            true => self.helper.lock().map_err(TryLockError::from),
+            false => self.helper.try_lock(),
+        };
+        if let Err(TryLockError::Poisoned(_)) = held {
+            self.lost.store(true, Relaxed);
+        }
+        held.ok()
+    }
+
+    /// `slot` is what [`Link::hold`] gave. A helper that fails is stopped and lost.
+    fn ask<T>(
+        &self,
+        slot: &mut Option<Helper>,
+        f: impl FnOnce(&mut Helper) -> io::Result<T>,
+    ) -> Option<T> {
+        f(slot.as_mut()?)
+            .inspect_err(|e| {
+                log::warn!("the details helper failed: {e}");
+                self.lost.store(true, Relaxed);
+                if let Some(mut h) = slot.take() {
+                    h.stop(Duration::ZERO);
                 }
-                Slot::Out if wait => {
-                    slot = self.back.wait(slot).unwrap_or_else(PoisonError::into_inner);
-                }
-                Slot::Out | Slot::Off { .. } => return None,
-            }
-        }
-    }
-
-    fn give_back(&self, h: Helper) {
-        let mut slot = lock(&self.slot);
-        if matches!(*slot, Slot::Out) {
-            *slot = Slot::In(h);
-            self.back.notify_all();
-            return;
-        }
-        drop(slot);
-        drop(h);
-    }
-
-    fn fail(&self, mut h: Helper, e: io::Error) {
-        log::warn!("the details helper failed: {e}");
-        let mut slot = lock(&self.slot);
-        if matches!(*slot, Slot::Out) {
-            *slot = Slot::Off { lost: true };
-        }
-        self.back.notify_all();
-        drop(slot);
-        h.stop(Duration::ZERO);
-    }
-
-    fn lost(&self) -> bool {
-        matches!(*lock(&self.slot), Slot::Off { lost: true })
+            })
+            .ok()
     }
 
     fn stop(&self) {
-        let was = std::mem::replace(&mut *lock(&self.slot), Slot::Off { lost: false });
-        self.back.notify_all();
-        match was {
-            Slot::In(h) => drop(h),
-            Slot::Out => {
+        match self.helper.try_lock() {
+            Ok(mut slot) => drop(slot.take()),
+            Err(_) => {
                 let _ = self.conn.shutdown(std::net::Shutdown::Both);
             }
-            Slot::Off { .. } => {}
-        }
-    }
-}
-
-/// The helper out of a [`Link`]. Dropped still held, as when an ask panics, it fails the link, so
-/// the slot never stays out.
-struct Taken<'a> {
-    link: &'a Link,
-    h: Option<Helper>,
-}
-
-impl<'a> Taken<'a> {
-    fn new(link: &'a Link) -> Option<Taken<'a>> {
-        let h = link.take(true)?;
-        Some(Taken { link, h: Some(h) })
-    }
-
-    fn helper(&mut self) -> &mut Helper {
-        self.h.as_mut().expect("held until given back")
-    }
-
-    fn give_back(mut self) {
-        if let Some(h) = self.h.take() {
-            self.link.give_back(h);
-        }
-    }
-
-    fn fail(mut self, e: io::Error) {
-        if let Some(h) = self.h.take() {
-            self.link.fail(h, e);
-        }
-    }
-}
-
-impl Drop for Taken<'_> {
-    fn drop(&mut self) {
-        if let Some(h) = self.h.take() {
-            self.link.fail(h, io::Error::other("the ask did not finish"));
         }
     }
 }
@@ -383,9 +308,6 @@ impl Drop for Taken<'_> {
 pub struct Reader {
     root: PathBuf,
     link: Option<Arc<Link>>,
-    /// The helper while the sampler holds it, between [`Reader::begin`] and [`Reader::end`].
-    helper: Option<Helper>,
-    lost: bool,
     exes: HashMap<Key, Exe>,
     /// The earliest sample a program file may be rechecked in ([`EXE_SPACING`]).
     exe_next: Option<Instant>,
@@ -399,8 +321,6 @@ impl Reader {
         Reader {
             root: root.to_path_buf(),
             link: None,
-            helper: None,
-            lost: false,
             exes: HashMap::new(),
             exe_next: None,
             exe_pick: None,
@@ -409,7 +329,6 @@ impl Reader {
     }
 
     pub fn set_helper(&mut self, h: Option<Helper>) {
-        self.end();
         if let Some(l) = self.link.take() {
             l.stop();
         }
@@ -423,80 +342,41 @@ impl Reader {
         self.link.clone()
     }
 
-    /// Leaves the helper where it is while another thread has it out.
-    pub fn begin(&mut self) {
-        let Some(l) = &self.link else { return };
-        if l.lost() {
-            self.link = None;
-            self.forget();
-            self.lost = true;
-            return;
-        }
-        self.helper = l.take(false);
-    }
-
-    pub fn end(&mut self) {
-        if let (Some(l), Some(h)) = (&self.link, self.helper.take()) {
-            l.give_back(h);
-        }
-    }
-
     fn forget(&mut self) {
         self.exes.clear();
         self.sockets = SocketAsk::default();
     }
 
+    /// True once for a helper that failed.
     pub fn take_lost(&mut self) -> bool {
-        std::mem::take(&mut self.lost)
+        let lost = self.link.take_if(|l| l.lost.load(Relaxed)).is_some();
+        if lost {
+            self.forget();
+        }
+        lost
     }
 
-    fn facts(&mut self, pid: i32, fields: Fields) -> Option<proto::Facts> {
-        let h = self.helper.as_mut()?;
-        match h.facts(pid, fields) {
-            Ok(FactsReply::Found(f)) => Some(*f),
-            Ok(FactsReply::Gone) => None,
-            Err(e) => {
-                self.let_go(e);
-                None
-            }
-        }
-    }
-
-    fn let_go(&mut self, e: io::Error) {
-        log::warn!("the details helper failed: {e}");
-        if let Some(mut h) = self.helper.take() {
-            h.stop(Duration::ZERO);
-        }
-        if let Some(l) = self.link.take() {
-            l.stop();
-        }
-        self.forget();
-        self.lost = true;
-    }
-
-    fn facts_of(&mut self, key: Key, fields: Fields) -> Option<proto::Facts> {
-        let h = self.helper.as_mut()?;
-        match facts_of(h, &self.root, key, fields) {
-            Ok(f) => f,
-            Err(e) => {
-                self.let_go(e);
-                None
-            }
-        }
-    }
-
-    pub fn io(&mut self, pid: i32) -> Option<IoBytes> {
+    /// `slot` is what [`Link::hold`] gave, None while the helper is out.
+    pub fn io(&self, slot: &mut Option<Helper>, pid: i32) -> Option<IoBytes> {
         procfs::read_io(&self.root, pid).or_else(|| {
-            let io = self.facts(pid, Fields::IO)?.io?;
-            Some(IoBytes { read: io.read_bytes, write: io.write_bytes })
+            let got = self.link.as_ref()?.ask(slot, |h| h.facts(pid, Fields::IO))?;
+            let FactsReply::Found(f) = got else { return None };
+            f.io.map(|io| IoBytes { read: io.read_bytes, write: io.write_bytes })
         })
     }
 
     /// The program file as the helper reads it. None without a helper, where the user may read the
     /// link, and for a process with no file or a deleted one.
-    pub fn exe(&mut self, key: Key, comm: &str, arg_start: u64, now: Instant) -> Option<PathBuf> {
+    pub fn exe(
+        &mut self,
+        slot: &mut Option<Helper>,
+        key: Key,
+        comm: &str,
+        arg_start: u64,
+        now: Instant,
+    ) -> Option<PathBuf> {
         self.link.as_ref()?;
-        let due = self.exe_due(now) == Some(key) && self.helper.is_some();
+        let due = self.exe_due(now) == Some(key) && slot.is_some();
         let same = (self.exes.get(&key)).filter(|e| e.comm == comm && e.arg_start == arg_start);
         if let Some(e) = same
             && !due
@@ -505,11 +385,14 @@ impl Reader {
         }
         let kept = same.and_then(|e| Some((e.id?, e.path.clone())));
         let rechecking = same.is_some();
-        self.helper.as_ref()?;
+        slot.as_ref()?;
         let asked = Instant::now();
         let link = self.root.join(key.0.to_string()).join("exe");
         let got = (std::fs::read_link(link).is_err())
-            .then(|| self.facts_of(key, Fields::EXE)?.exe)
+            .then(|| {
+                let facts = |h: &mut Helper| facts_of(h, &self.root, key, Fields::EXE);
+                self.link.as_ref()?.ask(slot, facts)??.exe
+            })
             .flatten();
         if rechecking {
             self.exe_next = Some(now + asked.elapsed() * EXE_SPACING);
@@ -595,17 +478,11 @@ pub fn fill(link: &Link, root: &Path, key: Key, r: &mut Reading, sockets: Option
     else {
         return;
     };
-    let Some(mut taken) = Taken::new(link) else {
-        return;
-    };
-    match facts_of(taken.helper(), root, key, fields) {
-        Ok(f) => {
-            taken.give_back();
-            if let Some(f) = f {
-                with_facts(r, f, sockets);
-            }
-        }
-        Err(e) => taken.fail(e),
+    let Some(mut held) = link.hold(true) else { return };
+    let got = link.ask(&mut held, |h| facts_of(h, root, key, fields));
+    drop(held);
+    if let Some(Some(f)) = got {
+        with_facts(r, f, sockets);
     }
 }
 
@@ -907,25 +784,26 @@ pub(crate) mod tests {
         symlink(&real, roots.path().join("9/exe")).unwrap();
         let mut r = Reader::new(ours.path());
         let now = Instant::now();
-        assert_eq!(r.exe((9, 77), "sshd", 1, now), None, "no helper");
+        assert_eq!(r.exe(&mut None, (9, 77), "sshd", 1, now), None, "no helper");
         r.set_helper(Some(served(roots.path())));
-        r.begin();
-        assert_eq!(r.exe((9, 77), "sshd", 1, now), Some(real.clone()));
-        assert_eq!(r.exe((10, 80), "foot", 1, now), None, "the user reads its own");
+        let link = r.link().unwrap();
+        let slot = &mut *link.hold(false).unwrap();
+        assert_eq!(r.exe(slot, (9, 77), "sshd", 1, now), Some(real.clone()));
+        assert_eq!(r.exe(slot, (10, 80), "foot", 1, now), None, "the user reads its own");
         let other = roots.path().join("other");
         std::fs::write(&other, "").unwrap();
         let other = std::fs::canonicalize(other).unwrap();
         std::fs::remove_file(roots.path().join("9/exe")).unwrap();
         symlink(&other, roots.path().join("9/exe")).unwrap();
         assert_eq!(
-            r.exe((9, 77), "sshd", 1, now),
+            r.exe(slot, (9, 77), "sshd", 1, now),
             Some(real),
             "read once while it runs the same program"
         );
-        assert_eq!(r.exe((9, 77), "sshd", 2, now), Some(other), "an exec reads it again");
+        assert_eq!(r.exe(slot, (9, 77), "sshd", 2, now), Some(other), "an exec reads it again");
         std::fs::remove_file(roots.path().join("9/exe")).unwrap();
         symlink("/nonexistent/sshd", roots.path().join("9/exe")).unwrap();
-        assert_eq!(r.exe((9, 77), "sshd", 3, now), None, "no file gives none");
+        assert_eq!(r.exe(slot, (9, 77), "sshd", 3, now), None, "no file gives none");
     }
 
     #[test]
@@ -950,11 +828,11 @@ pub(crate) mod tests {
         point(10, &a);
         let mut r = Reader::new(ours.path());
         r.set_helper(Some(served(roots.path())));
-        r.begin();
+        let link = r.link().unwrap();
         let t0 = Instant::now();
         let exe = |r: &mut Reader, pid, at| {
             let start = if pid == 9 { 77 } else { 80 };
-            r.exe((pid, start), "sh", 0, at)
+            r.exe(&mut link.hold(false).unwrap(), (pid, start), "sh", 0, at)
         };
         let t1 = t0 + Duration::from_secs(1);
         assert_eq!(exe(&mut r, 9, t0), Some(a.clone()));
@@ -1061,23 +939,6 @@ pub(crate) mod tests {
         r.socket_owners(now, unnamed, procs);
         r.sockets.take_answer(true);
         r.socket_owners(now, unnamed, procs)
-    }
-
-    #[test]
-    fn an_ask_that_panics_with_the_helper_out_leaves_it_lost_not_out() {
-        let ours = proc_dirs(&[]);
-        let mut r = Reader::new(ours.path());
-        r.set_helper(Some(served(ours.path())));
-        let link = r.link().unwrap();
-        let panicked = std::thread::spawn(move || {
-            let _taken = Taken::new(&link);
-            panic!("mid-ask");
-        })
-        .join();
-        assert!(panicked.is_err());
-        r.begin();
-        assert!(r.take_lost(), "the sampler lets it go");
-        assert!(r.link().is_none());
     }
 
     #[test]
@@ -1207,15 +1068,10 @@ pub(crate) mod tests {
                 got.io
             })
         };
-        while !matches!(*lock(&link.slot), Slot::Out) {
+        while link.hold(false).is_some() {
             std::thread::sleep(Duration::from_millis(1));
         }
         let t = Instant::now();
-        r.begin();
-        assert!(r.helper.is_none(), "the sheet has it out");
-        assert_eq!(r.io(9), None);
-        r.end();
-        assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
         r.set_helper(None);
         assert_eq!(sheet.join().unwrap(), Got::Denied);
         assert!(t.elapsed() < REPLY_WAIT, "turning the helper off ends the stuck ask");
@@ -1225,7 +1081,6 @@ pub(crate) mod tests {
         r.set_helper(Some(h));
         let mut got = Reading { io: Got::Denied, ..Reading::default() };
         fill(&r.link().unwrap(), ours.path(), (9, 77), &mut got, None);
-        r.begin();
         assert!(r.take_lost(), "a helper that failed on a sheet's ask is lost");
         assert!(r.link().is_none());
     }
@@ -1353,20 +1208,21 @@ pub(crate) mod tests {
         std::fs::write(ours.path().join("5/io"), io(1, 2)).unwrap();
         std::fs::write(roots.path().join("9/io"), io(4096, 8192)).unwrap();
         let mut r = Reader::new(ours.path());
-        assert_eq!(r.io(9), None, "no helper, no root's process");
+        assert_eq!(r.io(&mut None, 9), None, "no helper, no root's process");
         r.set_helper(Some(served(roots.path())));
-        r.begin();
-        assert_eq!(r.io(5), Some(IoBytes { read: 1, write: 2 }));
+        let link = r.link().unwrap();
+        let slot = &mut *link.hold(false).unwrap();
+        assert_eq!(r.io(slot, 5), Some(IoBytes { read: 1, write: 2 }));
         let root = Some(IoBytes { read: 4096, write: 8192 });
-        assert_eq!(r.io(9), root);
+        assert_eq!(r.io(slot, 9), root);
         assert!(!r.take_lost());
         let (ours_end, theirs) = UnixStream::pair().unwrap();
         let mut hello = theirs.try_clone().unwrap();
         hello.write_all(&GREETING).unwrap();
         drop((hello, theirs));
         r.set_helper(Some(Helper::over(ours_end).unwrap()));
-        r.begin();
-        assert_eq!(r.io(9), None);
+        let link = r.link().unwrap();
+        assert_eq!(r.io(&mut link.hold(false).unwrap(), 9), None);
         assert!(r.take_lost(), "a helper that went away is reported once");
         assert!(!r.take_lost());
     }
@@ -1383,12 +1239,12 @@ pub(crate) mod tests {
         let h = Helper { conn, child: Some(child) };
         let mut r = Reader::new(empty.path());
         r.set_helper(Some(h));
-        r.begin();
+        let link = r.link().unwrap();
         let t = Instant::now();
-        assert_eq!(r.io(9), None);
+        assert_eq!(r.io(&mut link.hold(false).unwrap(), 9), None);
         assert!(t.elapsed() < STOP_WAIT, "{:?}", t.elapsed());
         assert!(r.take_lost(), "a silent helper counts as lost");
-        assert!(r.helper.is_none());
+        assert!(link.hold(false).unwrap().is_none());
         let deadline = Instant::now() + Duration::from_secs(10);
         while proc.exists() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
