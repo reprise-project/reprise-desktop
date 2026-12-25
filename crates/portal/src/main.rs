@@ -2176,8 +2176,8 @@ fn main() {
     // Serve only a session whose compositor is Reprise, and only as long
     // as it runs (see `owner`). Refusing is no failure of the unit: it
     // exits cleanly without taking the bus name.
-    let compositor = match owner::connect() {
-        Ok(c) => c,
+    let pid = match owner::compositor() {
+        Ok(pid) => pid,
         Err(e) => {
             log::warn!("{e}; not serving outside a Reprise session");
             owner::release_frontend();
@@ -2221,8 +2221,7 @@ fn main() {
         )
         .await
         .unwrap_or_else(|e| fail(e));
-        let session_end =
-            inhibit::SessionEnd { shared: inhibits.clone(), compositor: compositor.pid() };
+        let session_end = inhibit::SessionEnd { shared: inhibits.clone(), compositor: pid };
         conn.object_server().at(PATH, session_end).await.unwrap_or_else(|e| fail(e));
         zruntime::spawn(keeper.run(conn.clone(), sessions.clone())).detach();
         let changes = owner_changes(&conn).await.unwrap_or_else(|e| fail(e));
@@ -2234,12 +2233,10 @@ fn main() {
         inhibits.restarted();
         zruntime::spawn(notification::watch(conn.clone(), notes)).detach();
         zruntime::spawn(remotenotice::watch(conn.clone(), forget, notices)).detach();
-        let pid = compositor.pid();
         zruntime::spawn(inhibit::watch_lock(conn.clone(), inhibits.clone(), pid)).detach();
         let lock = inhibits.clone();
         zruntime::spawn(follow_stops(conn.clone(), sessions.clone(), lock, stops_link)).detach();
         zruntime::spawn(background::announce(conn.clone(), background_link)).detach();
-        owner::exit_with(compositor);
         watch_frontends(conn, changes, frontend, sessions, inhibits).await;
         std::future::pending::<()>().await;
     });

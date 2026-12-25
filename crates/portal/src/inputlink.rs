@@ -456,8 +456,7 @@ impl Link {
         Link::start_on(conn, true)
     }
 
-    /// With `exit_when_lost`, a lost connection ends the process so its unit restarts it with a fresh link,
-    /// and the Stops outlive it.
+    /// With `exit_when_lost`, the end of the connection ends the process, and the Stops outlive it.
     fn start_on(conn: Connection, exit_when_lost: bool) -> Result<Link, String> {
         let (globals, mut queue) =
             registry_queue_init::<State>(&conn).map_err(|e| format!("registry: {e}"))?;
@@ -539,8 +538,17 @@ impl Link {
             .spawn(move || {
                 run(conn, queue, state, rx, r);
                 if exit_when_lost {
-                    log::error!("input link: connection lost; exiting for a restart");
-                    std::process::exit(1);
+                    // Its unit restarts a portal that ends with a failure.
+                    std::process::exit(match crate::owner::compositor() {
+                        Ok(_) => {
+                            log::error!("input link: connection lost; exiting for a restart");
+                            1
+                        }
+                        Err(e) => {
+                            log::info!("the session is over: {e}");
+                            0
+                        }
+                    });
                 }
             })
             .map_err(|e| format!("thread: {e}"))?;

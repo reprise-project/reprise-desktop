@@ -6,26 +6,13 @@
 //! backend. A portal started for another session restarts a frontend still routing for Reprise, so
 //! it rereads the desktop.
 
-use std::io::Read;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 const FRONTEND: &str = "org.freedesktop.portal.Desktop";
 
-pub struct Compositor {
-    stream: UnixStream,
-    pid: u32,
-}
-
-impl Compositor {
-    pub fn pid(&self) -> u32 {
-        self.pid
-    }
-}
-
-/// Connect to the compositor on `WAYLAND_DISPLAY`, checking that the process
-/// on the socket runs a binary named `reprise`.
-pub fn connect() -> Result<Compositor, String> {
+/// The pid of the compositor on `WAYLAND_DISPLAY`, whose binary has to be named `reprise`.
+pub fn compositor() -> Result<u32, String> {
     let display = std::env::var("WAYLAND_DISPLAY").map_err(|_| "no WAYLAND_DISPLAY")?;
     let runtime = std::env::var("XDG_RUNTIME_DIR").ok();
     let path = socket_path(&display, runtime.as_deref())
@@ -38,28 +25,7 @@ pub fn connect() -> Result<Compositor, String> {
     if !is_reprise_exe(&exe) {
         return Err(format!("the compositor on {display} is {}, not Reprise", exe.display()));
     }
-    Ok(Compositor { stream, pid })
-}
-
-/// Exit once the compositor closes the connection; the frontend sees the bus
-/// name go, and a later call starts a portal that checks again.
-pub fn exit_with(c: Compositor) {
-    let mut stream = c.stream;
-    let spawned = std::thread::Builder::new().name("compositor watch".into()).spawn(move || {
-        // The portal never speaks on this connection, so nothing arrives before end-of-file.
-        let mut buf = [0u8; 64];
-        loop {
-            match stream.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
-            }
-        }
-        log::info!("the compositor is gone; the session is over");
-        std::process::exit(0);
-    });
-    if let Err(e) = spawned {
-        log::warn!("compositor watch: {e}; the portal outlives its compositor");
-    }
+    Ok(pid)
 }
 
 fn socket_path(display: &str, runtime_dir: Option<&str>) -> Option<PathBuf> {
