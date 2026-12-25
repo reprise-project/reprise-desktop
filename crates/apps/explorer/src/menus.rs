@@ -565,11 +565,6 @@ fn send_to_menu(send_to: &[(String, bool, Option<Canvas>)], cmd: fn(usize) -> Co
     m
 }
 
-fn eject_row(m: &mut Menu, state: &MenuState) {
-    let label = reprisefs::itemmenu::eject_label(state.share);
-    m.row(row(label, true), Command::Eject);
-}
-
 /// Sort into Folders in a menu of the folder shown, on several picked files, else on all of them.
 fn sort_photos_row(m: &mut Menu, state: &MenuState) {
     m.row(row(tr!("menu-sort-files"), !state.read_only), Command::SortPhotosHere);
@@ -600,7 +595,8 @@ pub(crate) fn bar_menus(state: &MenuState) -> Vec<(String, Menu)> {
         file.sep();
     }
     if state.eject && head.is_none() {
-        eject_row(&mut file, state);
+        let label = reprisefs::itemmenu::eject_label(state.share);
+        file.row(row(label, true), Command::Eject);
         file.sep();
     }
     file.row(

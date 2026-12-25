@@ -341,7 +341,11 @@ impl DesktopCommand {
 /// answering: the outputs and the desk widgets may come first.
 pub fn setup(state: &mut State) {
     state.spawn_fs_job(|| {
-        let read = (desktop::desktop_dir(), apps::mime_globs(), crate::state::load());
+        let read = (
+            reprisefs::places::user_dir("DESKTOP", "Desktop"),
+            apps::mime_globs(),
+            crate::state::load(),
+        );
         Box::new(move |state: &mut State| {
             let (dir, mime, persisted) = read;
             set_up(state, dir, mime, persisted);

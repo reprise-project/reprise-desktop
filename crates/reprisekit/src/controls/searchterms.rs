@@ -157,11 +157,6 @@ impl SearchTerms {
         self.follow(true, edit.text());
     }
 
-    /// The pointer over row `Some(i)` or off the rows ([`DropList::hover`]).
-    pub fn hover(&mut self, row: Option<usize>) -> bool {
-        self.list.hover(row)
-    }
-
     /// Closes the list until the text changes, the box takes the keyboard again or Down.
     pub fn close(&mut self) {
         self.shut = true;

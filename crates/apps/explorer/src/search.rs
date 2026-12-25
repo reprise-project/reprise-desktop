@@ -444,7 +444,7 @@ impl Explorer {
         let Some(lay) = self.terms_layout(ctx) else {
             return (false, false);
         };
-        let lit = self.terms.hover(droplist::hit(&self.terms.list, &lay, x, y));
+        let lit = self.terms.list.hover(droplist::hit(&self.terms.list, &lay, x, y));
         (lay.list.contains(x, y), lit)
     }
 

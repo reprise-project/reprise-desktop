@@ -358,12 +358,6 @@ impl Explorer {
         })
     }
 
-    /// Whether the Undo or Redo running now renames a folder holding a Folders node, whose watch
-    /// refills wait for its end so none closes the node before it follows the new name.
-    pub(crate) fn undoing_node_renames(&self) -> bool {
-        renames_a_node(self.renames_running(), &self.tree_places)
-    }
-
     /// Whether a Rotate runs or waits here, whose undo is not in the history yet.
     pub(crate) fn rotating(&self) -> bool {
         self.removing.as_ref().map(|r| r.purpose) == Some(Purpose::Rotate)

@@ -414,10 +414,6 @@ pub fn recycle_bin(files: PathBuf, empty: bool) -> DesktopEntry {
     }
 }
 
-pub fn desktop_dir() -> Option<PathBuf> {
-    places::user_dir("DESKTOP", "Desktop")
-}
-
 pub fn shell_place(kind: &Kind) -> Option<reprisefs::places::ShellPlace> {
     use reprisefs::places::ShellPlace;
     Some(match kind {

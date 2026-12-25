@@ -684,7 +684,7 @@ impl Explorer {
             Command::Rotate(cw) => self.rotate(cw, ctx),
             Command::SortPhotos => self.begin_sort_photos(self.files_of_menu(), ctx),
             Command::SortPhotosHere => self.begin_sort_photos(self.files_here(), ctx),
-            Command::SetBackground => self.set_background(ctx),
+            Command::SetBackground => self.set_background(repriseconf::config_path(), ctx),
             Command::StartMenu(add) => self.put_in_start_menu(add, ctx),
             Command::SlideShow => self.slide_show(),
             Command::PlayAll => self.play_all(ctx),

@@ -1353,7 +1353,7 @@ fn typing(mut ctx: Ctx, pct: u32, hosted: bool) -> i32 {
             }
             let open = |app: &Lazy| {
                 let ex = app.inner.as_ref().expect("the window");
-                (ex.address.combo.complete.as_ref()).is_some_and(|pc| pc.is_open())
+                (ex.address.combo.complete.as_ref()).is_some_and(|pc| pc.list.is_open())
             };
             let late = std::time::Instant::now() + std::time::Duration::from_secs(60);
             while !open(&app) {

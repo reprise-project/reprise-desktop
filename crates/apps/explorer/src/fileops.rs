@@ -605,15 +605,9 @@ impl Explorer {
             && self.selected_local().is_some()
     }
 
-    /// Set as Desktop Background on the picked picture, as Image Viewer's command runs it, off the
-    /// loop as a by-hand action: it may copy the picture out of a compressed folder, and writes the
-    /// config. A box tells why it failed.
-    pub(crate) fn set_background(&mut self, ctx: &mut Ctx) -> Reply {
-        self.set_background_in(repriseconf::config_path(), ctx)
-    }
-
-    /// [`Explorer::set_background`] written to the config file `config`.
-    pub(crate) fn set_background_in(&mut self, config: PathBuf, ctx: &mut Ctx) -> Reply {
+    /// Set as Desktop Background, written to the config file `config`. Off the loop as a by-hand
+    /// action, as it may copy the picture out of a compressed folder; a box tells why it failed.
+    pub(crate) fn set_background(&mut self, config: PathBuf, ctx: &mut Ctx) -> Reply {
         let picked = self.selected_local().filter(|items| items.len() == 1);
         let Some(path) = picked.map(|items| items[0].path.clone()) else {
             return Reply::none();
