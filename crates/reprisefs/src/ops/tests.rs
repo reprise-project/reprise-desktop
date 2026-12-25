@@ -1982,18 +1982,7 @@ fn two_mounts_of_one_drive_are_told_apart() {
     let (a, bound) = (t.path().join("a"), t.path().join("bound"));
     fs::create_dir_all(a.join("sub")).unwrap();
     fs::create_dir(&bound).unwrap();
-    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
-    // SAFETY: NUL-terminated strings that outlive the call; the mount is this namespace's own.
-    let mounted = unsafe {
-        libc::mount(
-            c(&a).as_ptr(),
-            c(&bound).as_ptr(),
-            std::ptr::null(),
-            libc::MS_BIND,
-            std::ptr::null(),
-        )
-    };
-    assert_eq!(mounted, 0, "{}", io::Error::last_os_error());
+    crate::testfs::bind(&a, &bound);
     use super::mounts::crosses_mounts;
     assert!(crosses_mounts(&bound.join("sub"), &a).unwrap());
     assert!(!crosses_mounts(&a.join("sub"), &a).unwrap());
@@ -4331,18 +4320,7 @@ fn removing_a_tree_refuses_a_bind_mount_of_its_own_file_system_that_the_mount_ch
     std::fs::create_dir_all(tree.join("sub/bound")).unwrap();
     std::fs::create_dir(&keep).unwrap();
     std::fs::write(keep.join("mine"), "").unwrap();
-    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
-    // SAFETY: NUL-terminated strings that outlive the call; the mount is this namespace's own.
-    let mounted = unsafe {
-        libc::mount(
-            c(&keep).as_ptr(),
-            c(&tree.join("sub/bound")).as_ptr(),
-            std::ptr::null(),
-            libc::MS_BIND,
-            std::ptr::null(),
-        )
-    };
-    assert_eq!(mounted, 0, "{}", io::Error::last_os_error());
+    crate::testfs::bind(&keep, &tree.join("sub/bound"));
     let parent = fs::File::open(t.path()).unwrap();
     let removed = super::erase::remove_tree_at(
         std::os::fd::AsFd::as_fd(&parent),
@@ -5600,6 +5578,7 @@ fn undo_of_a_merge_puts_both_folders_back_as_they_were() {
         let mut u = b.history("R", op, landing);
         u.undo_in(Some(&b.bins), false).unwrap().unwrap();
         assert_eq!(b.tree(), before, "{op:?}");
+        assert_eq!(u.redo_head().is_some(), op == DropOp::Copy, "{op:?}");
     }
 }
 

@@ -202,6 +202,17 @@ pub(crate) mod testfs {
         assert!(status.success(), "{name} passes in its own namespace");
     }
 
+    /// Binds the folder `from` over `at`, in a test's own namespace.
+    pub fn bind(from: &std::path::Path, at: &std::path::Path) {
+        let c = |p: &std::path::Path| crate::ops::at::c_path(p).unwrap();
+        let (from, at, none) = (c(from), c(at), std::ptr::null());
+        // SAFETY: NUL-terminated strings that outlive the call; the mount is this namespace's own.
+        let mounted = unsafe {
+            libc::mount(from.as_ptr(), at.as_ptr(), none, libc::MS_BIND, std::ptr::null())
+        };
+        assert_eq!(mounted, 0, "{}", std::io::Error::last_os_error());
+    }
+
     /// Set (to anything but 0) where the host allows an unprivileged user namespace and FUSE: a
     /// test that needs them fails there instead of skipping.
     const REQUIRE_MOUNTS: &str = "REPRISE_TEST_MOUNTS";
