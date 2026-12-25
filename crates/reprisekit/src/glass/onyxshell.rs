@@ -17,8 +17,6 @@ const ORB_REST: Orb = Orb {
     lower: [(11.5, 0x5D8FC4), (12.5, 0x2E64A3), (18.0, 0x3F86CB), (23.0, 0x7FC1EE)],
     rim: Some(0x8FD8FF),
     arrow: (0xFFFFFF, 0xFF),
-    shadow: navrow::ARROW_SHADOW,
-    push: 0.0,
 };
 
 const ORB_HOT: Orb = Orb {
@@ -27,8 +25,6 @@ const ORB_HOT: Orb = Orb {
     lower: [(11.5, 0x6BA3DC), (12.5, 0x3474BE), (18.0, 0x4C9AE4), (23.0, 0x95D2FA)],
     rim: Some(0xA6E6FF),
     arrow: (0xFFFFFF, 0xFF),
-    shadow: navrow::ARROW_SHADOW,
-    push: 0.0,
 };
 
 const ORB_PRESSED: Orb = Orb {
@@ -37,8 +33,6 @@ const ORB_PRESSED: Orb = Orb {
     lower: [(11.5, 0x3F6E9F), (12.5, 0x1C4677), (18.0, 0x2C6299), (23.0, 0x4F8CC2)],
     rim: None,
     arrow: (0xFFFFFF, 0xFF),
-    shadow: navrow::ARROW_SHADOW,
-    push: 0.0,
 };
 
 const ORB_GREYED: Orb = Orb {
@@ -47,8 +41,6 @@ const ORB_GREYED: Orb = Orb {
     lower: [(11.5, 0xCCDBE8), (13.0, 0xC8D7E5), (18.0, 0xCEDEEC), (23.0, 0xDBE9F7)],
     rim: None,
     arrow: (0xF6F9FC, 0xD0),
-    shadow: navrow::ARROW_SHADOW,
-    push: 0.0,
 };
 
 const RECENT: RecentInks =
