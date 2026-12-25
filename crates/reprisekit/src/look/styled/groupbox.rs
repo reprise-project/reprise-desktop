@@ -100,7 +100,7 @@ mod tests {
     }
 
     fn line(v: Variant) -> u32 {
-        v.scheme().group_box.normal.rim.argb()
+        v.scheme().group_box.rim.argb()
     }
 
     #[test]

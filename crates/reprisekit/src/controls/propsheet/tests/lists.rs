@@ -664,7 +664,7 @@ fn a_blank_on_a_blue_page_shows_the_page() {
         }
     }
     assert_eq!(c.get(40, 70), 0xFFFA_FCFA, "the page's row 70");
-    let line = crate::blue::Variant::Blue.scheme().group_box.normal.rim.argb();
+    let line = crate::blue::Variant::Blue.scheme().group_box.rim.argb();
     assert_eq!(c.get(200, 70), line, "the group line past the blank");
 }
 

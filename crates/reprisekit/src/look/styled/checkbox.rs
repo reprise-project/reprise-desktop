@@ -235,8 +235,8 @@ mod tests {
     fn a_greyed_mixed_blue_check_box_is_a_grey_square_in_its_well() {
         let f = faces();
         let c = blue(|c, p| draw_checkbox_state_disabled(c, p, B, CheckState::Mixed));
-        let mark = solid(f.disabled_mixed.mark.unwrap());
-        assert_eq!(at(&c, 0, 0), solid(f.disabled_mixed.rim), "the greyed rim");
+        let mark = solid(f.disabled_checked.mark.unwrap());
+        assert_eq!(at(&c, 0, 0), solid(f.disabled_checked.rim), "the greyed rim");
         assert_ne!(at(&c, 2, 2), mark, "the square is 3 px in");
         assert_eq!(at(&c, 3, 3), mark, "the square");
         assert_eq!(at(&c, 9, 9), mark, "the square is 7 px wide");

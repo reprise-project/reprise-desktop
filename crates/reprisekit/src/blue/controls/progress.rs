@@ -41,23 +41,17 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
     let states = [State::Normal, State::Disabled];
 
-    let troughs = [&s.progress_bar.normal, &s.progress_bar.disabled];
-    let bar =
-        PartImage::new(Canvas::stacked(&troughs.map(|f| trough(f, d))), &states, Layout::Vertical)
-            .sizing(Insets::new(SIDE, END, SIDE, END))
-            .fill(Fill::Tile)
-            .content(Insets::new(FILL_LEFT, FILL_TOP, FILL_RIGHT, FILL_BOTTOM))
-            .at_scale(d);
+    let troughs = Canvas::stacked(&states.map(|_| trough(&s.progress_bar, d)));
+    let bar = PartImage::new(troughs, &states, Layout::Vertical)
+        .sizing(Insets::new(SIDE, END, SIDE, END))
+        .fill(Fill::Tile)
+        .content(Insets::new(FILL_LEFT, FILL_TOP, FILL_RIGHT, FILL_BOTTOM))
+        .at_scale(d);
 
-    let blocks = [&s.progress_chunk.normal, &s.progress_chunk.disabled];
+    let blocks = Canvas::stacked(&states.map(|_| block(&s.progress_chunk, gap(v), d)));
     // Default zero sizing and `Fill::Stretch`: the drawer asks for one block
     // at a time and the frame stretches to that call's height.
-    let chunk = PartImage::new(
-        Canvas::stacked(&blocks.map(|f| block(f, gap(v), d))),
-        &states,
-        Layout::Vertical,
-    )
-    .at_scale(d);
+    let chunk = PartImage::new(blocks, &states, Layout::Vertical).at_scale(d);
 
     vec![(Part::ProgressBar, bar), (Part::ProgressChunk, chunk)]
 }
@@ -156,7 +150,7 @@ mod tests {
     #[test]
     fn the_trough_has_round_clear_corners_without_a_dark_fringe() {
         for v in Variant::ALL.map(Tone::from) {
-            let rim = v.scheme().progress_bar.normal.rim.argb();
+            let rim = v.scheme().progress_bar.rim.argb();
             for d in [1, 2] {
                 let a = part(v, d, Part::ProgressBar).atlas;
                 let (w, h) = (TROUGH_W * d, TROUGH_H * d);
@@ -188,7 +182,7 @@ mod tests {
     fn the_trough_sinks_deeper_at_the_top_and_left() {
         let white = 0xFFFF_FFFF;
         for v in Variant::ALL.map(Tone::from) {
-            let f = &v.scheme().progress_bar.normal;
+            let f = &v.scheme().progress_bar;
             let a = part(v, 1, Part::ProgressBar).atlas;
             let mid = TROUGH_H / 2;
             assert_eq!(a.get(4, mid), white, "{v:?}: white behind the fill");
@@ -210,7 +204,7 @@ mod tests {
     #[test]
     fn a_block_shades_down_and_leaves_its_gap_clear() {
         for v in Tone::ALL {
-            let f = &v.scheme().progress_chunk.normal;
+            let f = &v.scheme().progress_chunk;
             for d in [1, 2] {
                 let a = part(v, d, Part::ProgressChunk).atlas;
                 for y in 0..BLOCK_H * d {
@@ -263,18 +257,6 @@ mod tests {
                 _ => 2,
             };
             assert_eq!(gap, want, "{v:?}'s gap");
-        }
-    }
-
-    #[test]
-    fn disabled_repeats_normal() {
-        for v in Tone::ALL {
-            for p in [Part::ProgressBar, Part::ProgressChunk] {
-                let img = part(v, 2, p);
-                let (n, off) = (img.frame(State::Normal), img.frame(State::Disabled));
-                assert!(n != off, "{v:?} {p:?}: two frames");
-                assert!(img.atlas.copy_rect(n) == img.atlas.copy_rect(off), "{v:?} {p:?}");
-            }
         }
     }
 

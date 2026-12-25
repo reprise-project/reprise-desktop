@@ -241,8 +241,8 @@ fn a_greyed_mixed_blue_check_box_shows_its_square() {
     let mut c = Canvas::new(100, 40);
     draw(&mut c, &tr(), &blue.paint(), &form, false, PX);
     let faces = &crate::blue::Variant::Blue.scheme().check_box;
-    let grey = 0xFF00_0000 | faces.disabled_mixed.rim.argb();
-    let mark = 0xFF00_0000 | faces.disabled_mixed.mark.unwrap().argb();
+    let grey = 0xFF00_0000 | faces.disabled_checked.rim.argb();
+    let mark = 0xFF00_0000 | faces.disabled_checked.mark.unwrap().argb();
     assert_eq!(c.get(10, 10), grey, "the greyed frame");
     assert_eq!(c.get(13, 13), mark, "the square starts 3 px in");
     assert_ne!(c.get(12, 12), mark, "the well round the square");

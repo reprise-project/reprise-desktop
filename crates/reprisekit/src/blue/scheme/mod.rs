@@ -249,7 +249,6 @@ pub struct CaptionButtonFaces {
     pub normal: Face,
     pub hot: Face,
     pub pressed: Face,
-    pub disabled: Face,
     pub inactive: Face,
 }
 
@@ -280,7 +279,6 @@ pub struct PushButtonFaces {
     pub pressed: Face,
     pub disabled: Face,
     pub default: Face,
-    pub focused: Face,
 }
 
 /// `mark` on a checked or mixed face is the tick or square.
@@ -296,8 +294,6 @@ pub struct CheckBoxFaces {
     pub disabled_checked: Face,
     pub normal_mixed: Face,
     pub hot_mixed: Face,
-    pub pressed_mixed: Face,
-    pub disabled_mixed: Face,
 }
 
 /// `mark` on a checked face is the dot.
@@ -332,7 +328,6 @@ pub struct LitGreyedFaces {
 pub struct ScrollGripFaces {
     pub normal: Face,
     pub hot: Face,
-    pub pressed: Face,
     pub disabled: Option<Face>,
 }
 
@@ -351,15 +346,6 @@ pub struct TabItemFaces {
     pub normal: Face,
     pub hot: Face,
     pub checked: Face,
-}
-
-/// `mark` is the question mark.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct HelpButtonFaces {
-    pub normal: Face,
-    pub hot: Face,
-    pub pressed: Face,
-    pub inactive: Face,
 }
 
 /// Nothing is drawn while normal or disabled.
@@ -420,7 +406,7 @@ pub struct Scheme {
     pub push_button: PushButtonFaces,
     pub check_box: CheckBoxFaces,
     pub radio: RadioFaces,
-    pub group_box: GreyedFaces,
+    pub group_box: Face,
     pub scroll_arrow_up: LitGreyedFaces,
     pub scroll_arrow_left: LitGreyedFaces,
     pub scroll_thumb_v: LitGreyedFaces,
@@ -435,15 +421,16 @@ pub struct Scheme {
     /// `rim` is the page's border, `inner` the line inside it, `down` the body's fade, `across` the
     /// near and far colours of its soft shadow.
     pub tab_pane: RestFaces,
-    pub progress_bar: GreyedFaces,
-    pub progress_chunk: GreyedFaces,
-    pub trackbar_track: GreyedFaces,
+    pub progress_bar: Face,
+    pub progress_chunk: Face,
+    pub trackbar_track: Face,
     pub trackbar_thumb: LitGreyedFaces,
-    pub trackbar_track_v: GreyedFaces,
+    pub trackbar_track_v: Face,
     pub trackbar_thumb_v: LitFaces,
     pub spin_up: LitGreyedFaces,
     pub spin_down: LitGreyedFaces,
-    pub help_button: HelpButtonFaces,
+    /// `mark` is the question mark.
+    pub help_button: CaptionButtonFaces,
     pub size_box: RestFaces,
     pub toolbar_button: ToolbarFaces,
     pub toolbar_separator: RestFaces,
@@ -457,7 +444,8 @@ pub struct Scheme {
     pub task_group_header: RestFaces,
     pub task_group_body: RestFaces,
     /// `mark` is the chevron.
-    pub task_collapse: LitFaces,
+    pub task_collapse: Face,
+    pub task_collapse_hot: Face,
     pub explorer_bar_header: RestFaces,
     pub explorer_bar_close_hot: Face,
     pub explorer_bar_close_pressed: Face,

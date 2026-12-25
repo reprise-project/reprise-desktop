@@ -14,16 +14,12 @@ const FRAME_SIZE: i32 = CORNER * 2 + 1;
 const RADIUS: f64 = 3.0;
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
-    let faces = &v.scheme().group_box;
-    let frames = [(State::Normal, &faces.normal), (State::Disabled, &faces.disabled)];
-    let rings = frames.map(|(_, face)| frame(face, d));
+    let states = [State::Normal, State::Disabled];
+    let ring = frame(&v.scheme().group_box, d);
     let side = FRAME_SIZE * d;
-    let n = frames.len() as i32;
-    let a = draw(FRAME_SIZE, FRAME_SIZE * n, d, |x, y| {
-        let (x, y) = (x as i32, y as i32);
-        rings[(y / side) as usize][((y % side) * side + x) as usize]
+    let a = draw(FRAME_SIZE, FRAME_SIZE * states.len() as i32, d, |x, y| {
+        ring[((y as i32 % side) * side + x as i32) as usize]
     });
-    let states = frames.map(|(s, _)| s);
     let mut img = PartImage::new(a, &states, Layout::Vertical)
         .sizing(Insets::new(CORNER, CORNER, CORNER, CORNER))
         .at_scale(d);
@@ -75,7 +71,7 @@ mod tests {
     #[test]
     fn the_frame_is_a_one_pixel_line_with_soft_corners() {
         for v in Tone::ALL {
-            let rim = v.scheme().group_box.normal.rim.argb();
+            let rim = v.scheme().group_box.rim.argb();
             for d in [1, 2] {
                 let c = atlas(v, d).atlas;
                 let at = |x: i32, y: i32| c.get(x, y);
@@ -114,23 +110,6 @@ mod tests {
                         );
                     }
                 }
-            }
-        }
-    }
-
-    #[test]
-    fn a_disabled_group_box_keeps_its_frame() {
-        for v in Tone::ALL {
-            for d in [1, 2] {
-                let img = atlas(v, d);
-                let frame = |s| {
-                    let r = img.frame(s);
-                    (r.y..r.bottom())
-                        .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
-                        .map(|(x, y)| img.atlas.get(x, y))
-                        .collect::<Vec<_>>()
-                };
-                assert_eq!(frame(State::Normal), frame(State::Disabled), "{v:?} at {d}");
             }
         }
     }

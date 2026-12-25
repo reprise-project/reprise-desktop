@@ -139,12 +139,10 @@ fn face(f: &CheckBoxFaces, check: Check, state: State) -> &Face {
         (Check::Unchecked, State::Disabled) => &f.disabled,
         (Check::Unchecked, _) => &f.normal,
         (Check::Checked, State::Hot) => &f.hot_checked,
-        (Check::Checked, State::Pressed) => &f.pressed_checked,
-        (Check::Checked, State::Disabled) => &f.disabled_checked,
+        (Check::Checked | Check::Mixed, State::Pressed) => &f.pressed_checked,
+        (Check::Checked | Check::Mixed, State::Disabled) => &f.disabled_checked,
         (Check::Checked, _) => &f.normal_checked,
         (Check::Mixed, State::Hot) => &f.hot_mixed,
-        (Check::Mixed, State::Pressed) => &f.pressed_mixed,
-        (Check::Mixed, State::Disabled) => &f.disabled_mixed,
         (Check::Mixed, _) => &f.normal_mixed,
     }
 }

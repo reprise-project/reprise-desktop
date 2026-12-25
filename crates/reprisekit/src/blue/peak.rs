@@ -20,7 +20,7 @@ fn grey((a, [r, g, b]): Px) -> Px {
 }
 
 pub(super) fn painter(v: Tone) -> PeakPainter {
-    let normal = stops(v.scheme().progress_chunk.normal.down);
+    let normal = stops(v.scheme().progress_chunk.down);
     let disabled: Vec<_> = normal.iter().map(|&(t, px)| (t, grey(px))).collect();
     Arc::new(move |pk, cs, w, h, d| {
         let across = if pk.enabled { &normal } else { &disabled };

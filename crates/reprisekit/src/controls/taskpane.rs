@@ -749,8 +749,7 @@ mod tests {
             draw_band(&mut one, &text, &blue, r, px);
             let mut big = Canvas::new(186, band as u32);
             draw_band(&mut big, &text, &blue, Rect::new(0, 0, 186, band), px);
-            let mark =
-                crate::blue::Variant::Blue.scheme().task_collapse.normal.mark.unwrap().argb();
+            let mark = crate::blue::Variant::Blue.scheme().task_collapse.mark.unwrap().argb();
             let marks = |c: &Canvas, h: i32| -> Vec<(i32, i32)> {
                 (0..h)
                     .flat_map(|y| (186 - 24..186).map(move |x| (x, y)))

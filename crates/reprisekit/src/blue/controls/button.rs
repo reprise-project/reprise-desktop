@@ -78,8 +78,7 @@ fn frame(v: Tone, s: State, d: i32) -> Canvas {
         State::Hot => (&p.hot, true),
         State::Pressed => (&p.pressed, false),
         State::Disabled => (&p.disabled, false),
-        State::Default => (&p.default, true),
-        State::Focused => (&p.focused, true),
+        State::Default | State::Focused => (&p.default, true),
         _ => (&p.normal, false),
     };
     let (edge, r) = edge(v);

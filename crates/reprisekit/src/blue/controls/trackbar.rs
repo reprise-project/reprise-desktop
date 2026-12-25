@@ -35,22 +35,14 @@ const THUMB_STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, Sta
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
-    let track = [&s.trackbar_track.normal, &s.trackbar_track.disabled];
-    let track = PartImage::new(
-        Canvas::stacked(&track.map(|f| channel(f.down, false, d))),
-        &TRACK_STATES,
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(TRACK_END, 0, TRACK_END, 0))
-    .at_scale(d);
-    let track_v = [&s.trackbar_track_v.normal, &s.trackbar_track_v.disabled];
-    let track_v = PartImage::new(
-        Canvas::stacked(&track_v.map(|f| channel(f.across, true, d))),
-        &TRACK_STATES,
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(0, TRACK_END, 0, TRACK_END))
-    .at_scale(d);
+    let track = |profile: Grad, upright: bool, sizing: Insets| {
+        let frames = TRACK_STATES.map(|_| channel(profile, upright, d));
+        PartImage::new(Canvas::stacked(&frames), &TRACK_STATES, Layout::Vertical)
+            .sizing(sizing)
+            .at_scale(d)
+    };
+    let flat = track(s.trackbar_track.down, false, Insets::new(TRACK_END, 0, TRACK_END, 0));
+    let upright = track(s.trackbar_track_v.across, true, Insets::new(0, TRACK_END, 0, TRACK_END));
 
     let t = &s.trackbar_thumb;
     let mut thumb = PartImage::new(
@@ -71,9 +63,9 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     .at_scale(d);
 
     vec![
-        (Part::TrackbarTrack, track),
+        (Part::TrackbarTrack, flat),
         (Part::TrackbarThumb, thumb),
-        (Part::TrackbarTrackV, track_v),
+        (Part::TrackbarTrackV, upright),
         (Part::TrackbarThumbV, thumb_v),
     ]
 }
@@ -258,7 +250,6 @@ mod tests {
         }
     }
 
-    /// The box thumb's greyed frame is the one at rest; the channel's two frames are one.
     #[test]
     fn the_thumbs_light_hold_and_grey() {
         for v in Tone::ALL {
@@ -274,10 +265,6 @@ mod tests {
                 let f: Vec<_> = (0..4).map(|i| frame(&b, i)).collect();
                 assert!(f[0] != f[1] && f[0] != f[2] && f[1] != f[2], "{v:?} box");
                 assert!(f[3] == f[0], "{v:?}'s greyed box thumb is the one at rest");
-                for p in [Part::TrackbarTrack, Part::TrackbarTrackV] {
-                    let img = part(v, d, p);
-                    assert!(frame(&img, 0) == frame(&img, 1), "{v:?} {p:?}");
-                }
             }
         }
     }

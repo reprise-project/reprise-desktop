@@ -114,7 +114,7 @@ impl Look {
 /// `i` indexes [`STATES`]. A disabled maximize sinks its ink halfway into the face.
 fn look(s: &Scheme, g: Glyph, i: usize) -> Look {
     let b = if g == Glyph::Close { &s.close_button } else { &s.min_button };
-    let mut l = Look::new([&b.normal, &b.hot, &b.pressed, &b.disabled, &b.inactive][i]);
+    let mut l = Look::new([&b.normal, &b.hot, &b.pressed, &b.normal, &b.inactive][i]);
     if g == Glyph::Maximize && STATES[i] == State::Disabled {
         let face = (255.0, l.base);
         l.ink = shape::mix(l.ink, face, GREYED);

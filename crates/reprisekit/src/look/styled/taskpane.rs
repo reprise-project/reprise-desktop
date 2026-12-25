@@ -117,8 +117,8 @@ mod tests {
     fn a_blue_title_band_lights_its_fold_button() {
         for v in Variant::ALL {
             let s = v.scheme();
-            let rest = px(s.task_collapse.normal.mark.unwrap());
-            let lit = px(s.task_collapse.hot.mark.unwrap());
+            let rest = px(s.task_collapse.mark.unwrap());
+            let lit = px(s.task_collapse_hot.mark.unwrap());
             let apex = (BAND_W - 24 + 9, 7);
             let c = header(v, Interaction::Idle, true, 1);
             assert_eq!(c.get(apex.0, apex.1), rest, "{v:?} glyph at rest");
@@ -151,7 +151,7 @@ mod tests {
             let one = header(v, Interaction::Idle, true, 1);
             let two = header(v, Interaction::Idle, true, 2);
             assert_eq!((two.width, two.height), (2 * one.width, 2 * one.height));
-            let mark = px(v.scheme().task_collapse.normal.mark.unwrap());
+            let mark = px(v.scheme().task_collapse.mark.unwrap());
             let x0 = 2 * (BAND_W - 24);
             let inked = (x0..two.width as i32)
                 .flat_map(|x| (0..two.height as i32).map(move |y| (x, y)))
@@ -288,7 +288,7 @@ mod tests {
                 let band = Rect::new(0, 0, BAND_W, theme.text.len(band_h(v)));
                 let mut c = Canvas::new(band.width as u32, band.height as u32);
                 draw_header(&mut c, &text, &p, band, band, "", true, Interaction::Idle, 11);
-                let mark = px(v.scheme().task_collapse.normal.mark.unwrap());
+                let mark = px(v.scheme().task_collapse.mark.unwrap());
                 (0..c.height as i32)
                     .flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
                     .filter(|&(x, y)| c.get(x, y) == mark)
