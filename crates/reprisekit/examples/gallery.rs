@@ -4,7 +4,6 @@
 //! - `REPRISE_SCHEME=<name>`: the colour scheme, a name from `schemes::names()` or `all`.
 //! - `REPRISE_GALLERY_SCALE=<n>`: only the pages of `write_scale`, at scale `n`.
 //! - `REPRISE_GALLERY_TEXT_SIZE=<percent>`: only the pages of `write_text_size`, at that text size.
-//! - `REPRISE_GALLERY_LCD=rgb|bgr`: only a page of smoothed text, in greys and per subpixel.
 //! - `REPRISE_GALLERY_LOOK=classic`: no Blue bands and no Blue, Glass or taskbar pages.
 //! - `REPRISE_GALLERY_THREADS=<n>`: threads to draw on (default one per CPU).
 
@@ -193,22 +192,6 @@ fn render_onyx_panes(n: i32) -> Canvas {
 }
 
 fn main() {
-    if let Ok(order) = std::env::var("REPRISE_GALLERY_LCD") {
-        let setting = match order.as_str() {
-            "rgb" => reprisekit::raster::Subpixel::Rgb,
-            "bgr" => reprisekit::raster::Subpixel::Bgr,
-            _ => panic!("REPRISE_GALLERY_LCD is rgb or bgr"),
-        };
-        write_preview(
-            || render_subpixel_text(setting),
-            &format!("reprisekit-gallery-subpixel-text-{order}.png"),
-        );
-        return;
-    }
-    if std::env::var_os("REPRISE_GALLERY_CONTRAST").is_some() {
-        write_preview(render_text_contrast, "reprisekit-gallery-text-contrast.png");
-        return;
-    }
     if let Ok(n) = std::env::var("REPRISE_GALLERY_SCALE") {
         let n: i32 = n.parse().expect("REPRISE_GALLERY_SCALE is a whole number");
         draw_shared(|| write_scale(n));
@@ -227,68 +210,6 @@ fn main() {
         Some(name) => vec![Some(name)],
     };
     draw_shared(|| write_pages(with_blue, &names));
-}
-
-/// In greys and per subpixel in `setting`'s order, dark on white and white on the selection colour.
-fn render_subpixel_text(setting: reprisekit::raster::Subpixel) -> Canvas {
-    use reprisekit::raster::{Order, Subpixel, Target, Turn};
-    use reprisekit::text::{Align, TextRenderer};
-    let text = TextRenderer::load(&reprisekit::theme::FontConfig {
-        family: vec!["Noto Sans".into(), "DejaVu Sans".into()],
-        size_px: 12,
-        antialias: true,
-        ..Default::default()
-    });
-    let (w, row) = (360, 22);
-    let hilight = Theme::default().colors.hilight;
-    let rows = [
-        (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0)),
-        (hilight, Color::rgb(0xFF, 0xFF, 0xFF)),
-    ];
-    let mut out = Canvas::new(w, row * 2 * rows.len() as u32);
-    for (i, (ground, ink)) in rows.into_iter().enumerate() {
-        for (j, s) in [Subpixel::Off, setting].into_iter().enumerate() {
-            let target = Target::screen(s, Order::Unknown, Turn::Normal, 1.0, false);
-            let mut c = Canvas::with_target(w, row, target);
-            c.fill_rect(c.bounds(), ground);
-            let label = if j == 0 { "greys" } else { "subpixels" };
-            let line = format!("Reprise draws this line of text in {label}");
-            let r = Rect::new(6, 0, w as i32 - 12, row as i32);
-            text.draw(&mut c, r, &line, false, ink, Align::Left, 12);
-            out.blit_canvas(0, ((i * 2 + j) as u32 * row) as i32, &c);
-        }
-    }
-    out
-}
-
-fn render_text_contrast() -> Canvas {
-    use reprisekit::text::{Align, Contrast, TextRenderer};
-    let text = TextRenderer::load(&reprisekit::theme::FontConfig {
-        family: vec!["Noto Sans".into(), "DejaVu Sans".into()],
-        size_px: 12,
-        antialias: true,
-        ..Default::default()
-    });
-    let (w, row) = (360, 22);
-    let rows = [
-        (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0)),
-        (Color::rgb(0x20, 0x20, 0x20), Color::rgb(0xB0, 0xB0, 0xB0)),
-    ];
-    let levels = [(Contrast::Off, "off"), (Contrast::Mild, "mild"), (Contrast::Strong, "strong")];
-    let mut out = Canvas::new(w, row * (rows.len() * levels.len()) as u32);
-    for (i, (ground, ink)) in rows.into_iter().enumerate() {
-        for (j, (level, name)) in levels.into_iter().enumerate() {
-            let mut c = Canvas::new(w, row);
-            c.fill_rect(c.bounds(), ground);
-            let line = format!("Reprise draws this line of text at {name} contrast");
-            let r = Rect::new(6, 0, w as i32 - 12, row as i32);
-            let t = text.with_contrast(level);
-            t.draw(&mut c, r, &line, false, ink, Align::Left, 12);
-            let y = (i * levels.len() + j) as u32 * row;
-            out.blit_canvas(0, y as i32, &c);
-        }
-    }
-    out
 }
 
 fn write_scale(n: i32) {
