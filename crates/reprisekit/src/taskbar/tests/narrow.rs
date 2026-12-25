@@ -249,7 +249,7 @@ fn drawn(theme: &Theme, edge: Edge, s: i32) -> crate::raster::Canvas {
         tasks: 2,
         tray: 4,
         items: 4,
-        show_desktop: theme.taskbar_shape().orb,
+        show_desktop: theme.taskbar_shape().orb_rise.is_some(),
         ..TaskbarCounts::default()
     };
     let l = bar(theme, (edge, 1), 200, true, c, false).scaled(s);
@@ -304,7 +304,7 @@ fn side_start(theme: &Theme, width: i32) -> (crate::raster::Canvas, TaskbarLayou
 #[test]
 fn a_side_bars_orb_looks_the_same_in_rows_of_any_height() {
     for (name, theme) in every_bar() {
-        if !theme.taskbar_shape().orb {
+        if !theme.taskbar_shape().orb_rise.is_some() {
             continue;
         }
         let mut tall = theme.clone();
@@ -321,7 +321,7 @@ fn a_side_bars_orb_looks_the_same_in_rows_of_any_height() {
 fn a_side_bar_too_narrow_for_starts_label_centres_its_picture_alone() {
     for (name, theme) in every_bar() {
         let shape = theme.taskbar_shape();
-        if shape.orb {
+        if shape.orb_rise.is_some() {
             continue;
         }
         let whole = theme.metrics.start_button_width;

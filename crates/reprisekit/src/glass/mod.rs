@@ -1074,7 +1074,6 @@ fn taskbar_shape() -> TaskbarShape {
         icon_button: Some(ICON_BUTTON),
         stack_room: 0,
         show_desktop_width: Some(bar::STRIP_WIDTH),
-        orb: true,
         orb_rise: Some(ORB_RISE),
         two_line_clock: Some([17, 34]),
         line_growth: 0,
@@ -1705,7 +1704,7 @@ mod tests {
                 "{part:?} keeps its art"
             );
         }
-        assert!(small.taskbar.orb, "Start is an orb on the small bar too");
+        assert!(small.taskbar.orb_rise.is_some(), "Start is an orb on the small bar too");
         assert!(small.task_glow.is_some(), "its buttons glow in colour");
         assert_eq!(small.taskbar.icon_button, Some(SMALL_ICON_BUTTON));
     }

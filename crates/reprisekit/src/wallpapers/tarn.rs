@@ -51,8 +51,7 @@ fn variant(var: &str, seed: u32) -> Tarn {
         cloud_lit: hex(0xFFDCC0),
         cloud_dark: hex(0x9A86A8),
         cloud_v: [0.07, 0.32],
-        stars: 0.0,
-        milky: 0.0,
+        night: false,
         seed,
     };
     let base = Tarn {
@@ -150,8 +149,7 @@ fn variant(var: &str, seed: u32) -> Tarn {
                 cloud: 0.2,
                 cloud_lit: hex(0x7080A8),
                 cloud_dark: hex(0x161E3C),
-                stars: 1.0,
-                milky: 1.0,
+                night: true,
                 ..base.sky
             },
             rock: hex(0x1E2A4A),

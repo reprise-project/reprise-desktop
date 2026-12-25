@@ -506,8 +506,7 @@ pub struct TaskbarShape {
     /// edge behind it takes its room from the button.
     pub stack_room: i32,
     pub show_desktop_width: Option<i32>,
-    pub orb: bool,
-    /// Orb standing above a Bottom bar's top edge (below a Top bar's foot); None keeps Start inside the bar.
+    /// Orb standing above a Bottom bar's top edge (below a Top bar's foot). None: Start is no orb.
     pub orb_rise: Option<OrbRise>,
     /// Time and date baselines in px from the top of a [`TWO_LINE_CLOCK_MIN`] bar at 100% text;
     /// None: one line.
@@ -616,7 +615,6 @@ impl TaskbarShape {
         icon_button: None,
         stack_room: 3,
         show_desktop_width: None,
-        orb: false,
         orb_rise: None,
         two_line_clock: None,
         line_growth: 0,
@@ -698,7 +696,7 @@ impl TaskbarShape {
 
     /// Side bar width when `[taskbar] side_width` leaves it to the look.
     pub fn side_default(&self, m: &Metrics) -> i32 {
-        if self.orb {
+        if self.orb_rise.is_some() {
             self.side_slot(m)
         } else {
             let (outer, _) = self.start_across(m);

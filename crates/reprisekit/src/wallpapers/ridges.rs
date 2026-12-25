@@ -48,8 +48,7 @@ fn variant(var: &str, seed: u32) -> Ridges {
         cloud_lit: hex(0xFFD2AE),
         cloud_dark: hex(0x8E7AA6),
         cloud_v: [0.1, 0.36],
-        stars: 0.0,
-        milky: 0.0,
+        night: false,
         seed,
     };
     let base = Ridges {
@@ -136,8 +135,7 @@ fn variant(var: &str, seed: u32) -> Ridges {
                 cloud: 0.25,
                 cloud_lit: hex(0x8090B8),
                 cloud_dark: hex(0x1A2242),
-                stars: 1.0,
-                milky: 1.0,
+                night: true,
                 ..base.sky
             },
             far: hex(0x2C3C64),

@@ -14,8 +14,6 @@ pub use crate::frame::{
     caption_buttons, frame_canvas_size,
 };
 
-pub const HUNG_VEIL: crate::frame::Veil = crate::frame::Veil::HALF_WHITE;
-
 fn caption_glyph(kind: CaptionButton, restore: bool) -> MenuGlyph {
     match (kind, restore) {
         (CaptionButton::Minimize, _) => MenuGlyph::Minimize,

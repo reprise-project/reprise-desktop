@@ -78,7 +78,7 @@ fn a_bar_on_each_edge_pins_with_its_tray_arrow_shut_and_slid_open() {
     for (name, theme) in every_bar() {
         for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
             // Beside an orb the hidden icons open in a flyout.
-            let slides = !theme.taskbar_shape().orb;
+            let slides = !theme.taskbar_shape().orb_rise.is_some();
             for slid in [false, true].into_iter().filter(|slid| slides || !slid) {
                 for s in [1, 2] {
                     let row = if edge.is_side() { TaskRow::Shared } else { TaskRow::Icons };

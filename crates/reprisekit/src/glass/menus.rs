@@ -180,12 +180,12 @@ fn rows<const N: usize>(stops: &[(f64, u32); N]) -> [(f64, Px); N] {
 
 const BAR_W: i32 = 3;
 const BAR_H: i32 = 20;
+const BAR_FOOT: u32 = 0xF0F0F0;
 
 /// `face` runs down to the line on the 19th row.
 pub(super) struct BarInks {
     pub face: [(f64, u32); 7],
     pub line: u32,
-    pub under: u32,
 }
 
 const BAR: BarInks = BarInks {
@@ -199,7 +199,6 @@ const BAR: BarInks = BarInks {
         (17.0, 0xE1E6F6),
     ],
     line: 0xB6BCCC,
-    under: 0xF0F0F0,
 };
 
 fn bar(inks: &BarInks, d: i32) -> Canvas {
@@ -208,7 +207,7 @@ fn bar(inks: &BarInks, d: i32) -> Canvas {
         let (x, y) = (x as i32 / d, y as i32);
         match y / d {
             18 => opaque(inks.line),
-            19 => opaque(inks.under),
+            19 => opaque(BAR_FOOT),
             _ => {
                 let mid = Stops(&face).at(centre(y, d));
                 if x == 1 { mid } else { mix(mid, opaque(0xFFFFFF), 0.5) }
