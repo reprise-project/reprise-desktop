@@ -188,9 +188,7 @@ fn computer_lists_while_udisks_does_not_answer() {
         }
     }
 
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let address = bus.1.as_str();
     let (_service, client) = zbus::block_on(async {
         let service = zbus::connection::Builder::address(address)
@@ -1320,9 +1318,7 @@ fn box_text(ex: &mut Explorer, ctx: &mut repriseapp::Ctx) -> String {
 #[test]
 fn rename_sets_a_drives_label_through_udisks() {
     use reprisefs::udisks::{Snapshot, Udisks, Volume};
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     const STICK: &str = "/org/freedesktop/UDisks2/block_devices/sdz1";
     const LONG: &str = "Backups of the family photo library";
     let labels = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -1746,9 +1742,8 @@ struct StickService {
     _bus: reprisebus::testbus::Bus,
 }
 
-/// None without a test bus.
-fn stick_service() -> Option<StickService> {
-    let bus = reprisebus::testbus::bus()?;
+fn stick_service() -> StickService {
+    let bus = reprisebus::testbus::bus();
     let state = std::sync::Arc::new(std::sync::Mutex::new(StickState {
         drive: "Stick",
         uuid: "uuid-stick",
@@ -1767,15 +1762,13 @@ fn stick_service() -> Option<StickService> {
             zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("the client");
         (service, client)
     });
-    Some(StickService { state, client, _service: service, _bus: bus })
+    StickService { state, client, _service: service, _bus: bus }
 }
 
 #[test]
 fn eject_on_a_drives_node_acts_on_the_drive_its_menu_opened_on() {
     use reprisefs::itemmenu::Verb;
-    let Some(stick) = stick_service() else {
-        return;
-    };
+    let stick = stick_service();
     let (state, client) = (&stick.state, stick.client.clone());
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
@@ -1808,9 +1801,7 @@ fn eject_on_an_unmounted_volumes_sheet_acts_on_the_volume_it_opened_on() {
     use crate::props_dialog::tests::drive_sheet;
     use reprisefs::udisks::Udisks;
     use reprisekit::controls::{filesheet, form, propsheet};
-    let Some(stick) = stick_service() else {
-        return;
-    };
+    let stick = stick_service();
     let (state, client) = (&stick.state, stick.client.clone());
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut ctx = test_ctx();
@@ -2069,9 +2060,7 @@ impl VaultFilesystem {
 #[test]
 fn a_cancel_while_the_unlock_runs_leaves_the_drive_locked_and_unopened() {
     use reprisefs::udisks::{Udisks, Volume};
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let dir = tempfile::tempdir().expect("a temp dir");
     let inside = tempfile::tempdir().expect("a temp dir");
     let at = inside.path().to_str().unwrap().to_string();

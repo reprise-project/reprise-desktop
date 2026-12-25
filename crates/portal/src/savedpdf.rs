@@ -83,10 +83,7 @@ mod tests {
 
     #[test]
     fn the_portal_takes_a_balloon_and_a_refused_caller_keeps_it() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            reprisebus::testbus::skipped("no dbus-daemon");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         let (tx, followed) = mpsc::channel();
         *FOLLOWED.lock().unwrap() = Some(tx);
         let saved =

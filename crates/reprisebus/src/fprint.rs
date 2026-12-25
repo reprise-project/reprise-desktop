@@ -310,9 +310,9 @@ mod tests {
         }
     }
 
-    fn ask(fingers: Option<&[&str]>, user: &str) -> Option<bool> {
-        let bus = bus()?;
-        Some(zbus::block_on(async move {
+    fn ask(fingers: Option<&[&str]>, user: &str) -> bool {
+        let bus = bus();
+        zbus::block_on(async move {
             let _fprintd = match fingers {
                 Some(fingers) => {
                     let c = connect(&bus.1).await;
@@ -326,22 +326,19 @@ mod tests {
             };
             let conn = connect(&bus.1).await;
             enrolled(&conn, user).await
-        }))
+        })
     }
 
     #[test]
     fn a_user_with_a_finger_has_one_enrolled() {
-        let Some(yes) = ask(Some(&["right-index-finger"]), "someone") else {
-            return;
-        };
-        assert!(yes);
-        assert_eq!(ask(Some(&["right-index-finger"]), "other"), Some(false));
-        assert_eq!(ask(Some(&[]), "someone"), Some(false));
+        assert!(ask(Some(&["right-index-finger"]), "someone"));
+        assert!(!ask(Some(&["right-index-finger"]), "other"));
+        assert!(!ask(Some(&[]), "someone"));
     }
 
     #[test]
     fn no_fprintd_means_no_finger() {
-        assert!(!ask(None, "someone").unwrap_or(false));
+        assert!(!ask(None, "someone"));
     }
 
     use std::sync::{Arc, Mutex};
@@ -456,9 +453,9 @@ mod tests {
     }
 
     /// `reader` is fprintd's default device on a bus of its own.
-    fn with_reader<T>(reader: &Reader, test: impl AsyncFnOnce(&Connection) -> T) -> Option<T> {
-        let bus = bus()?;
-        Some(zbus::block_on(async move {
+    fn with_reader<T>(reader: &Reader, test: impl AsyncFnOnce(&Connection) -> T) -> T {
+        let bus = bus();
+        zbus::block_on(async move {
             let c = connect(&bus.1).await;
             crate::testbus::serve(&c, MANAGER_PATH, Manager).await;
             crate::testbus::serve(&c, DEVICE_PATH, reader.clone()).await;
@@ -467,7 +464,7 @@ mod tests {
             let out = test(&conn).await;
             drop(c);
             out
-        }))
+        })
     }
 
     fn calls(r: &Reader) -> Vec<String> {
@@ -477,9 +474,7 @@ mod tests {
     #[test]
     fn a_read_finds_the_reader_and_your_fingers() {
         let r = Reader::default();
-        let Some(found) = with_reader(&r, async |c| read_on(c).await) else {
-            return;
-        };
+        let found = with_reader(&r, async |c| read_on(c).await);
         assert_eq!(
             found,
             Found::Reader(super::Reader {
@@ -493,24 +488,20 @@ mod tests {
         r.fingers.lock().unwrap().push("left-thumb".into());
         let found = with_reader(&r, async |c| read_on(c).await);
         assert!(
-            matches!(found, Some(Found::Reader(super::Reader { fingers, .. })) if fingers == ["left-thumb"])
+            matches!(found, Found::Reader(super::Reader { fingers, .. }) if fingers == ["left-thumb"])
         );
     }
 
     #[test]
     fn a_read_polkit_refuses_finds_not_authorized() {
         let r = Reader { deny: true, ..Reader::default() };
-        let Some(found) = with_reader(&r, async |c| read_on(c).await) else {
-            return;
-        };
+        let found = with_reader(&r, async |c| read_on(c).await);
         assert_eq!(found, Found::NotAuthorized);
     }
 
     #[test]
     fn without_fprintd_a_read_finds_no_service() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let found = zbus::block_on(async { read_on(&connect(&bus.1).await).await });
         assert_eq!(found, Found::NoService);
     }
@@ -520,11 +511,9 @@ mod tests {
         let r = Reader::default();
         let (_stop, signal) = Stop::new();
         let mut told = Vec::new();
-        let Some(out) = with_reader(&r, async |c| {
+        let out = with_reader(&r, async |c| {
             add_on(c, "right-index-finger", signal, |a| told.push(a)).await
-        }) else {
-            return;
-        };
+        });
         assert_eq!(out, Ok(()));
         let status = |result: &str, done| Adding::Status { result: result.into(), done };
         assert_eq!(
@@ -548,16 +537,14 @@ mod tests {
         let r = Reader { hang: true, ..Reader::default() };
         let (stop, signal) = Stop::new();
         let mut stop = Some(stop);
-        let Some(out) = with_reader(&r, async |c| {
+        let out = with_reader(&r, async |c| {
             add_on(c, "left-thumb", signal, |a| {
                 if a == Adding::Started {
                     stop.take();
                 }
             })
             .await
-        }) else {
-            return;
-        };
+        });
         assert_eq!(out, Ok(()));
         assert_eq!(calls(&r), ["Claim \"\"", "EnrollStart left-thumb", "EnrollStop", "Release"]);
     }
@@ -566,13 +553,10 @@ mod tests {
     fn a_refused_claim_reads_as_not_authorized() {
         let r = Reader { deny: true, ..Reader::default() };
         let (_stop, signal) = Stop::new();
-        let Some(out) = with_reader(&r, async |c| add_on(c, "left-thumb", signal, |_| {}).await)
-        else {
-            return;
-        };
+        let out = with_reader(&r, async |c| add_on(c, "left-thumb", signal, |_| {}).await);
         assert_eq!(out, Err(Refusal::NotAuthorized));
         let out = with_reader(&r, async |c| delete_on(c, None).await);
-        assert_eq!(out, Some(Err(Refusal::NotAuthorized)));
+        assert_eq!(out, Err(Refusal::NotAuthorized));
         assert_eq!(calls(&r), ["Claim \"\"", "Claim \"\""], "nothing past the claim");
     }
 
@@ -588,12 +572,10 @@ mod tests {
     fn a_delete_claims_deletes_and_lets_the_reader_go() {
         let r = Reader::default();
         r.fingers.lock().unwrap().extend(["left-thumb".into(), "right-index-finger".into()]);
-        let Some(out) = with_reader(&r, async |c| delete_on(c, Some("left-thumb")).await) else {
-            return;
-        };
+        let out = with_reader(&r, async |c| delete_on(c, Some("left-thumb")).await);
         assert_eq!(out, Ok(()));
         assert_eq!(*r.fingers.lock().unwrap(), ["right-index-finger"]);
-        assert_eq!(with_reader(&r, async |c| delete_on(c, None).await), Some(Ok(())));
+        assert_eq!(with_reader(&r, async |c| delete_on(c, None).await), Ok(()));
         assert!(r.fingers.lock().unwrap().is_empty());
         assert_eq!(
             calls(&r),

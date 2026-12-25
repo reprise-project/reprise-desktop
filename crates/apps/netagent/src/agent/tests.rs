@@ -98,9 +98,7 @@ fn a_network_name_is_one_short_line_of_plain_text() {
 
 #[test]
 fn an_expect_from_a_sandboxed_caller_is_refused() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let proc = vpn::testdir::TestDir::new();
     let root = proc.path().join(std::process::id().to_string()).join("root");
     std::fs::create_dir_all(&root).unwrap();
@@ -191,9 +189,7 @@ fn agent_keeping(address: &str, owner: Owner) -> Receiver<Msg> {
 
 #[test]
 fn a_restarted_networkmanager_cancels_every_request_and_gets_the_registration_again() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let (seen_tx, seen) = channel();
     let first = zbus::block_on(networkmanager(&bus.1, seen_tx.clone(), 0, false));
     let owner = Owner::default();
@@ -220,9 +216,7 @@ fn a_restarted_networkmanager_cancels_every_request_and_gets_the_registration_ag
 
 #[test]
 fn the_first_registration_waits_until_the_sessions_state_is_known() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let (seen_tx, seen) = channel();
     let _nm = zbus::block_on(networkmanager(&bus.1, seen_tx, 0, false));
     let (known, first_read) = async_channel::bounded::<()>(1);
@@ -248,9 +242,7 @@ fn the_first_registration_waits_until_the_sessions_state_is_known() {
 
 #[test]
 fn a_networkmanager_restart_during_the_wait_cancels_nothing_after_the_registration() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let (seen_tx, seen) = channel();
     let first = zbus::block_on(networkmanager(&bus.1, seen_tx.clone(), 0, false));
     let (known, first_read) = async_channel::bounded::<()>(1);
@@ -282,9 +274,7 @@ fn a_networkmanager_restart_during_the_wait_cancels_nothing_after_the_registrati
 
 #[test]
 fn a_networkmanager_that_appears_later_gets_the_registration() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let msgs = agent_registering(&bus.1);
     // Most likely subscribed by then; an owner it finds at once is registered with too.
     std::thread::sleep(Duration::from_millis(300));
@@ -296,9 +286,7 @@ fn a_networkmanager_that_appears_later_gets_the_registration() {
 
 #[test]
 fn only_a_refused_registration_is_tried_again_after_a_pause() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let (seen_tx, seen) = channel();
     let _nm = zbus::block_on(networkmanager(&bus.1, seen_tx, 1, false));
     let _msgs = agent_registering(&bus.1);
@@ -314,9 +302,7 @@ fn only_a_refused_registration_is_tried_again_after_a_pause() {
 
 #[test]
 fn already_registered_counts_as_registered() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let (seen_tx, seen) = channel();
     let _nm = zbus::block_on(networkmanager(&bus.1, seen_tx, 1, true));
     let _msgs = agent_registering(&bus.1);
@@ -480,9 +466,7 @@ const BACKGROUND: Logind = Logind { locked: true, active: false, seat: true, in_
 
 #[test]
 fn the_compositors_view_is_posted_beside_loginds_state_and_followed() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
     let seen = View { viewed: true, locked: false };
     let shell = zbus::block_on(compositor(&bus.1, seen));
@@ -500,9 +484,7 @@ fn the_compositors_view_is_posted_beside_loginds_state_and_followed() {
 
 #[test]
 fn without_a_compositor_view_logind_decides() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
     let msgs = following(&bus.1);
     let facts = facts_posted(&msgs, "the state at the start").unwrap();
@@ -512,9 +494,7 @@ fn without_a_compositor_view_logind_decides() {
 
 #[test]
 fn a_compositor_that_appears_later_is_followed() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
     let msgs = following(&bus.1);
     assert_eq!(facts_posted(&msgs, "logind alone").unwrap().view, None);
@@ -525,9 +505,7 @@ fn a_compositor_that_appears_later_is_followed() {
 
 #[test]
 fn a_view_that_cannot_be_read_or_whose_compositor_left_is_unknown() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let login = zbus::block_on(logind(&bus.1, BACKGROUND));
     let seen = View { viewed: true, locked: false };
     let shell = zbus::block_on(compositor(&bus.1, seen));
@@ -554,9 +532,7 @@ fn a_view_that_cannot_be_read_or_whose_compositor_left_is_unknown() {
 
 #[test]
 fn a_view_from_a_process_other_than_the_compositor_is_never_trusted() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
     let seen = View { viewed: true, locked: false };
     let _squatter = zbus::block_on(compositor(&bus.1, seen));
@@ -568,9 +544,7 @@ fn a_view_from_a_process_other_than_the_compositor_is_never_trusted() {
 
 #[test]
 fn a_session_bus_connection_that_ends_leaves_the_state_unknown() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
     let seen = View { viewed: true, locked: false };
     let _shell = zbus::block_on(compositor(&bus.1, seen));
@@ -604,9 +578,7 @@ fn facts_posted(msgs: &Receiver<Msg>, what: &str) -> Option<Facts> {
 
 #[test]
 fn the_sessions_state_is_posted_at_the_start_and_on_each_change() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let login = zbus::block_on(logind(&bus.1, FRONT));
     let msgs = following(&bus.1);
     let front = Facts { locked: false, active: true, in_front: true, view: None };
@@ -625,9 +597,7 @@ fn the_sessions_state_is_posted_at_the_start_and_on_each_change() {
 
 #[test]
 fn a_stream_of_signals_during_each_read_still_lets_a_change_post() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let login = zbus::block_on(logind(&bus.1, FRONT));
     let msgs = following(&bus.1);
     let front = Facts { locked: false, active: true, in_front: true, view: None };
@@ -660,9 +630,7 @@ fn a_stream_of_signals_during_each_read_still_lets_a_change_post() {
 
 #[test]
 fn the_state_is_set_for_requests_before_it_counts_as_known() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let _login = zbus::block_on(logind(&bus.1, FRONT));
     let (address, expected) = (bus.1.clone(), Shared::default());
     let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
@@ -683,9 +651,7 @@ fn the_state_is_set_for_requests_before_it_counts_as_known() {
 
 #[test]
 fn a_seatless_session_is_never_in_front() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let seatless = Logind { seat: false, in_front: false, ..FRONT };
     let _login = zbus::block_on(logind(&bus.1, seatless));
     let msgs = following(&bus.1);
@@ -695,9 +661,7 @@ fn a_seatless_session_is_never_in_front() {
 
 #[test]
 fn a_failed_read_posts_an_unknown_state_until_a_read_succeeds() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let login = zbus::block_on(logind(&bus.1, FRONT));
     let msgs = following(&bus.1);
     assert!(facts_posted(&msgs, "the state at the start").is_some());
@@ -750,22 +714,22 @@ async fn expectations_judged(
     (conn, expected)
 }
 
-fn world() -> Option<World> {
+fn world() -> World {
     world_with(None)
 }
 
-fn world_with(keyring: Option<State>) -> Option<World> {
+fn world_with(keyring: Option<State>) -> World {
     world_in(
         keyring,
         reprise_network::vpnplugin::Plugins { dirs: Vec::new(), ..Default::default() },
     )
 }
 
-fn world_in(keyring: Option<State>, plugins: reprise_network::vpnplugin::Plugins) -> Option<World> {
+fn world_in(keyring: Option<State>, plugins: reprise_network::vpnplugin::Plugins) -> World {
     world_judged(keyring, plugins, HostOnly::default(), None)
 }
 
-fn world_noting(keyring: Option<State>, notes: StateFile) -> Option<World> {
+fn world_noting(keyring: Option<State>, notes: StateFile) -> World {
     let plugins = reprise_network::vpnplugin::Plugins { dirs: Vec::new(), ..Default::default() };
     world_judged(keyring, plugins, HostOnly::default(), Some(notes))
 }
@@ -775,8 +739,8 @@ fn world_judged(
     plugins: reprise_network::vpnplugin::Plugins,
     host_only: HostOnly,
     notes: Option<StateFile>,
-) -> Option<World> {
-    let bus = bus_with_no_services()?;
+) -> World {
+    let bus = bus_with_no_services();
     let keyring = keyring.map(|state| fakesecrets::start(&bus.1, state));
     let (poster, msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
     let owner = Owner::default();
@@ -811,7 +775,7 @@ fn world_judged(
         (agent, nm, expected)
     });
     let to = agent.unique_name().unwrap().to_string();
-    Some(World { _bus: bus, _agent: agent, msgs, nm, to, expected, owner, keyring, offers })
+    World { _bus: bus, _agent: agent, msgs, nm, to, expected, owner, keyring, offers }
 }
 
 type Dict = HashMap<String, HashMap<String, OwnedVariant>>;
@@ -901,9 +865,7 @@ fn error(name: &str) -> Result<Dict, String> {
 
 #[test]
 fn a_user_started_request_in_front_gets_the_key_typed_in_the_box() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
@@ -927,9 +889,7 @@ fn a_user_started_request_in_front_gets_the_key_typed_in_the_box() {
 
 #[test]
 fn an_8021x_request_gets_the_password_its_method_needs() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
     let mut dict = home("wpa-eap");
     dict.insert(
@@ -960,9 +920,7 @@ fn an_8021x_request_gets_the_password_its_method_needs() {
 
 #[test]
 fn a_macsec_request_gets_the_key_typed_in_the_box_naming_its_key_name() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
     let mut dict = home("wpa-psk");
     dict.remove(WIFI);
@@ -1024,9 +982,7 @@ fn a_macsec_reconnect_soon_after_a_kept_key_activated_is_taken_as_refused() {
         attributes,
         secret: cak.to_owned(),
     };
-    let Some(w) = world_with(Some(State::with(&[item], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[item], false)));
     let nm = saved(&w, macsec_kept(), Fake::default());
     let ask = || get_setting(&w, &w.nm, macsec_kept(), "macsec", &[], USER_ASKS);
     let first = reply(&ask()).unwrap();
@@ -1045,9 +1001,7 @@ fn a_macsec_reconnect_soon_after_a_kept_key_activated_is_taken_as_refused() {
 
 #[test]
 fn the_boxs_cancel_stops_networkmanagers_search() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let rx = get_secrets(&w, &w.nm, home("sae"), USER_ASKS | reprise_network::rules::REQUEST_NEW);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
@@ -1060,9 +1014,7 @@ fn the_boxs_cancel_stops_networkmanagers_search() {
 
 #[test]
 fn a_request_the_model_hands_on_gets_no_secrets() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the model");
@@ -1079,9 +1031,7 @@ fn a_request_that_may_not_box_is_handed_on_at_once() {
         ("flags 0", 0),
     ];
     for (what, flags) in cases {
-        let Some(w) = world() else {
-            return;
-        };
+        let w = world();
         let rx = get_secrets(&w, &w.nm, home("wpa-psk"), flags);
         assert_eq!(reply(&rx), error("NoSecrets"), "{what}");
         assert!(w.msgs.try_recv().is_err(), "{what}: no box");
@@ -1090,9 +1040,7 @@ fn a_request_that_may_not_box_is_handed_on_at_once() {
 
 #[test]
 fn an_autoconnect_that_needs_a_box_offers_its_balloon_and_is_handed_on() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let auto = reprise_network::rules::ALLOW_INTERACTION;
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), auto);
     assert_eq!(reply(&rx), error("NoSecrets"));
@@ -1111,18 +1059,14 @@ fn an_autoconnect_that_needs_a_box_offers_its_balloon_and_is_handed_on() {
 
 #[test]
 fn a_method_this_agent_doesnt_ask_for_is_handed_on() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let rx = get_secrets(&w, &w.nm, home("wpa-eap"), USER_ASKS);
     assert_eq!(reply(&rx), error("NoSecrets"));
 }
 
 #[test]
 fn only_networkmanager_may_call_the_agent() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let other = zbus::block_on(connect(&w._bus.1));
     let rx = get_secrets(&w, &other, home("wpa-psk"), USER_ASKS);
     assert_eq!(reply(&rx), error("PermissionDenied"));
@@ -1134,9 +1078,7 @@ fn only_networkmanager_may_call_the_agent() {
 
 #[test]
 fn a_dict_past_a_limit_is_refused_as_invalid() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let mut dict = home("wpa-psk");
     let long = OwnedVariant::try_from(Variant::from("x".repeat(dict::STR_MAX + 1))).unwrap();
     dict.get_mut("connection").unwrap().insert("id".into(), long);
@@ -1146,9 +1088,7 @@ fn a_dict_past_a_limit_is_refused_as_invalid() {
 
 #[test]
 fn a_cancel_is_passed_on_and_an_unknown_one_is_no_error() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
     let rx = call(&w.nm, &w.to, "CancelGetSecrets", (path, WIFI));
     assert_eq!(reply(&rx), Ok(Dict::new()));
@@ -1178,9 +1118,7 @@ fn next_get(w: &World) -> Ask {
 
 #[test]
 fn an_expected_connection_boxes_here_tagged_and_others_hear_it_is_expected() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let caller = zbus::block_on(connect(&w._bus.1));
     assert!(expectation::<bool>(&caller, "7", "Expect", "u-1"));
     assert!(expectation::<bool>(&caller, "7", "Expects", "u-1"));
@@ -1204,9 +1142,7 @@ fn an_expected_connection_boxes_here_tagged_and_others_hear_it_is_expected() {
 
 #[test]
 fn a_session_that_cannot_box_expects_nothing_and_says_so() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let caller = zbus::block_on(connect(&w._bus.1));
     for facts in [None, Some(Facts { active: false, ..SEEN }), Some(Facts { locked: true, ..SEEN })]
     {
@@ -1223,9 +1159,7 @@ fn a_session_that_cannot_box_expects_nothing_and_says_so() {
 
 #[test]
 fn a_connection_another_session_expects_is_handed_on_to_its_agent() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let (_other, theirs) = zbus::block_on(expectations(&w._bus.1, "8"));
     lock(&theirs).expect("u-1", Instant::now());
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
@@ -1267,9 +1201,7 @@ fn names_of_another_form_dont_crowd_out_another_sessions_agent() {
     let pid = std::process::id().to_string();
     std::os::unix::fs::symlink(format!("/proc/{pid}"), proc.path().join(&pid)).unwrap();
     let plugins = reprise_network::vpnplugin::Plugins { dirs: Vec::new(), ..Default::default() };
-    let Some(w) = world_judged(None, plugins, HostOnly::under(proc.path()), None) else {
-        return;
-    };
+    let w = world_judged(None, plugins, HostOnly::under(proc.path()), None);
     let mut sandboxed = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -1363,9 +1295,7 @@ fn a_name_toggled_by_a_sandboxed_owner_never_makes_the_agent_exit() {
 
 #[test]
 fn a_connection_nobody_expects_boxes_untagged() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let _rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
     assert!(!next_get(&w).expected);
     assert!(lock(&w.expected).uuids().is_empty());
@@ -1384,9 +1314,7 @@ impl Silent {
 
 #[test]
 fn a_cancel_while_other_agents_are_asked_ends_the_request_and_no_box_opens() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let silent = zbus::block_on(async {
         let conn = connect(&w._bus.1).await;
         serve(&conn, reprisebus::netagent::PATH, Silent).await;
@@ -1441,9 +1369,7 @@ const ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/1";
 
 #[test]
 fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
-    let Some(bus) = bus_with_no_services() else {
-        return;
-    };
+    let bus = bus_with_no_services();
     let _nm = zbus::block_on(async {
         let nm = connect(&bus.1).await;
         let failed = false.into();
@@ -1535,9 +1461,7 @@ fn called(w: &World, method: &str) -> bool {
 
 #[test]
 fn a_key_in_the_keyring_answers_an_autoconnect_without_a_box() {
-    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_psk("hunter22")], false)));
     let rx = get_secrets(&w, &w.nm, owned(None), rules::ALLOW_INTERACTION);
     assert_eq!(psk_of(reply(&rx)), "hunter22");
     assert!(w.msgs.try_recv().is_err(), "no box");
@@ -1545,9 +1469,7 @@ fn a_key_in_the_keyring_answers_an_autoconnect_without_a_box() {
 
 #[test]
 fn a_locked_keyring_is_left_locked_for_a_request_the_user_didnt_start() {
-    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], true))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_psk("hunter22")], true)));
     for flags in [0, rules::ALLOW_INTERACTION, rules::USER_REQUESTED] {
         let rx = get_secrets(&w, &w.nm, owned(None), flags);
         assert_eq!(reply(&rx), error("NoSecrets"), "flags {flags:#x}");
@@ -1557,9 +1479,7 @@ fn a_locked_keyring_is_left_locked_for_a_request_the_user_didnt_start() {
 
 #[test]
 fn a_locked_keyring_is_left_locked_while_the_session_may_not_box() {
-    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], true))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_psk("hunter22")], true)));
     lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
@@ -1572,9 +1492,7 @@ fn a_locked_keyring_is_left_locked_while_the_session_may_not_box() {
 
 #[test]
 fn a_user_started_request_unlocks_the_keyring_and_needs_no_box() {
-    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], true))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_psk("hunter22")], true)));
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     assert_eq!(psk_of(reply(&rx)), "hunter22");
     assert!(called(&w, "Prompt"));
@@ -1583,9 +1501,7 @@ fn a_user_started_request_unlocks_the_keyring_and_needs_no_box() {
 
 #[test]
 fn request_new_skips_the_keyring_for_the_box() {
-    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_psk("hunter22")], false)));
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS | rules::REQUEST_NEW);
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
@@ -1668,7 +1584,7 @@ fn stored_card_pin(key: &str, value: &str) -> Stored {
     }
 }
 
-fn kept_card_pins(value: &str) -> Option<World> {
+fn kept_card_pins(value: &str) -> World {
     let kept = ["private-key-password", "client-cert-password"].map(|k| stored_card_pin(k, value));
     world_with(Some(State::with(&kept, false)))
 }
@@ -1682,9 +1598,7 @@ fn eap_texts(reply: Result<Dict, String>) -> HashMap<String, String> {
 
 #[test]
 fn a_refused_card_pin_is_deleted_and_the_typed_one_kept_once_its_activation_is_up() {
-    let Some(w) = kept_card_pins("1111") else {
-        return;
-    };
+    let w = kept_card_pins("1111");
     let nm = saved(&w, card_kept(), Fake::default());
     let rx = get_setting(&w, &w.nm, card_kept(), EAP, &[], USER_ASKS | rules::REQUEST_NEW);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
@@ -1712,9 +1626,7 @@ fn a_refused_card_pin_is_deleted_and_the_typed_one_kept_once_its_activation_is_u
 
 #[test]
 fn a_kept_card_pin_whose_activation_fails_is_deleted() {
-    let Some(w) = kept_card_pins("1111") else {
-        return;
-    };
+    let w = kept_card_pins("1111");
     let nm = saved(&w, card_kept(), Fake::default());
     let rx = get_setting(&w, &w.nm, card_kept(), EAP, &[], rules::ALLOW_INTERACTION);
     assert_eq!(eap_texts(reply(&rx))["client-cert-password"], "1111", "an autoconnect");
@@ -1734,9 +1646,7 @@ fn crowd(nm: &Saved, n: usize) {
 /// Past 64 the activation a kept PIN answered can't be followed.
 #[test]
 fn a_kept_card_pin_answered_past_64_active_connections_is_deleted() {
-    let Some(w) = kept_card_pins("1111") else {
-        return;
-    };
+    let w = kept_card_pins("1111");
     let nm = saved(&w, card_kept(), Fake::default());
     crowd(&nm, 64);
     nm.set(ACTIVATED);
@@ -1778,9 +1688,7 @@ fn eap_flags(update: &Update) -> [u32; 2] {
 
 #[test]
 fn a_card_pin_the_profile_keeps_leaves_it_when_its_activation_fails() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let nm = saved(&w, card_in_profile(), Fake::default());
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     let ask = type_card_pin(&w, &rx, "1111", true);
@@ -1800,9 +1708,7 @@ fn notes(name: &str) -> StateFile {
 #[test]
 fn a_card_pin_the_profile_keeps_stays_noted_until_it_is_made_never_saved() {
     let at = notes("refused");
-    let Some(w) = world_noting(Some(State::default()), at.clone()) else {
-        return;
-    };
+    let w = world_noting(Some(State::default()), at.clone());
     let refused = Fake { refused: true, ..Fake::default() };
     let nm = saved(&w, card_in_profile(), refused);
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
@@ -1827,9 +1733,7 @@ fn a_card_pin_the_profile_keeps_stays_noted_until_it_is_made_never_saved() {
 #[test]
 fn a_card_pin_typed_while_two_activations_wait_is_never_proven() {
     let at = notes("two-pending");
-    let Some(w) = world_noting(Some(State::default()), at.clone()) else {
-        return;
-    };
+    let w = world_noting(Some(State::default()), at.clone());
     let refused = Fake { refused: true, ..Fake::default() };
     let nm = saved(&w, card_in_profile(), refused);
     let other = nm.activate(ACTIVE_2, ACTIVATING);
@@ -1865,9 +1769,7 @@ fn refused_now() -> Fake {
 #[test]
 fn a_card_pin_typed_while_proc_hides_networkmanager_is_never_proven() {
     let at = notes("hidepid");
-    let Some(w) = world_noting(Some(State::default()), at.clone()) else {
-        return;
-    };
+    let w = world_noting(Some(State::default()), at.clone());
     hide_proc(&w);
     let nm = saved(&w, card_in_profile(), refused_now());
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
@@ -1884,9 +1786,7 @@ fn a_card_pin_typed_while_proc_hides_networkmanager_is_never_proven() {
 #[test]
 fn a_card_pin_typed_past_64_active_connections_is_never_proven() {
     let at = notes("crowded");
-    let Some(w) = world_noting(Some(State::default()), at.clone()) else {
-        return;
-    };
+    let w = world_noting(Some(State::default()), at.clone());
     let nm = saved(&w, card_in_profile(), refused_now());
     crowd(&nm, 63);
     let other = nm.activate(ACTIVE_2, ACTIVATING);
@@ -1906,9 +1806,7 @@ fn a_card_pin_typed_past_64_active_connections_is_never_proven() {
 fn a_card_pin_made_never_saved_or_taken_by_the_card_is_no_longer_noted() {
     for (state, flags) in [(DEACTIVATED, rules::NOT_SAVED), (ACTIVATED, rules::AGENT_OWNED)] {
         let at = notes(&format!("done-{state}"));
-        let Some(w) = world_noting(Some(State::default()), at.clone()) else {
-            return;
-        };
+        let w = world_noting(Some(State::default()), at.clone());
         let nm = saved(&w, card_in_profile(), Fake::default());
         let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
         type_card_pin(&w, &rx, "1111", true);
@@ -1924,9 +1822,7 @@ fn a_card_pin_made_never_saved_or_taken_by_the_card_is_no_longer_noted() {
 #[test]
 fn a_box_with_a_kept_password_notes_only_the_card_pin_until_it_is_never_saved() {
     let at = notes("mixed");
-    let Some(w) = world_noting(Some(State::default()), at.clone()) else {
-        return;
-    };
+    let w = world_noting(Some(State::default()), at.clone());
     let mut mixed = card_in_profile();
     let kept = OwnedVariant::from(rules::AGENT_OWNED);
     let eap = mixed.get_mut(EAP).unwrap();
@@ -1993,9 +1889,7 @@ fn resumable(w: &World, fake: Fake) -> Saved {
 
 #[test]
 fn a_note_for_anything_but_this_users_card_pins_is_dropped_untouched() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let nm = resumable(&w, Fake::default());
     nm.set(DEACTIVATED);
     let at = notes("resume");
@@ -2015,9 +1909,7 @@ fn a_note_for_anything_but_this_users_card_pins_is_dropped_untouched() {
 
 #[test]
 fn a_note_for_a_profile_gone_or_up_is_dropped_untouched() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let nm = resumable(&w, Fake::default());
     let at = notes("gone-or-up");
     note_pin(&at, "u-2", EAP, "client-cert-password");
@@ -2044,9 +1936,7 @@ fn note_proven(w: &World, at: &StateFile, active: &str, run: Option<&str>) {
 
 #[test]
 fn a_note_at_start_is_proven_only_by_the_activation_its_pin_answered_in_this_run() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let nm = resumable(&w, Fake::default());
     nm.set(ACTIVATED);
     nm.activate(ACTIVE_2, DEACTIVATED);
@@ -2067,9 +1957,7 @@ fn a_note_at_start_is_proven_only_by_the_activation_its_pin_answered_in_this_run
 
 #[test]
 fn a_refused_try_at_start_keeps_the_note_and_a_later_try_lands() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let once = Fake { refusals: 1, ..Fake::default() };
     let nm = resumable(&w, once);
     nm.set(DEACTIVATED);
@@ -2089,9 +1977,7 @@ fn a_refused_try_at_start_keeps_the_note_and_a_later_try_lands() {
 
 #[test]
 fn a_try_at_a_note_a_later_answer_replaced_changes_nothing() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let nm = resumable(&w, Fake::default());
     nm.set(DEACTIVATED);
     let at = notes("replaced");
@@ -2111,9 +1997,7 @@ fn a_try_at_a_note_a_later_answer_replaced_changes_nothing() {
 
 #[test]
 fn a_pin_the_card_took_between_tries_stays_saved() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let nm = resumable(&w, Fake::default());
     nm.set(ACTIVATED);
     let keys = ["client-cert-password".to_owned()];
@@ -2152,9 +2036,7 @@ fn never_save_once(w: &World, answered: &Pinned) -> bool {
 
 #[test]
 fn a_pin_is_proven_only_by_the_activation_it_answered_as_its_profiles() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let nm = resumable(&w, Fake::default());
     nm.set(ACTIVATED);
     nm.activate(ACTIVE_2, DEACTIVATED);
@@ -2172,9 +2054,7 @@ fn a_pin_is_proven_only_by_the_activation_it_answered_as_its_profiles() {
 
 #[test]
 fn a_pin_is_not_proven_by_its_activations_path_after_networkmanager_restarts() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let refused = Fake { refused: true, ..Fake::default() };
     let old = resumable(&w, refused);
     old.set(DEACTIVATED);
@@ -2222,9 +2102,7 @@ fn a_pin_is_not_proven_by_its_activations_path_after_networkmanager_restarts() {
 
 #[test]
 fn a_pin_made_agent_owned_between_a_tries_reads_stays_agent_owned() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let nm = resumable(&w, Fake { pin_kept_after_read: 1, ..Fake::default() });
     nm.set(DEACTIVATED);
     let keys = ["client-cert-password".to_owned()];
@@ -2250,9 +2128,7 @@ fn a_start_time_is_read_past_a_command_name_with_spaces_and_parentheses() {
 /// Busy: another session's try holds the notes' lock. Raced: the profile changed under the try.
 #[test]
 fn a_busy_or_raced_try_at_a_pin_leaves_the_next_try_to_land() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let nm = resumable(&w, Fake { raced: 1, ..Fake::default() });
     let keys = ["client-cert-password".to_owned()];
     let tries = Cell::new(0);
@@ -2274,9 +2150,7 @@ fn a_busy_or_raced_try_at_a_pin_leaves_the_next_try_to_land() {
 
 #[test]
 fn a_box_asked_while_a_refused_flip_waits_starts_from_the_profiles_flags() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let refused = Fake { refused: true, ..Fake::default() };
     let nm = saved(&w, card_in_profile(), refused);
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
@@ -2302,9 +2176,7 @@ fn a_box_asked_while_a_refused_flip_waits_starts_from_the_profiles_flags() {
 
 #[test]
 fn a_card_pin_the_profile_keeps_moves_to_the_keyring_once_its_activation_is_up() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let nm = saved(&w, card_in_profile(), Fake::default());
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", true);
@@ -2317,9 +2189,7 @@ fn a_card_pin_the_profile_keeps_moves_to_the_keyring_once_its_activation_is_up()
 
 #[test]
 fn a_wrong_card_pin_then_the_right_one_in_one_activation_keeps_the_right_one() {
-    let Some(w) = kept_card_pins("1111") else {
-        return;
-    };
+    let w = kept_card_pins("1111");
     let nm = saved(&w, card_kept(), Fake::default());
     let again = USER_ASKS | rules::REQUEST_NEW;
     for pin in ["0000", "2222"] {
@@ -2337,9 +2207,7 @@ fn a_wrong_card_pin_then_the_right_one_in_one_activation_keeps_the_right_one() {
 
 #[test]
 fn a_card_pin_retyped_with_remember_cleared_leaves_neither_pin_kept() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let nm = saved(&w, card_in_profile(), Fake::default());
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "0000", true);
@@ -2356,9 +2224,7 @@ fn a_card_pin_retyped_with_remember_cleared_leaves_neither_pin_kept() {
 
 #[test]
 fn a_card_pin_retyped_in_an_activation_that_fails_leaves_the_profile() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let nm = saved(&w, card_in_profile(), Fake::default());
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "0000", true);
@@ -2372,9 +2238,7 @@ fn a_card_pin_retyped_in_an_activation_that_fails_leaves_the_profile() {
 
 #[test]
 fn a_card_pin_the_card_took_stays_in_the_profile_when_the_keyring_cannot_keep_it() {
-    let Some(w) = world_with(Some(State::with(&[], true).hanging())) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[], true).hanging()));
     let nm = saved(&w, card_in_profile(), Fake::default());
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     let ask = type_card_pin(&w, &rx, "1111", true);
@@ -2389,9 +2253,7 @@ fn a_card_pin_the_card_took_stays_in_the_profile_when_the_keyring_cannot_keep_it
 
 #[test]
 fn a_card_pin_the_profile_keeps_unchecked_is_never_saved_even_once_up() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let nm = saved(&w, card_in_profile(), Fake::default());
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", false);
@@ -2402,9 +2264,7 @@ fn a_card_pin_the_profile_keeps_unchecked_is_never_saved_even_once_up() {
 
 #[test]
 fn request_new_refuses_a_kept_key_password_and_boxes_past_the_keyring() {
-    let Some(w) = world_with(Some(State::with(&[stored_key_password("wrong")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_key_password("wrong")], false)));
     let flags = USER_ASKS | rules::REQUEST_NEW;
     let rx = get_setting(&w, &w.nm, tls_kept(), EAP, &[], flags);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
@@ -2419,9 +2279,7 @@ fn request_new_refuses_a_kept_key_password_and_boxes_past_the_keyring() {
 
 #[test]
 fn a_key_password_asked_for_again_was_refused_and_boxes_past_the_keyring() {
-    let Some(w) = world_with(Some(State::with(&[stored_key_password("wrong")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_key_password("wrong")], false)));
     let connecting = saved(&w, tls_kept(), Fake::default());
     let ask = || get_setting(&w, &w.nm, tls_kept(), EAP, &[], USER_ASKS);
     assert_eq!(key_password_of(reply(&ask())), "wrong");
@@ -2456,9 +2314,7 @@ fn a_key_password_asked_for_again_was_refused_and_boxes_past_the_keyring() {
 
 #[test]
 fn a_reconnect_after_the_activation_took_the_answer_is_no_repeat() {
-    let Some(w) = world_with(Some(State::with(&[stored_key_password("pw")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_key_password("pw")], false)));
     let nm = saved(&w, tls_kept(), Fake::default());
     let ask = || get_setting(&w, &w.nm, tls_kept(), EAP, &[], USER_ASKS);
     assert_eq!(key_password_of(reply(&ask())), "pw");
@@ -2492,9 +2348,7 @@ fn a_wep_reconnect_after_its_activation_boxes_once() {
         attributes,
         secret: "abcde".to_owned(),
     };
-    let Some(w) = world_with(Some(State::with(&[kept], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[kept], false)));
     let nm = saved(&w, wep_kept(), Fake::default());
     let ask = || get_setting(&w, &w.nm, wep_kept(), WIFI, &[], USER_ASKS);
     let secrets = reply(&ask()).expect("the secrets");
@@ -2515,9 +2369,7 @@ fn a_wep_reconnect_after_its_activation_boxes_once() {
 
 #[test]
 fn only_a_request_that_may_box_counts_a_repeat() {
-    let Some(w) = world_with(Some(State::with(&[stored_key_password("pw")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_key_password("pw")], false)));
     let ask = |flags| get_setting(&w, &w.nm, tls_kept(), EAP, &[], flags);
     assert_eq!(key_password_of(reply(&ask(USER_ASKS))), "pw");
     for flags in [rules::ALLOW_INTERACTION, 0] {
@@ -2531,9 +2383,7 @@ fn only_a_request_that_may_box_counts_a_repeat() {
 
 #[test]
 fn a_never_saved_secret_asked_again_is_not_called_refused() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     for _ in 0..2 {
         let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
         let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
@@ -2549,19 +2399,17 @@ fn a_never_saved_secret_asked_again_is_not_called_refused() {
     }
 }
 
-fn prompt_up() -> Option<(World, Receiver<Result<Dict, String>>)> {
+fn prompt_up() -> (World, Receiver<Result<Dict, String>>) {
     let state = State::with(&[stored_psk("hunter22")], true).hanging();
-    let w = world_with(Some(state))?;
+    let w = world_with(Some(state));
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     reprisebus::testbus::until("the unlock prompt is up", || called(&w, "Prompt"));
-    Some((w, rx))
+    (w, rx)
 }
 
 #[test]
 fn a_cancel_dismisses_the_unlock_prompt() {
-    let Some((w, rx)) = prompt_up() else {
-        return;
-    };
+    let (w, rx) = prompt_up();
     let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
     let cancel = call(&w.nm, &w.to, "CancelGetSecrets", (path, WIFI));
     assert_eq!(reply(&cancel), Ok(Dict::new()));
@@ -2575,9 +2423,7 @@ fn a_cancel_dismisses_the_unlock_prompt() {
 
 #[test]
 fn networkmanager_leaving_dismisses_the_unlock_prompt() {
-    let Some((w, rx)) = prompt_up() else {
-        return;
-    };
+    let (w, rx) = prompt_up();
     let (poster, _msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
     w.owner.changed(None, &poster);
     assert_eq!(reply(&rx), error("AgentCanceled"));
@@ -2595,9 +2441,7 @@ fn typed(w: &World, rx: &Receiver<Result<Dict, String>>, key: &str) -> String {
 
 #[test]
 fn a_key_typed_for_an_agent_owned_profile_is_stored() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let nm = saved(&w, owned(None), Fake::default());
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
@@ -2609,9 +2453,7 @@ fn a_key_typed_for_an_agent_owned_profile_is_stored() {
 
 #[test]
 fn a_store_after_the_session_locked_leaves_the_keyring_locked() {
-    let Some(w) = world_with(Some(State::with(&[], true))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[], true)));
     let nm = saved(&w, owned(None), Fake::default());
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
@@ -2636,9 +2478,7 @@ fn a_store_after_the_session_locked_leaves_the_keyring_locked() {
 
 #[test]
 fn a_key_typed_for_an_ask_each_time_profile_is_not_stored() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
     assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
     let save = call(&w.nm, &w.to, "SaveSecrets", (home("wpa-psk"), conn_path()));
@@ -2656,9 +2496,7 @@ fn keys(w: &World) -> Vec<(String, String)> {
 
 #[test]
 fn saves_follow_the_flags_and_a_delete_forgets_the_profile() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let save = |d: Dict| reply(&call(&w.nm, &w.to, "SaveSecrets", (anns(d), conn_path())));
     assert_eq!(save(owned(Some("hunter22"))), Ok(Dict::new()));
     assert_eq!(keys(&w), [("psk".into(), "hunter22".into())]);
@@ -2689,9 +2527,7 @@ fn save_on(w: &World, d: Dict) {
 
 #[test]
 fn a_shared_profiles_save_keeps_a_key_only_when_network_connections_typed_its_value() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     save_on(&w, owned(Some("hunter22")));
     assert_eq!(keys(&w), [], "NetworkManager's copy of a key isn't kept");
     tell(&w, "Typed", &[typed_psk("hunter22")]).unwrap();
@@ -2706,9 +2542,7 @@ fn a_shared_profiles_save_keeps_a_key_only_when_network_connections_typed_its_va
 /// change was cancelled, came after another edit, or was saved in another session.
 #[test]
 fn a_typed_value_covers_no_save_of_another_value() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     tell(&w, "Typed", &[typed_psk("bs-key")]).unwrap();
     save_on(&w, owned(Some("as-key")));
     assert_eq!(keys(&w), [], "the other user's key isn't kept");
@@ -2718,9 +2552,7 @@ fn a_typed_value_covers_no_save_of_another_value() {
 
 #[test]
 fn a_value_withdrawn_after_a_failed_update_keeps_nothing() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     tell(&w, "Typed", &[typed_psk("bs-key")]).unwrap();
     tell(&w, "Untyped", &[typed_psk("bs-key")]).unwrap();
     save_on(&w, owned(Some("bs-key")));
@@ -2729,9 +2561,7 @@ fn a_value_withdrawn_after_a_failed_update_keeps_nothing() {
 
 #[test]
 fn typed_refuses_what_isnt_a_profiles_digests() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let invalid = |r: zbus::Result<zbus::Message>| {
         let e = r.expect_err("refused");
         reprisebus::error::name(&e).is_some_and(|n| n.as_str().ends_with(".InvalidArgs"))
@@ -2746,9 +2576,7 @@ fn typed_refuses_what_isnt_a_profiles_digests() {
 /// user's.
 #[test]
 fn a_save_that_makes_a_shared_profile_this_users_keeps_no_merged_key() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let _nm = saved(&w, owned(None), Fake::default());
     zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
     zbus::block_on(scan_shared(&w._agent, (&w.expected, None), "ann"));
@@ -2777,18 +2605,14 @@ fn load_shared(expected: &Shared, marks: &seen_shared::Writer) {
 fn a_profile_seen_shared_before_a_restart_keeps_no_merged_key_after_it() {
     let at = scratch_marks("restart");
     {
-        let Some(w) = world_with(Some(State::default())) else {
-            return;
-        };
+        let w = world_with(Some(State::default()));
         let _nm = saved(&w, owned(None), Fake::default());
         zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
         let written = zbus::block_on(scan_shared(&w._agent, (&w.expected, Some(&at)), "ann"));
         let _ = written.unwrap().recv_blocking();
         assert_eq!(seen_shared::load(&at.file()).unwrap(), ["u-1"], "the mark is kept");
     }
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     load_shared(&w.expected, &at);
     save_on(&w, anns(owned(Some("as-key"))));
     assert_eq!(keys(&w), [], "the other user's key isn't kept");
@@ -2845,9 +2669,7 @@ fn a_state_folder_read_late_counts_every_profile_shared_until_it_lands() {
 
 #[test]
 fn a_save_while_the_marks_are_unknown_keeps_no_merged_key() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     lock(&w.expected).marks_unknown = true;
     save_on(&w, anns(owned(Some("as-key"))));
     assert_eq!(keys(&w), [], "a key NetworkManager carried isn't kept");
@@ -2940,9 +2762,7 @@ fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
 /// Another user may have connected with it, so its save keeps no key NetworkManager carried.
 #[test]
 fn a_profile_hidden_from_this_user_and_then_given_to_them_is_marked() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     zbus::block_on(serve(&w.nm, CONNECTION, HiddenProfile));
     zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
     zbus::block_on(scan_shared(&w._agent, (&w.expected, None), "ann"));
@@ -2971,9 +2791,7 @@ impl HiddenProfile {
 
 #[test]
 fn only_the_marks_of_profiles_networkmanager_no_longer_has_are_dropped() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
     let at = scratch_marks("prune");
     let all = ["u-1", "u-2", "u-hidden"].map(String::from);
@@ -2989,9 +2807,7 @@ fn only_the_marks_of_profiles_networkmanager_no_longer_has_are_dropped() {
 
 #[test]
 fn a_profile_asked_for_while_shared_keeps_no_merged_key_once_it_is_this_users() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     typed(&w, &rx, "bs-key");
     save_on(&w, anns(owned(Some("as-key"))));
@@ -3001,9 +2817,7 @@ fn a_profile_asked_for_while_shared_keeps_no_merged_key_once_it_is_this_users() 
 
 #[test]
 fn a_profile_shared_while_the_agent_runs_is_marked_from_its_update() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let nm = saved(&w, anns(owned(None)), Fake::default());
     zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
     let (conn, shared) = (w._agent.clone(), w.expected.clone());
@@ -3041,9 +2855,7 @@ fn with_uuid(mut d: Dict, uuid: &str) -> Dict {
 
 #[test]
 fn a_stalled_mark_write_does_not_hold_back_the_next_profile_signal() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let nm = saved(&w, anns(owned(None)), Fake::default());
     let second = Arc::new(Mutex::new(with_uuid(anns(owned(None)), "u-4")));
     zbus::block_on(serve(&w.nm, SECOND, Plain(second.clone())));
@@ -3073,9 +2885,7 @@ fn a_stalled_mark_write_does_not_hold_back_the_next_profile_signal() {
 
 #[test]
 fn a_profile_seen_shared_in_a_request_keeps_no_merged_key_once_it_is_this_users() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     save_on(&w, owned(Some("as-key")));
     save_on(&w, anns(owned(Some("as-key"))));
     assert_eq!(keys(&w), []);
@@ -3083,9 +2893,7 @@ fn a_profile_seen_shared_in_a_request_keeps_no_merged_key_once_it_is_this_users(
 
 #[test]
 fn a_save_of_a_type_this_agent_doesnt_keep_goes_to_the_next_agent() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let mut d = owned(Some("1234"));
     let kind = OwnedVariant::try_from(Variant::from("infiniband")).unwrap();
     d.get_mut("connection").unwrap().insert("type".into(), kind);
@@ -3095,9 +2903,7 @@ fn a_save_of_a_type_this_agent_doesnt_keep_goes_to_the_next_agent() {
 
 #[test]
 fn without_a_secret_service_boxes_work_and_saves_go_on() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
     let save = |d: Dict| reply(&call(&w.nm, &w.to, "SaveSecrets", (d, conn_path())));
@@ -3110,9 +2916,7 @@ fn without_a_secret_service_boxes_work_and_saves_go_on() {
 #[test]
 fn a_first_joins_save_unlocks_the_keyring_and_the_lookup_after_it_reads_the_key() {
     let (open, gate) = async_channel::bounded(1);
-    let Some(w) = world_with(Some(State::with(&[], true).gated(gate))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[], true).gated(gate)));
     lock(&w.expected).expect("u-1", Instant::now());
     let save = call(&w.nm, &w.to, "SaveSecrets", (anns(owned(Some("hunter22"))), conn_path()));
     reprisebus::testbus::until("the save's prompt is up", || called(&w, "Prompt"));
@@ -3130,9 +2934,7 @@ fn a_first_joins_save_unlocks_the_keyring_and_the_lookup_after_it_reads_the_key(
 
 #[test]
 fn a_save_for_a_connection_nobody_here_starts_leaves_a_locked_keyring_locked() {
-    let Some(w) = world_with(Some(State::with(&[], true))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[], true)));
     let save = call(&w.nm, &w.to, "SaveSecrets", (anns(owned(Some("hunter22"))), conn_path()));
     assert_eq!(reply(&save), error("Failed"));
     assert!(!called(&w, "Prompt"), "{:?}", calls(&w));
@@ -3141,9 +2943,7 @@ fn a_save_for_a_connection_nobody_here_starts_leaves_a_locked_keyring_locked() {
 #[test]
 fn a_save_waits_for_the_store_of_its_uuid_ahead_of_it() {
     let state = State::with(&[], true).hanging();
-    let Some(w) = world_with(Some(state)) else {
-        return;
-    };
+    let w = world_with(Some(state));
     let nm = saved(&w, owned(None), Fake::default());
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
@@ -3163,9 +2963,7 @@ fn a_save_waits_for_the_store_of_its_uuid_ahead_of_it() {
 
 #[test]
 fn a_screen_lock_dismisses_the_prompt_of_a_store() {
-    let Some(w) = world_with(Some(State::with(&[], true).hanging())) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[], true).hanging()));
     let nm = saved(&w, owned(None), Fake::default());
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
@@ -3177,9 +2975,7 @@ fn a_screen_lock_dismisses_the_prompt_of_a_store() {
 
 #[test]
 fn the_stores_prompt_in_a_session_behind_its_seat_outlasts_the_activation() {
-    let Some(w) = world_with(Some(State::with(&[], true).hanging())) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[], true).hanging()));
     let nm = saved(&w, owned(None), Fake::default());
     {
         let mut e = lock(&w.expected);
@@ -3198,9 +2994,7 @@ fn the_stores_prompt_in_a_session_behind_its_seat_outlasts_the_activation() {
 
 #[test]
 fn a_key_answered_after_its_cancel_is_not_stored() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
@@ -3220,9 +3014,7 @@ fn a_key_answered_after_its_cancel_is_not_stored() {
 
 #[test]
 fn a_screen_lock_during_the_lookups_prompt_cancels_the_request() {
-    let Some((w, rx)) = prompt_up() else {
-        return;
-    };
+    let (w, rx) = prompt_up();
     lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
     assert_eq!(reply(&rx), error("UserCanceled"));
     assert!(called(&w, "Dismiss"));
@@ -3232,9 +3024,7 @@ fn a_screen_lock_during_the_lookups_prompt_cancels_the_request() {
 #[test]
 fn no_unlock_prompt_for_a_connection_another_session_expects() {
     let state = State::with(&[stored_psk("hunter22")], true).hanging();
-    let Some(w) = world_with(Some(state)) else {
-        return;
-    };
+    let w = world_with(Some(state));
     let (_other, theirs) = zbus::block_on(expectations(&w._bus.1, "8"));
     lock(&theirs).expect("u-1", Instant::now());
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
@@ -3244,9 +3034,7 @@ fn no_unlock_prompt_for_a_connection_another_session_expects() {
 
 #[test]
 fn a_session_going_inactive_during_the_lookups_prompt_leaves_the_request_to_the_model() {
-    let Some((w, rx)) = prompt_up() else {
-        return;
-    };
+    let (w, rx) = prompt_up();
     lock(&w.expected).facts = Some(Facts { active: false, ..SEEN });
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request goes on to the model");
@@ -3547,9 +3335,7 @@ fn checked(w: &World, profile: &Dict) {
 
 #[test]
 fn checking_remember_writes_agent_owned_once_activated_and_carries_no_secret() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns(home("wpa-psk"));
     let nm = saved(&w, profile.clone(), Fake::default());
     checked(&w, &profile);
@@ -3576,9 +3362,7 @@ fn checking_remember_writes_agent_owned_once_activated_and_carries_no_secret() {
 
 #[test]
 fn a_key_whose_activation_failed_is_not_kept() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns(home("wpa-psk"));
     let nm = saved(&w, profile.clone(), Fake::default());
     checked(&w, &profile);
@@ -3589,9 +3373,7 @@ fn a_key_whose_activation_failed_is_not_kept() {
 
 #[test]
 fn a_refused_update_deletes_the_key_it_would_have_kept() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns(home("wpa-psk"));
     let nm = saved(&w, profile.clone(), Fake { refused: true, ..Fake::default() });
     checked(&w, &profile);
@@ -3602,9 +3384,7 @@ fn a_refused_update_deletes_the_key_it_would_have_kept() {
 
 #[test]
 fn a_profile_edited_during_the_update_is_read_again_once() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns(home("wpa-psk"));
     let nm = saved(&w, profile.clone(), Fake { raced: 2, ..Fake::default() });
     checked(&w, &profile);
@@ -3617,9 +3397,7 @@ fn a_profile_edited_during_the_update_is_read_again_once() {
 
 #[test]
 fn unchecking_remember_writes_not_saved_even_after_a_failed_activation() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns(owned(None));
     let nm = saved(&w, profile.clone(), Fake::default());
     let rx = get_secrets(&w, &w.nm, profile, USER_ASKS);
@@ -3636,9 +3414,7 @@ fn unchecking_remember_writes_not_saved_even_after_a_failed_activation() {
 
 #[test]
 fn a_refused_update_leaves_a_key_the_profile_kept_meanwhile() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns(home("wpa-psk"));
     let fake = Fake { refused: true, kept_meanwhile: true, ..Fake::default() };
     let nm = saved(&w, profile.clone(), fake);
@@ -3654,9 +3430,7 @@ fn a_refused_update_leaves_a_key_the_profile_kept_meanwhile() {
 
 #[test]
 fn a_box_asked_again_starts_from_the_waiting_flip_and_unchecking_supersedes_it() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns(home("wpa-psk"));
     let nm = saved(&w, profile.clone(), Fake::default());
     checked(&w, &profile);
@@ -3673,9 +3447,7 @@ fn a_box_asked_again_starts_from_the_waiting_flip_and_unchecking_supersedes_it()
 
 #[test]
 fn a_key_retyped_for_a_kept_one_replaces_it_only_once_its_activation_is_up() {
-    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_psk("hunter22")], false)));
     let nm = saved(&w, owned(None), Fake::default());
     let again = USER_ASKS | rules::REQUEST_NEW;
     let rx = get_secrets(&w, &w.nm, owned(None), again);
@@ -3695,9 +3467,7 @@ fn a_key_retyped_for_a_kept_one_replaces_it_only_once_its_activation_is_up() {
 
 #[test]
 fn a_key_the_profile_stopped_keeping_during_its_activation_is_not_stored() {
-    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_psk("hunter22")], false)));
     let nm = saved(&w, owned(None), Fake::default());
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS | rules::REQUEST_NEW);
     answer_with(&w, &rx, SHARED_KEPT, "hunter33", true);
@@ -3710,9 +3480,7 @@ fn a_key_the_profile_stopped_keeping_during_its_activation_is_not_stored() {
 
 #[test]
 fn a_key_typed_while_another_device_has_the_profile_up_waits_for_its_own_activation() {
-    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_psk("hunter22")], false)));
     let nm = saved(&w, owned(None), Fake::default());
     nm.activate(ACTIVE_2, ACTIVATED);
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS | rules::REQUEST_NEW);
@@ -3727,9 +3495,7 @@ fn a_key_typed_while_another_device_has_the_profile_up_waits_for_its_own_activat
 #[test]
 fn a_key_typed_while_proc_hides_networkmanager_waits_for_its_own_activation() {
     for (state, want) in [(DEACTIVATED, "hunter22"), (ACTIVATED, "badkey12")] {
-        let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
-            return;
-        };
+        let w = world_with(Some(State::with(&[stored_psk("hunter22")], false)));
         hide_proc(&w);
         let nm = saved(&w, owned(None), Fake::default());
         nm.activate(ACTIVE_2, ACTIVATED);
@@ -3746,9 +3512,7 @@ fn a_key_typed_while_proc_hides_networkmanager_waits_for_its_own_activation() {
 
 #[test]
 fn a_key_whose_activation_could_not_be_read_is_not_stored() {
-    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_psk("hunter22")], false)));
     let nm = saved(&w, owned(None), Fake::default());
     let other = nm.activate(ACTIVE_2, ACTIVATED);
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS | rules::REQUEST_NEW);
@@ -3769,9 +3533,7 @@ fn a_key_whose_activation_could_not_be_read_is_not_stored() {
 
 #[test]
 fn only_the_last_box_of_an_activation_stores_its_key() {
-    let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_psk("hunter22")], false)));
     let nm = saved(&w, owned(None), Fake::default());
     let again = USER_ASKS | rules::REQUEST_NEW;
     for key in ["badkey12", "hunter33"] {
@@ -3788,9 +3550,7 @@ fn only_the_last_box_of_an_activation_stores_its_key() {
 
 #[test]
 fn a_box_asked_again_that_keeps_the_waiting_flip_writes_it_with_its_own_key() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns(home("wpa-psk"));
     let nm = saved(&w, profile.clone(), Fake::default());
     let rx = get_secrets(&w, &w.nm, profile.clone(), USER_ASKS);
@@ -3809,9 +3569,7 @@ fn a_box_asked_again_that_keeps_the_waiting_flip_writes_it_with_its_own_key() {
 
 #[test]
 fn a_new_activation_of_the_profile_is_not_taken_for_the_one_the_key_was_typed_for() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns(home("wpa-psk"));
     let nm = saved(&w, profile.clone(), Fake::default());
     checked(&w, &profile);
@@ -3826,9 +3584,7 @@ fn a_new_activation_of_the_profile_is_not_taken_for_the_one_the_key_was_typed_fo
 
 #[test]
 fn another_devices_activation_of_the_profile_does_not_end_the_wait() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns(home("wpa-psk"));
     let nm = saved(&w, profile.clone(), Fake::default());
     nm.activate(ACTIVE_2, ACTIVATED);
@@ -3840,16 +3596,12 @@ fn another_devices_activation_of_the_profile_does_not_end_the_wait() {
 
 #[test]
 fn remember_is_greyed_on_a_shared_profile_and_without_a_keyring() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
     let shared = Row { checked: false, greyed: Some(remember::Greyed::Shared) };
     connect_with(&w, &rx, shared, false);
 
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let rx = get_secrets(&w, &w.nm, anns(home("wpa-psk")), USER_ASKS);
     let no_keyring = Row { checked: false, greyed: Some(remember::Greyed::NoKeyring) };
     connect_with(&w, &rx, no_keyring, false);
@@ -3887,9 +3639,7 @@ fn password_with(w: &World, rx: &Receiver<Result<Dict, String>>, row: Row, remem
 
 #[test]
 fn checking_remember_on_an_8021x_password_writes_its_flags_once_activated() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns_peap(rules::NOT_SAVED);
     let nm = saved(&w, profile.clone(), Fake::default());
     let rx = get_setting(&w, &w.nm, profile.clone(), EAP, &[], USER_ASKS);
@@ -3909,9 +3659,7 @@ fn checking_remember_on_an_8021x_password_writes_its_flags_once_activated() {
 
 #[test]
 fn an_8021x_box_asked_again_starts_from_its_waiting_flip() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let profile = anns_peap(rules::NOT_SAVED);
     let nm = saved(&w, profile.clone(), Fake::default());
     let rx = get_setting(&w, &w.nm, profile.clone(), EAP, &[], USER_ASKS);
@@ -3945,9 +3693,7 @@ fn a_waiting_flip_seeds_only_the_row_of_its_own_slot() {
 
 #[test]
 fn a_reply_that_may_box_carries_back_the_unasked_secrets_networkmanager_sent() {
-    let Some(w) = world_with(Some(State::with(&[stored_key_password("kp")], false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_key_password("kp")], false)));
     let v = |s: &str| OwnedVariant::try_from(Variant::from(s)).unwrap();
     let mut profile = tls_kept();
     let eap = profile.get_mut(EAP).unwrap();
@@ -4043,9 +3789,7 @@ fn peer_slot() -> String {
 
 #[test]
 fn a_wireguard_box_answers_the_private_key_and_each_peers_preshared_key() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let rx = get_wireguard(&w, office(rules::NOT_SAVED, rules::NOT_SAVED), USER_ASKS);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
@@ -4078,9 +3822,7 @@ fn office_with_system_psk(key_flags: u32) -> Dict {
 #[test]
 fn an_activation_reply_carries_back_the_system_keys_networkmanager_sent() {
     let stored = [stored_wg("private-key", WG_KEY)];
-    let Some(w) = world_with(Some(State::with(&stored, false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&stored, false)));
     let peers = vec![(PEER.to_owned(), PEER_KEY.to_owned())];
     let rx = get_wireguard(&w, office_with_system_psk(rules::AGENT_OWNED), USER_ASKS);
     assert_eq!(
@@ -4110,9 +3852,7 @@ fn an_activation_reply_carries_back_the_system_keys_networkmanager_sent() {
 #[test]
 fn a_wireguard_box_asks_only_what_the_keyring_lacks_and_the_reply_carries_both() {
     let stored = [stored_wg("private-key", WG_KEY)];
-    let Some(w) = world_with(Some(State::with(&stored, false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&stored, false)));
     let nm = saved(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), Fake::default());
     let dict = office(rules::AGENT_OWNED, rules::AGENT_OWNED);
     let rx = get_wireguard(&w, dict, USER_ASKS);
@@ -4142,9 +3882,7 @@ fn a_wireguard_box_asks_only_what_the_keyring_lacks_and_the_reply_carries_both()
 #[test]
 fn a_flags_0_read_of_wireguard_keys_is_answered_beside_an_open_box() {
     let stored = [stored_wg("private-key", WG_KEY)];
-    let Some(w) = world_with(Some(State::with(&stored, false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&stored, false)));
     let rx = get_wireguard(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), USER_ASKS);
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the preshared key needs the box");
@@ -4160,9 +3898,7 @@ fn a_flags_0_read_of_wireguard_keys_is_answered_beside_an_open_box() {
 #[test]
 fn a_flags_0_read_gets_what_the_keyring_holds_and_no_secrets_without_it() {
     let stored = [stored_wg("private-key", WG_KEY)];
-    let Some(w) = world_with(Some(State::with(&stored, false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&stored, false)));
     let read = get_wireguard(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), 0);
     assert_eq!(wg_reply(&reply(&read).unwrap()), (Some(WG_KEY.to_owned()), vec![]));
     let read = get_wireguard(&w, office(rules::NOT_SAVED, rules::NOT_SAVED), 0);
@@ -4173,9 +3909,7 @@ fn a_flags_0_read_gets_what_the_keyring_holds_and_no_secrets_without_it() {
 #[test]
 fn an_autoconnect_with_a_key_the_keyring_lacks_gets_no_secrets_so_another_agent_is_asked() {
     let stored = [stored_wg("private-key", WG_KEY)];
-    let Some(w) = world_with(Some(State::with(&stored, false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&stored, false)));
     for psk_flags in [rules::AGENT_OWNED, rules::NOT_SAVED] {
         let dict = office(rules::AGENT_OWNED, psk_flags);
         let rx = get_wireguard(&w, dict, rules::ALLOW_INTERACTION);
@@ -4216,9 +3950,7 @@ fn more_stored_wireguard_keys_than_a_box_holds_are_answered_from_the_keyring() {
     let stored: Vec<Stored> = std::iter::once(stored_wg("private-key", WG_KEY))
         .chain(publics.iter().map(|p| stored_wg(&slot(p), PEER_KEY)))
         .collect();
-    let Some(w) = world_with(Some(State::with(&stored, false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&stored, false)));
     let dict = with_peers(office(rules::AGENT_OWNED, 0), &publics, rules::AGENT_OWNED);
     let rx = get_wireguard(&w, dict, USER_ASKS);
     let peers: Vec<(String, String)> =
@@ -4229,9 +3961,7 @@ fn more_stored_wireguard_keys_than_a_box_holds_are_answered_from_the_keyring() {
 
 #[test]
 fn a_wireguard_profile_wanting_more_keys_than_a_box_holds_is_handed_on() {
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let publics = peer_keys(wireguard::FIELDS_MAX);
     let dict = with_peers(office(rules::NOT_SAVED, 0), &publics, rules::NOT_SAVED);
     let rx = get_wireguard(&w, dict, USER_ASKS);
@@ -4242,9 +3972,7 @@ fn a_wireguard_profile_wanting_more_keys_than_a_box_holds_is_handed_on() {
 #[test]
 fn a_stored_wireguard_key_asked_again_soon_after_its_answer_boxes_past_the_keyring() {
     let stored = [stored_wg("private-key", WG_KEY)];
-    let Some(w) = world_with(Some(State::with(&stored, false))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&stored, false)));
     let dict = || office(rules::AGENT_OWNED, rules::NOT_REQUIRED);
     let rx = get_wireguard(&w, dict(), USER_ASKS);
     let first = wg_reply(&reply(&rx).unwrap());
@@ -4272,9 +4000,7 @@ fn wg_update(update: &Update) -> (&HashMap<String, OwnedVariant>, HashMap<String
 
 #[test]
 fn remember_on_a_wireguard_box_flips_the_private_key_and_the_asked_peer_both_ways() {
-    let Some(w) = world_with(Some(State::default())) else {
-        return;
-    };
+    let w = world_with(Some(State::default()));
     let never = anns(office(rules::NOT_SAVED, rules::NOT_SAVED));
     let nm = saved(&w, never.clone(), Fake::default());
     let rx = get_wireguard(&w, never, USER_ASKS);
@@ -4448,9 +4174,7 @@ fn vpn_secrets(reply: Result<Dict, String>) -> HashMap<String, String> {
 #[test]
 fn a_vpn_secret_the_plugin_asks_is_boxed_and_goes_back_with_what_it_gave() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
-    let Some(w) = world_in(None, plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(None, plugin.plugins());
     let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
@@ -4486,9 +4210,7 @@ fn a_vpn_secret_the_plugin_asks_is_boxed_and_goes_back_with_what_it_gave() {
 #[test]
 fn a_vpn_whose_plugin_asks_nothing_needs_no_box() {
     let plugin = FakePlugin::new("[VPN Plugin UI]\nVersion=2\n[password]\nValue=saved\n", true);
-    let Some(w) = world_in(None, plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(None, plugin.plugins());
     let rx = get_vpn(&w, ovpn("0"), USER_ASKS);
     assert_eq!(vpn_secrets(reply(&rx))["password"], "saved");
     assert!(w.msgs.try_recv().is_err(), "no box");
@@ -4498,9 +4220,7 @@ fn a_vpn_whose_plugin_asks_nothing_needs_no_box() {
 fn a_vpn_password_in_the_keyring_answers_without_the_plugin() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
     let item = kept_password("hunter22");
-    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(Some(State::with(&[item], false)), plugin.plugins());
     let rx = get_vpn(&w, ovpn("1"), USER_ASKS);
     assert_eq!(vpn_secrets(reply(&rx))["password"], "hunter22");
     assert_eq!(plugin.seen("argv"), None, "the dialog never ran");
@@ -4512,9 +4232,7 @@ fn a_kept_vpn_password_asked_for_again_was_refused_and_reaches_the_plugin_and_th
     let echoes = ASKS_PASSWORD.replace("[password]\nValue=\n", "[password]\nValue=wrong\n");
     let plugin = FakePlugin::new(&echoes, true);
     let item = kept_password("wrong");
-    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(Some(State::with(&[item], false)), plugin.plugins());
     let connecting = saved(&w, ovpn("1"), Fake::default());
     // NetworkManager's first pass reads without interaction; the plugin's re-ask may box.
     let rx = get_vpn(&w, ovpn("1"), rules::USER_REQUESTED);
@@ -4559,9 +4277,7 @@ fn a_shared_vpn_dialog_cannot_fill_the_box_with_a_kept_password_the_agent_did_no
     let echoes = ASKS_PASSWORD.replace("[password]\nValue=\n", "[password]\nValue=hunter22\n");
     let plugin = FakePlugin::new(&echoes, true);
     let item = kept_password("hunter22");
-    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(Some(State::with(&[item], false)), plugin.plugins());
     let rx = get_vpn(&w, ovpn_at("vpn.other.example", "1"), USER_ASKS);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the box opens");
@@ -4589,9 +4305,7 @@ fn a_kept_password_a_shared_vpn_dialog_gives_unhanded_is_asked_in_the_box_instea
     );
     let plugin = FakePlugin::new(&echoes, true);
     let item = kept_password("hunter22");
-    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(Some(State::with(&[item], false)), plugin.plugins());
     let rx = get_vpn(&w, ovpn_at("vpn.other.example", "1"), USER_ASKS);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the box opens");
@@ -4617,9 +4331,7 @@ fn a_kept_password_a_shared_vpn_dialog_gives_unhanded_is_asked_in_the_box_instea
 fn an_autoconnects_re_ask_for_a_kept_vpn_password_gets_no_secrets_and_a_balloon() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
     let item = kept_password("wrong");
-    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(Some(State::with(&[item], false)), plugin.plugins());
     let rx = get_vpn_hinted(&w, ovpn("1"), 0, &[]);
     assert_eq!(vpn_secrets(reply(&rx))["password"], "wrong");
     let rx = get_vpn_hinted(&w, ovpn("1"), rules::ALLOW_INTERACTION, &REFUSED);
@@ -4633,9 +4345,7 @@ fn an_autoconnects_re_ask_for_a_kept_vpn_password_gets_no_secrets_and_a_balloon(
 fn a_challenge_after_a_kept_password_is_no_refusal() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
     let item = kept_password("hunter22");
-    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(Some(State::with(&[item], false)), plugin.plugins());
     let rx = get_vpn(&w, ovpn("1"), rules::USER_REQUESTED);
     assert_eq!(vpn_secrets(reply(&rx))["password"], "hunter22");
     let challenge = ["x-dynamic-challenge:challenge-response", "x-vpn-message:Enter the code"];
@@ -4654,9 +4364,7 @@ fn a_challenge_after_a_kept_password_is_no_refusal() {
 fn a_refused_password_a_dialog_asks_nothing_for_gets_no_secrets() {
     let plugin = FakePlugin::new("[VPN Plugin UI]\nVersion=2\n[password]\nValue=wrong\n", true);
     let item = kept_password("wrong");
-    let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(Some(State::with(&[item], false)), plugin.plugins());
     let rx = get_vpn(&w, ovpn("1"), rules::USER_REQUESTED);
     assert_eq!(vpn_secrets(reply(&rx))["password"], "wrong");
     let rx = get_vpn_hinted(&w, ovpn("1"), USER_ASKS, &REFUSED);
@@ -4676,9 +4384,7 @@ fn with_sent(mut dict: Dict, key: &str, value: &str) -> Dict {
 fn a_saved_vpn_password_the_plugin_asks_for_again_boxes_empty_and_says_it_was_refused() {
     let echoes = ASKS_PASSWORD.replace("[password]\nValue=\n", "[password]\nValue=wrong\n");
     let plugin = FakePlugin::new(&echoes, true);
-    let Some(w) = world_in(None, plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(None, plugin.plugins());
     let rx = get_vpn_hinted(&w, with_sent(ovpn("0"), "password", "wrong"), USER_ASKS, &REFUSED);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the re-ask reaches the box");
@@ -4703,9 +4409,7 @@ fn a_saved_vpn_password_the_plugin_asks_for_again_boxes_empty_and_says_it_was_re
 #[test]
 fn a_vpn_password_typed_in_the_box_and_asked_for_again_was_refused() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
-    let Some(w) = world_in(None, plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(None, plugin.plugins());
     let ask_once = || {
         let rx = get_vpn_hinted(&w, ovpn("0"), USER_ASKS, &REFUSED);
         let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
@@ -4726,9 +4430,7 @@ fn a_vpn_password_typed_in_the_box_and_asked_for_again_was_refused() {
 #[test]
 fn a_vpn_password_typed_in_the_plugins_window_and_asked_for_again_was_refused() {
     let plugin = FakePlugin::windowed(&answers("typo"));
-    let Some(w) = world_in(None, plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(None, plugin.plugins());
     let ask_once = || {
         let rx = get_vpn_hinted(&w, ovpn("0"), USER_ASKS, &REFUSED);
         assert_eq!(vpn_secrets(reply(&rx))["password"], "typo");
@@ -4743,9 +4445,7 @@ fn a_vpn_password_typed_in_the_plugins_window_and_asked_for_again_was_refused() 
 #[test]
 fn a_vpn_password_typed_for_an_agent_owned_profile_is_stored_under_the_plugin() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
-    let Some(w) = world_in(Some(State::default()), plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(Some(State::default()), plugin.plugins());
     let nm = saved(&w, ovpn("1"), Fake::default());
     let rx = get_vpn(&w, ovpn("1"), USER_ASKS);
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
@@ -4771,9 +4471,7 @@ fn a_vpn_password_typed_for_an_agent_owned_profile_is_stored_under_the_plugin() 
 #[test]
 fn a_read_of_vpn_secrets_is_answered_also_when_the_keyring_has_none() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
-    let Some(w) = world_in(Some(State::default()), plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(Some(State::default()), plugin.plugins());
     for flags in ["0", "1"] {
         let rx = get_vpn_hinted(&w, ovpn(flags), rules::USER_REQUESTED, &[]);
         assert_eq!(vpn_secrets(reply(&rx)), HashMap::new(), "flags {flags}");
@@ -4784,9 +4482,7 @@ fn a_read_of_vpn_secrets_is_answered_also_when_the_keyring_has_none() {
 #[test]
 fn a_vpn_request_that_may_not_box_never_runs_the_plugin() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
-    let Some(w) = world_in(None, plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(None, plugin.plugins());
     for flags in [0, rules::ALLOW_INTERACTION] {
         let rx = get_vpn(&w, ovpn("2"), flags);
         assert_eq!(reply(&rx), error("NoSecrets"), "flags {flags:#x}");
@@ -4808,9 +4504,7 @@ fn answers(value: &str) -> String {
 #[test]
 fn a_plugin_without_the_external_ui_mode_asks_in_its_own_window() {
     let plugin = FakePlugin::windowed(ANSWERS_THEN_QUITS);
-    let Some(w) = world_in(Some(State::default()), plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(Some(State::default()), plugin.plugins());
     let connecting = saved(&w, ovpn("1"), Fake::default());
     let rx = get_vpn(&w, ovpn("1"), USER_ASKS);
     assert_eq!(
@@ -4848,9 +4542,7 @@ impl FakeA11yLauncher {
 #[test]
 fn a_plugins_own_window_gets_the_accessibility_bus_and_no_session_bus() {
     let plugin = FakePlugin::windowed(&format!("env > \"$SEEN.env\"\n{ANSWERS_THEN_QUITS}"));
-    let Some(w) = world_in(Some(State::default()), plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(Some(State::default()), plugin.plugins());
     let _launcher = zbus::block_on(async {
         let conn = connect(&w._bus.1).await;
         reprisebus::testbus::serve(&conn, "/org/a11y/bus", FakeA11yLauncher).await;
@@ -4866,22 +4558,20 @@ fn a_plugins_own_window_gets_the_accessibility_bus_and_no_session_bus() {
 }
 
 /// Answers ann's kept "wrong" password from the keyring, then sends the plugin's re-ask.
-fn refused_in_window(plugin: &FakePlugin) -> Option<(World, Receiver<Result<Dict, String>>)> {
+fn refused_in_window(plugin: &FakePlugin) -> (World, Receiver<Result<Dict, String>>) {
     let item = kept_password("wrong");
-    let w = world_in(Some(State::with(&[item], false)), plugin.plugins())?;
+    let w = world_in(Some(State::with(&[item], false)), plugin.plugins());
     let rx = get_vpn(&w, ovpn("1"), rules::USER_REQUESTED);
     assert_eq!(vpn_secrets(reply(&rx))["password"], "wrong");
     assert_eq!(plugin.seen("argv"), None, "the keyring answered alone");
     let rx = get_vpn_hinted(&w, ovpn("1"), USER_ASKS, &REFUSED);
-    Some((w, rx))
+    (w, rx)
 }
 
 #[test]
 fn a_password_retyped_in_the_window_after_a_refusal_goes_back_and_replaces_the_item() {
     let plugin = FakePlugin::windowed(&answers("right"));
-    let Some((w, rx)) = refused_in_window(&plugin) else {
-        return;
-    };
+    let (w, rx) = refused_in_window(&plugin);
     let connecting = saved(&w, ovpn("1"), Fake::default());
     assert_eq!(vpn_secrets(reply(&rx))["password"], "right");
     let argv = plugin.seen("argv").expect("the window ran");
@@ -4903,9 +4593,7 @@ fn a_password_retyped_in_the_window_after_a_refusal_goes_back_and_replaces_the_i
 #[test]
 fn a_window_giving_back_the_refused_password_gets_no_secrets() {
     let plugin = FakePlugin::windowed(&answers("wrong"));
-    let Some((w, rx)) = refused_in_window(&plugin) else {
-        return;
-    };
+    let (w, rx) = refused_in_window(&plugin);
     assert_eq!(reply(&rx), error("NoSecrets"));
     let stdin = plugin.seen("stdin").expect("the window ran");
     assert!(!stdin.contains("SECRET_KEY=password"), "{stdin}");
@@ -4917,15 +4605,11 @@ fn a_window_giving_back_the_refused_password_gets_no_secrets() {
 #[test]
 fn closing_the_plugins_window_stops_networkmanagers_search() {
     let plugin = FakePlugin::windowed("exit 1");
-    let Some(w) = world_in(None, plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(None, plugin.plugins());
     let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
     assert_eq!(reply(&rx), error("UserCanceled"));
     let plugin = FakePlugin::windowed("exit 127");
-    let Some(w) = world_in(None, plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(None, plugin.plugins());
     let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
     assert_eq!(reply(&rx), error("Failed"), "a dialog that cannot run");
 }
@@ -4934,9 +4618,7 @@ fn closing_the_plugins_window_stops_networkmanagers_search() {
 fn a_withdrawn_request_or_a_lock_closes_the_plugins_window() {
     for lock_it in [false, true] {
         let plugin = FakePlugin::windowed("echo $$ > \"$SEEN.pid\"\nsleep 60");
-        let Some(w) = world_in(None, plugin.plugins()) else {
-            return;
-        };
+        let w = world_in(None, plugin.plugins());
         let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
         let pid = plugin.dir.path().join("seen.pid");
         reprisebus::testbus::until("the window is up", || {
@@ -4962,18 +4644,14 @@ fn a_withdrawn_request_or_a_lock_closes_the_plugins_window() {
 #[test]
 fn an_autoconnect_vpn_offers_its_balloon_only_with_a_dialog_to_run() {
     let plugin = FakePlugin::new(ASKS_PASSWORD, true);
-    let Some(w) = world_in(None, plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(None, plugin.plugins());
     let rx = get_vpn(&w, ovpn("2"), rules::ALLOW_INTERACTION);
     assert_eq!(reply(&rx), error("NoSecrets"));
     let offer = w.offers.try_recv().expect("a balloon is offered");
     assert_eq!((offer.uuid.as_str(), offer.network.as_str()), ("u-2", "Office"));
     assert_eq!(offer.icon, crate::vpnbox::ICON_NAME);
     assert_eq!(plugin.seen("argv"), None, "the dialog waits for the click");
-    let Some(w) = world() else {
-        return;
-    };
+    let w = world();
     let rx = get_vpn(&w, ovpn("2"), rules::ALLOW_INTERACTION);
     assert_eq!(reply(&rx), error("NoSecrets"));
     assert!(w.offers.try_recv().is_err(), "no plugin, no balloon");
@@ -4982,9 +4660,7 @@ fn an_autoconnect_vpn_offers_its_balloon_only_with_a_dialog_to_run() {
 #[test]
 fn an_unreadable_answer_fails_the_request_for_the_next_agent() {
     let plugin = FakePlugin::new("[VPN Plugin UI]\nVersion=9\n", true);
-    let Some(w) = world_in(None, plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(None, plugin.plugins());
     let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
     assert_eq!(reply(&rx), error("Failed"));
 }
@@ -4992,9 +4668,7 @@ fn an_unreadable_answer_fails_the_request_for_the_next_agent() {
 #[test]
 fn a_dialog_that_fails_without_a_word_fails_the_request_for_the_next_agent() {
     let plugin = FakePlugin::ending("exit 127", true);
-    let Some(w) = world_in(None, plugin.plugins()) else {
-        return;
-    };
+    let w = world_in(None, plugin.plugins());
     let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
     assert_eq!(reply(&rx), error("Failed"));
     assert!(w.msgs.try_recv().is_err(), "no box");
@@ -5004,9 +4678,7 @@ mod dial;
 
 #[test]
 fn unlock_keyring_prompts_only_where_a_box_could_open() {
-    let Some(w) = world_with(Some(State::with(&[stored_psk("k")], true))) else {
-        return;
-    };
+    let w = world_with(Some(State::with(&[stored_psk("k")], true)));
     let caller = zbus::block_on(connect(&w._bus.1));
     let unlock = || {
         let name = reprisebus::netagent::name("7").unwrap();

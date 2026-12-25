@@ -258,9 +258,7 @@ mod tests {
         answer: Answer,
         body: impl FnOnce(Connection, String, Calls) -> F,
     ) {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let app = connect(&bus.1).await;
             let calls = Calls::default();
@@ -319,9 +317,7 @@ mod tests {
 
     #[test]
     fn no_owner_or_no_application_object_is_not_there() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let conn = connect(&bus.1).await;
             let proc = host();

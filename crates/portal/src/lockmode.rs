@@ -467,8 +467,8 @@ pub(crate) mod tests {
         caller: u32,
         trust: Trust,
         answer: impl FnMut(&mut UnixStream, u32, usize) -> bool + Send + 'static,
-    ) -> Option<(Begun, Vec<Vec<u8>>)> {
-        let bus = bus()?;
+    ) -> (Begun, Vec<Vec<u8>>) {
+        let bus = bus();
         let (ours, theirs) = UnixStream::pair().unwrap();
         let fake = compositor(theirs, answer);
         let link = link_on(ours);
@@ -479,7 +479,7 @@ pub(crate) mod tests {
             begun.map(|locked| pick(locked.as_ref()))
         });
         let _marker = link.create_keys(crate::inputlink::Owner::Server);
-        Some((pick, fake.join().unwrap()))
+        (pick, fake.join().unwrap())
     }
 
     #[test]
@@ -488,9 +488,7 @@ pub(crate) mod tests {
             screens(sock, lock, &["REMOTE-1", "REMOTE-2"]);
             true
         };
-        let Some((pick, layouts)) = begun(&FIRST, std::process::id(), Trust::Own, answer) else {
-            return;
-        };
+        let (pick, layouts) = begun(&FIRST, std::process::id(), Trust::Own, answer);
         assert_eq!(layouts, [words(&FIRST)], "the server's layout is asked for");
         let names = ["REMOTE-1".to_string(), "REMOTE-2".to_string()];
         let pick = pick.unwrap();
@@ -513,13 +511,11 @@ pub(crate) mod tests {
     fn an_empty_console_layout_shares_every_screen_as_before() {
         let me = std::process::id();
         let never = |_: &mut UnixStream, _, _| panic!("no layout reaches the compositor");
-        let Some((pick, layouts)) = begun(&[], me, Trust::Own, never) else {
-            return;
-        };
+        let (pick, layouts) = begun(&[], me, Trust::Own, never);
         assert_eq!(pick, Ok(Pick::All));
         assert!(layouts.is_empty(), "no lock screen is made");
 
-        let (pick, layouts) = begun(&FIRST, me + 1, Trust::Own, never).unwrap();
+        let (pick, layouts) = begun(&FIRST, me + 1, Trust::Own, never);
         assert_eq!(pick, Ok(Pick::All), "a layout another process publishes");
         assert!(layouts.is_empty(), "is not read");
 
@@ -528,7 +524,7 @@ pub(crate) mod tests {
                 ended(sock, lock, reason);
                 true
             };
-            let (pick, layouts) = begun(&FIRST, me, Trust::Own, refused).unwrap();
+            let (pick, layouts) = begun(&FIRST, me, Trust::Own, refused);
             assert_eq!(pick, Ok(Pick::All), "ended({name})");
             assert_eq!(layouts, [words(&FIRST)]);
         }
@@ -538,12 +534,10 @@ pub(crate) mod tests {
     fn a_hand_over_server_without_the_name_shares_no_screen() {
         let me = std::process::id();
         let never = |_: &mut UnixStream, _, _| panic!("no layout reaches the compositor");
-        let Some((pick, _)) = begun(&FIRST, me + 1, Trust::HandOver, never) else {
-            return;
-        };
+        let (pick, _) = begun(&FIRST, me + 1, Trust::HandOver, never);
         assert_eq!(pick, Err(NotBegun), "another process owns the name");
 
-        let bus = bus().unwrap();
+        let bus = bus();
         let (ours, theirs) = UnixStream::pair().unwrap();
         let fake = compositor(theirs, never);
         let link = link_on(ours);
@@ -555,7 +549,7 @@ pub(crate) mod tests {
         let _marker = link.create_keys(crate::inputlink::Owner::Server);
         fake.join().unwrap();
 
-        let (pick, layouts) = begun(&[], me, Trust::HandOver, never).unwrap();
+        let (pick, layouts) = begun(&[], me, Trust::HandOver, never);
         assert_eq!(pick, Ok(Pick::All), "an owner publishing no layout asks for show mode");
         assert!(layouts.is_empty());
     }
@@ -564,35 +558,31 @@ pub(crate) mod tests {
     fn lock_mode_the_compositor_neither_begins_nor_refuses_fails_the_start() {
         let me = std::process::id();
         let silent = |_: &mut UnixStream, _, _| true;
-        let Some((pick, _)) = begun(&FIRST, me, Trust::Own, silent) else {
-            return;
-        };
+        let (pick, _) = begun(&FIRST, me, Trust::Own, silent);
         assert_eq!(pick, Err(NotBegun), "no screens within {SCREENS_WAIT:?}");
 
         let unlocked = |sock: &mut UnixStream, lock, _| {
             ended(sock, lock, CONSOLE_UNLOCKED);
             true
         };
-        let (pick, _) = begun(&FIRST, me, Trust::Own, unlocked).unwrap();
+        let (pick, _) = begun(&FIRST, me, Trust::Own, unlocked);
         assert_eq!(pick, Err(NotBegun), "ended(console_unlocked) first");
 
         let none = |sock: &mut UnixStream, lock, _| {
             screens(sock, lock, &[]);
             true
         };
-        let (pick, _) = begun(&FIRST, me, Trust::Own, none).unwrap();
+        let (pick, _) = begun(&FIRST, me, Trust::Own, none);
         assert_eq!(pick, Err(NotBegun), "no screens");
 
         let lost = |_: &mut UnixStream, _, _| false;
-        let (pick, _) = begun(&FIRST, me, Trust::Own, lost).unwrap();
+        let (pick, _) = begun(&FIRST, me, Trust::Own, lost);
         assert_eq!(pick, Err(NotBegun), "the compositor's connection lost");
     }
 
     #[test]
     fn a_layout_change_is_relayed_to_the_compositor() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (ours, theirs) = UnixStream::pair().unwrap();
         let (answered, answered_rx) = async_channel::unbounded();
         let fake = compositor(theirs, move |sock, lock, n| {
@@ -635,9 +625,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_servers_client_addresses_reach_a_v16_lock_screen_as_they_change() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         for version in [9, 16] {
             let (ours, theirs) = UnixStream::pair().unwrap();
             let named = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -677,9 +665,7 @@ pub(crate) mod tests {
 
     #[test]
     fn ended_closes_the_remote_desktop_session() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         for reason in [CONSOLE_UNLOCKED, REPLACED] {
             let (ours, theirs) = UnixStream::pair().unwrap();
             let fake = compositor(theirs, move |sock, lock, _| {
@@ -711,9 +697,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_changed_set_of_screens_closes_the_session() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (ours, theirs) = UnixStream::pair().unwrap();
         let fake = compositor(theirs, |sock, lock, _| {
             screens(sock, lock, &["REMOTE-1", "REMOTE-2"]);

@@ -560,9 +560,7 @@ mod tests {
     #[test]
     fn only_a_sender_of_updates_is_followed_off_the_bus() {
         use reprisebus::testbus::{self, CEILING, until};
-        let Some(bus) = testbus::bus_with_no_services() else {
-            return testbus::skipped("no dbus-daemon");
-        };
+        let bus = testbus::bus_with_no_services();
         let join = || zbus::block_on(testbus::connect(&bus.1));
         let ours = join();
         // Every name the bus tells our connection of, read as it comes: an unread stream stalls it.

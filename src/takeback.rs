@@ -981,9 +981,7 @@ mod tests {
     #[test]
     fn sessions_holding_only_a_view_name_are_followed_from_before_and_after_the_watch_starts() {
         use futures_util::stream::StreamExt;
-        let Some(bus) = reprisebus::testbus::bus() else {
-            return;
-        };
+        let bus = reprisebus::testbus::bus();
         zbus::block_on(async {
             let connect = || reprisebus::testbus::connect(&bus.1);
             let tray = reprisebus::tray::NAME;

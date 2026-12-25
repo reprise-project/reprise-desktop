@@ -1466,9 +1466,7 @@ mod tests {
 
         #[test]
         fn preparing_for_shutdown_is_read_live_and_an_absent_logind_reads_as_no_shutdown() {
-            let (Some(bus), Some(empty)) = (bus(), bus()) else {
-                return;
-            };
+            let (bus, empty) = (bus(), bus());
             let flag = Arc::new(AtomicBool::new(false));
             zbus::block_on(async {
                 let fake = FakeShutdown { preparing: flag.clone() };
@@ -1512,8 +1510,8 @@ mod tests {
         #[test]
         fn a_queued_shutdown_target_counts_as_a_shutdown_whoever_started_it() {
             let queued = |jobs: Vec<(&'static str, &'static str)>| {
-                let bus = bus()?;
-                Some(zbus::block_on(async {
+                let bus = bus();
+                zbus::block_on(async {
                     let _systemd = zbus::connection::Builder::address(bus.1.as_str())
                         .name(SYSTEMD_NAME)
                         .serve_at(SYSTEMD_PATH, FakeSystemd { jobs })
@@ -1521,29 +1519,21 @@ mod tests {
                         .await
                         .expect("the fake systemd");
                     shutdown_queued(&reprisebus::testbus::connect(&bus.1).await).await
-                }))
+                })
             };
             let reboot = vec![
                 ("user@1000.service", "stop"),
                 ("reboot.target", "start"),
                 ("shutdown.target", "start"),
             ];
-            let Some(down) = queued(reboot) else {
-                return;
-            };
-            assert!(down);
-            assert_eq!(queued(vec![("foo.service", "start")]), Some(false));
-            assert_eq!(
-                queued(vec![("shutdown.target", "stop")]),
-                Some(false),
-                "a stop job is no shutdown"
-            );
-            if let Some(empty) = bus() {
-                let alone = zbus::block_on(async {
-                    shutdown_queued(&reprisebus::testbus::connect(&empty.1).await).await
-                });
-                assert!(!alone, "no systemd on the bus");
-            }
+            assert!(queued(reboot));
+            assert!(!queued(vec![("foo.service", "start")]));
+            assert!(!queued(vec![("shutdown.target", "stop")]), "a stop job is no shutdown");
+            let empty = bus();
+            let alone = zbus::block_on(async {
+                shutdown_queued(&reprisebus::testbus::connect(&empty.1).await).await
+            });
+            assert!(!alone, "no systemd on the bus");
         }
 
         /// Refuses `Inhibit` while `refusals` lasts, then hands out /dev/null.
@@ -1573,9 +1563,7 @@ mod tests {
 
         #[test]
         fn a_refused_sleep_delay_is_asked_for_again() {
-            let Some(bus) = bus() else {
-                return;
-            };
+            let bus = bus();
             let asked = Arc::new(AtomicU32::new(0));
             let fake = FakeManager { refusals: Arc::new(AtomicU32::new(2)), asked: asked.clone() };
             let (tx, rx) = smithay::reexports::calloop::channel::channel::<Report>();
@@ -1636,9 +1624,7 @@ mod tests {
 
         #[test]
         fn a_refused_locked_hint_is_sent_again() {
-            let Some(bus) = bus() else {
-                return;
-            };
+            let bus = bus();
             const SESSION: &str = "/org/freedesktop/login1/session/_31";
             let asked = Arc::new(AtomicU32::new(0));
             let heard = Arc::new(Mutex::new(Vec::new()));
@@ -1702,9 +1688,7 @@ mod tests {
 
         #[test]
         fn a_seat_that_can_switch_takes_switch_to_greeter_and_one_that_cannot_is_left_alone() {
-            let Some(bus) = bus() else {
-                return;
-            };
+            let bus = bus();
             const CAN: &str = "/org/freedesktop/DisplayManager/Seat0";
             const CANNOT: &str = "/org/freedesktop/DisplayManager/Seat1";
             let switched = Arc::new(AtomicU32::new(0));
@@ -1814,9 +1798,7 @@ mod tests {
         /// stalled reader would stall them both for good.
         #[test]
         fn a_sleep_signal_after_an_inhibitor_burst_arrives() {
-            let Some(bus) = bus() else {
-                return;
-            };
+            let bus = bus();
             let listed = Arc::new(AtomicU32::new(0));
             let burst_sent = Arc::new(AtomicBool::new(false));
             let fake =

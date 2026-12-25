@@ -212,9 +212,7 @@ mod tests {
     #[tokio::test]
     async fn the_seat_is_the_compositors_session_not_the_one_logind_elected() {
         use crate::lock::fakelogind;
-        let Some(bus) = reprisebus::testbus::bus() else {
-            return;
-        };
+        let bus = reprisebus::testbus::bus();
         let _logind = fakelogind::serve(bus.1.as_str());
         for (compositors, off_seat) in [(Some(fakelogind::SERVED), false), (None, true)] {
             let address = bus.1.clone();

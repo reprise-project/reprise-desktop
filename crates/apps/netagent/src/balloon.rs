@@ -338,9 +338,7 @@ mod tests {
 
     #[test]
     fn a_click_expects_the_connection_and_activates_it_from_the_agent_unless_it_is_up() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let (shown, activated) = (Shown::default(), Activated::default());
         let (server, _nm, agent) = zbus::block_on(async {
             let server = connect(&bus.1).await;

@@ -144,9 +144,7 @@ mod tests {
         use reprisebus::avahi::fake::{Announced, Daemon};
         use reprisebus::testbus;
         use std::time::Instant;
-        let Some(bus) = testbus::bus() else {
-            return;
-        };
+        let bus = testbus::bus();
         let (_avahi, me) = zbus::block_on(async {
             let avahi = testbus::connect(&bus.1).await;
             let silent = (0..50).map(|i| Announced {

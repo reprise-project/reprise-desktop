@@ -479,9 +479,7 @@ mod tests {
 
     #[test]
     fn the_list_leaves_out_the_host_and_counts_the_domains() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let calls = Calls::default();
         let got = zbus::block_on(async {
             let _bolt = fake_bolt(&bus.1, &calls).await;
@@ -502,9 +500,7 @@ mod tests {
 
     #[test]
     fn an_iommu_device_is_auto_only_while_the_domains_report_the_iommu_on() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let calls = Calls::default();
         let autos = zbus::block_on(async {
             let bolt = fake_bolt(&bus.1, &calls).await;
@@ -527,9 +523,7 @@ mod tests {
 
     #[test]
     fn follow_reports_changes_and_none_without_bolt_and_never_starts_it() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (tx, rx) = mpsc::channel();
         let address = bus.1.clone();
         std::thread::spawn(move || {
@@ -586,9 +580,7 @@ mod tests {
 
     #[test]
     fn each_change_makes_its_calls() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let calls = Calls::default();
         zbus::block_on(async {
             let _bolt = fake_bolt(&bus.1, &calls).await;

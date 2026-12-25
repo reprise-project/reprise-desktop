@@ -364,19 +364,11 @@ mod tests {
 </busconfig>
 "#;
 
-    /// The session's or a bare one, or None after `testbus::skipped`.
-    fn bus(session: bool, env: &[(&str, &Path)]) -> Option<Bus> {
-        let bus = spawn(session, env);
-        if bus.is_none() {
-            crate::testbus::skipped("no dbus-daemon");
-        }
-        bus
-    }
-
-    fn spawn(session: bool, env: &[(&str, &Path)]) -> Option<Bus> {
-        let dir = tempfile::tempdir().ok()?.keep();
+    /// The session's or a bare one.
+    fn bus(session: bool, env: &[(&str, &Path)]) -> Bus {
+        let dir = tempfile::tempdir().unwrap().keep();
         let config = dir.join("bus.conf");
-        std::fs::write(&config, BARE).ok()?;
+        std::fs::write(&config, BARE).unwrap();
         let mut cmd = Command::new("dbus-daemon");
         if session {
             cmd.arg("--session");
@@ -390,10 +382,10 @@ mod tests {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .ok()?;
+            .expect(crate::testbus::NEEDED);
         let mut line = String::new();
-        BufReader::new(child.stdout.take()?).read_line(&mut line).ok()?;
-        Some(Bus(child, line.trim().to_string(), dir))
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        Bus(child, line.trim().to_string(), dir)
     }
 
     fn connect(address: &str) -> Connection {
@@ -464,8 +456,8 @@ mod tests {
         }
     }
 
-    fn fake() -> Option<(Bus, Connection, Arc<Mutex<Seen>>)> {
-        let bus = bus(false, &[])?;
+    fn fake() -> (Bus, Connection, Arc<Mutex<Seen>>) {
+        let bus = bus(false, &[]);
         let seen = Arc::new(Mutex::new(Seen::default()));
         let portal = crate::connect(
             zbus::connection::Builder::address(bus.1.as_str())
@@ -473,7 +465,7 @@ mod tests {
                 .name(NAME),
         )
         .unwrap();
-        Some((bus, portal, seen))
+        (bus, portal, seen)
     }
 
     fn files(dir: &Path, names: impl IntoIterator<Item = String>) -> Vec<PathBuf> {
@@ -489,9 +481,7 @@ mod tests {
 
     #[test]
     fn dragged_files_go_as_path_fds_under_a_key_and_come_back_as_paths() {
-        let Some((bus, _portal, seen)) = fake() else {
-            return;
-        };
+        let (bus, _portal, seen) = fake();
         let dir = tempfile::tempdir().unwrap();
         let paths = files(dir.path(), (0..FDS_PER_CALL + 4).map(|i| format!("f{i} x.txt")));
         let ft = FileTransfer::on(connect(&bus.1)).expect("the interface answers");
@@ -512,9 +502,7 @@ mod tests {
 
     #[test]
     fn a_path_that_cannot_go_is_left_out_and_a_refusal_stops_the_transfer() {
-        let Some((bus, _portal, seen)) = fake() else {
-            return;
-        };
+        let (bus, _portal, seen) = fake();
         let ft = FileTransfer::on(connect(&bus.1)).unwrap();
         let dir = tempfile::tempdir().unwrap();
         assert!(ft.send(&[dir.path().join("gone")]).is_err());
@@ -561,9 +549,7 @@ mod tests {
 
     #[test]
     fn a_drag_sends_a_few_keys_and_stops_the_untraded_ones_when_it_ends() {
-        let Some((bus, _portal, seen)) = fake() else {
-            return;
-        };
+        let (bus, _portal, seen) = fake();
         let ft = FileTransfer::on(connect(&bus.1)).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let paths = files(dir.path(), ["a".to_string()]);
@@ -608,9 +594,7 @@ mod tests {
 
     #[test]
     fn no_portal_on_the_bus_is_no_file_transfer() {
-        let Some(bus) = bus(false, &[]) else {
-            return;
-        };
+        let bus = bus(false, &[]);
         assert!(FileTransfer::on(connect(&bus.1)).is_err());
     }
 
@@ -638,7 +622,7 @@ mod tests {
             ("XDG_RUNTIME_DIR", runtime.as_path()),
             ("XDG_DATA_HOME", home.path()),
         ];
-        let bus = bus(true, &env).expect("dbus-daemon");
+        let bus = bus(true, &env);
         let paths = files(home.path(), ["a b.txt".to_string(), "c".to_string()]);
         let source = FileTransfer::on(connect(&bus.1)).expect("the portal answers");
         let key = source.send(&paths).unwrap();

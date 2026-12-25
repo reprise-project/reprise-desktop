@@ -501,7 +501,7 @@ mod tests {
             }
         }
 
-        type Applied = Option<(Result<(), Failure>, Vec<String>)>;
+        type Applied = (Result<(), Failure>, Vec<String>);
 
         fn applied(prompt: Prompt, change: &Change) -> Applied {
             applied_with(Some(prompt), change)
@@ -509,7 +509,8 @@ mod tests {
 
         /// `prompt` None: no polkit on the bus.
         fn applied_with(prompt: Option<Prompt>, change: &Change) -> Applied {
-            applied_to(prompt, usize::MAX, change).map(|(answer, calls, _)| (answer, calls))
+            let (answer, calls, _) = applied_to(prompt, usize::MAX, change);
+            (answer, calls)
         }
 
         /// SetNTP fails after that many calls. Also tells whether a part of `change` was made.
@@ -517,8 +518,8 @@ mod tests {
             prompt: Option<Prompt>,
             ntp_fails_after: usize,
             change: &Change,
-        ) -> Option<(Result<(), Failure>, Vec<String>, bool)> {
-            let bus = reprisebus::testbus::bus_with_no_services()?;
+        ) -> (Result<(), Failure>, Vec<String>, bool) {
+            let bus = reprisebus::testbus::bus_with_no_services();
             let mut made = false;
             let state = Arc::new(Mutex::new(State {
                 ntp_fails_after,
@@ -540,7 +541,7 @@ mod tests {
                 apply_on(&client, change, &mut made).await.map(|_| ())
             });
             let calls = state.lock().unwrap().calls.clone();
-            Some((answer, calls, made))
+            (answer, calls, made)
         }
 
         #[test]
@@ -553,10 +554,7 @@ mod tests {
             for (fails_after, made) in [(0, false), (1, true)] {
                 let zone = (fails_after == 1).then(|| "Europe/Budapest".to_string());
                 let change = Change { zone, ..on_in_budapest.clone() };
-                let Some((answer, _, was)) = applied_to(Some(Prompt::Kept), fails_after, &change)
-                else {
-                    return;
-                };
+                let (answer, _, was) = applied_to(Some(Prompt::Kept), fails_after, &change);
                 assert!(matches!(answer, Err(Failure::Text(_))), "{answer:?}");
                 assert_eq!(was, made, "after {fails_after}");
             }
@@ -572,9 +570,7 @@ mod tests {
 
         #[test]
         fn turning_network_time_off_and_setting_a_time_asks_for_one_kept_password_first() {
-            let Some((answer, calls)) = applied(Prompt::Kept, &off_and_set()) else {
-                return;
-            };
+            let (answer, calls) = applied(Prompt::Kept, &off_and_set());
             assert_eq!(answer, Ok(()));
             assert_eq!(
                 calls,
@@ -586,9 +582,7 @@ mod tests {
                 ]
             );
             let zone_and_time = Change { zone: Some("Europe/Budapest".into()), ..off_and_set() };
-            let Some((_, calls)) = applied(Prompt::Kept, &zone_and_time) else {
-                return;
-            };
+            let (_, calls) = applied(Prompt::Kept, &zone_and_time);
             assert_eq!(
                 calls,
                 [
@@ -603,18 +597,14 @@ mod tests {
 
         #[test]
         fn a_dismissed_first_prompt_changes_nothing() {
-            let Some((answer, calls)) = applied(Prompt::Dismissed, &off_and_set()) else {
-                return;
-            };
+            let (answer, calls) = applied(Prompt::Dismissed, &off_and_set());
             assert_eq!(answer, Err(Failure::Dismissed));
             assert_eq!(calls, ["CheckAuthorization flags=0", "CheckAuthorization flags=1"]);
         }
 
         #[test]
         fn a_refused_first_prompt_changes_nothing() {
-            let Some((answer, calls)) = applied(Prompt::Refused, &off_and_set()) else {
-                return;
-            };
+            let (answer, calls) = applied(Prompt::Refused, &off_and_set());
             assert_eq!(
                 answer,
                 Err(Failure::Denied("You are not allowed to make this change.".into()))
@@ -624,23 +614,17 @@ mod tests {
 
         #[test]
         fn without_polkit_on_the_bus_timedated_is_called_as_before() {
-            let Some((answer, calls)) = applied_with(None, &off_and_set()) else {
-                return;
-            };
+            let (answer, calls) = applied_with(None, &off_and_set());
             assert_eq!(answer, Ok(()));
             assert_eq!(calls, ["SetNTP false", "SetTime"]);
         }
 
         #[test]
         fn no_password_is_asked_first_when_polkit_would_not_keep_it_or_one_call_is_made() {
-            let Some((_, calls)) = applied(Prompt::NotKept, &off_and_set()) else {
-                return;
-            };
+            let (_, calls) = applied(Prompt::NotKept, &off_and_set());
             assert_eq!(calls, ["CheckAuthorization flags=0", "SetNTP false", "SetTime"]);
             let time_alone = Change { ntp: None, ..off_and_set() };
-            let Some((_, calls)) = applied(Prompt::Kept, &time_alone) else {
-                return;
-            };
+            let (_, calls) = applied(Prompt::Kept, &time_alone);
             assert_eq!(calls, ["SetTime"]);
         }
     }

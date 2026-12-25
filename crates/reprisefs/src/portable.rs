@@ -404,9 +404,7 @@ mod tests {
     #[test]
     fn nothing_is_posted_until_a_monitor_that_did_not_answer_is_asked_again() {
         use reprisebus::testbus;
-        let Some(bus) = testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = testbus::bus_with_no_services();
         let (conn, _monitor) = zbus::block_on(async {
             let monitor = testbus::connect(&bus.1).await;
             testbus::serve(&monitor, MONITOR_PATH, Busy::default()).await;

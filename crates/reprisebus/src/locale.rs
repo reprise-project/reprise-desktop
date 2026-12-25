@@ -173,9 +173,9 @@ mod tests {
     }
 
     /// [`keyboard`] from a localed on a bus of its own that names `names`.
-    fn read(names: [&'static str; 3]) -> Option<Result<Option<Keyboard>, String>> {
-        let bus = crate::testbus::bus()?;
-        Some(zbus::block_on(async {
+    fn read(names: [&'static str; 3]) -> Result<Option<Keyboard>, String> {
+        let bus = crate::testbus::bus();
+        zbus::block_on(async {
             let _localed = zbus::connection::Builder::address(bus.1.as_str())
                 .name(LOCALED)
                 .serve_at(LOCALED_PATH, Localed(names))
@@ -184,22 +184,20 @@ mod tests {
                 .unwrap();
             let conn = crate::testbus::connect(&bus.1).await;
             keyboard(&conn).await.map_err(|e| e.to_string())
-        }))
+        })
     }
 
     #[test]
     fn localeds_keyboard_is_read_whole_and_none_without_a_layout() {
         let options = "grp:alt_shift_toggle,terminate:ctrl_alt_bksp";
-        let Some(got) = read(["de,us", "nodeadkeys,", options]) else {
-            return;
-        };
+        let got = read(["de,us", "nodeadkeys,", options]);
         let keyboard = Keyboard {
             layout: "de,us".into(),
             variant: "nodeadkeys,".into(),
             options: options.into(),
         };
         assert_eq!(got, Ok(Some(keyboard)));
-        assert_eq!(read(["", "", options]).unwrap(), Ok(None));
+        assert_eq!(read(["", "", options]), Ok(None));
     }
 
     #[test]
@@ -210,16 +208,12 @@ mod tests {
         assert!(!xkb_names(&"de,".repeat(100)));
         assert!(xkb_names("pc+us(intl),hu:2"));
         assert!(xkb_names("us, hu"));
-        if let Some(got) = read(["../de", "", ""]) {
-            assert!(got.is_err());
-        }
+        assert!(read(["../de", "", ""]).is_err());
     }
 
     #[test]
     fn an_odd_option_goes_and_the_layout_and_the_other_options_stay() {
-        let Some(got) = read(["us, hu", "", "caps:escape, a/b,ctrl:nocaps,compose:\u{e4}"]) else {
-            return;
-        };
+        let got = read(["us, hu", "", "caps:escape, a/b,ctrl:nocaps,compose:\u{e4}"]);
         let keyboard = Keyboard {
             layout: "us, hu".into(),
             variant: String::new(),

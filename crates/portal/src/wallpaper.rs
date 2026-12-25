@@ -620,10 +620,7 @@ mod tests {
 
     #[test]
     fn a_close_while_the_picture_is_read_answers_cancelled_and_leaves_no_request() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Wallpaper {
                 frontend,
@@ -697,10 +694,7 @@ mod tests {
 
     #[test]
     fn a_second_call_on_a_served_handle_fails_and_the_first_keeps_its_request() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Wallpaper {
                 frontend,
@@ -808,10 +802,7 @@ mod tests {
     #[test]
     fn a_second_request_of_an_app_with_one_open_is_refused_unread() {
         use std::sync::atomic::Ordering::SeqCst;
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Wallpaper {
                 frontend,

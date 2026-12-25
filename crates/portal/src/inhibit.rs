@@ -1185,10 +1185,7 @@ mod tests {
 
     #[test]
     fn an_inhibition_whose_frontend_left_meanwhile_is_let_go() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let calls = Arc::new(Mutex::new(Vec::new()));
             let frontend = crate::Frontend::default();
@@ -1274,9 +1271,7 @@ mod tests {
 
     #[test]
     fn a_close_before_the_inhibit_is_done_leaves_nothing_held() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         reprisebus::testbus::logged();
         zbus::block_on(async {
             let calls = Arc::new(Mutex::new(Vec::new()));
@@ -1355,10 +1350,7 @@ mod tests {
 
     #[test]
     fn idle_round_trip_on_a_private_bus() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let calls = Arc::new(Mutex::new(Vec::new()));
             let _saver = zbus::connection::Builder::address(bus.1.as_str())
@@ -1637,9 +1629,7 @@ mod tests {
 
     #[test]
     fn the_remote_sides_lock_reads_active() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let compositor = Compositor::on(&bus, false).await;
             let (_portal, mut states) = portal(&bus, std::process::id()).await;
@@ -1653,9 +1643,7 @@ mod tests {
 
     #[test]
     fn an_unverified_owner_reads_logind_locked_hint() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let logind = Logind::on(&bus, false).await;
             let _stranger = Compositor::on(&bus, true).await;
@@ -1670,9 +1658,7 @@ mod tests {
 
     #[test]
     fn a_logind_that_answers_late_still_stands_in() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let _stranger = Compositor::on(&bus, false).await;
             let (_portal, mut states) = portal(&bus, 1).await;
@@ -1684,9 +1670,7 @@ mod tests {
 
     #[test]
     fn a_verified_compositor_wins_over_locked_hint() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let logind = Logind::on(&bus, true).await;
             let _compositor = Compositor::on(&bus, false).await;
@@ -1718,9 +1702,7 @@ mod tests {
 
     #[test]
     fn a_session_end_goes_from_query_end_to_ending_once_closing_and_back_to_running() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let _compositor = Compositor::on(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
@@ -1743,9 +1725,7 @@ mod tests {
 
     #[test]
     fn a_session_end_called_off_while_asking_goes_back_to_running() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let _compositor = Compositor::on(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
@@ -1761,9 +1741,7 @@ mod tests {
 
     #[test]
     fn a_closing_first_end_awaits_no_answer_and_a_takeover_asks_again() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let _compositor = Compositor::on(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
@@ -1789,9 +1767,7 @@ mod tests {
 
     #[test]
     fn a_lock_while_the_session_ends_keeps_query_end() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let compositor = Compositor::on(&bus, false).await;
             let (portal, mut states) = portal(&bus, std::process::id()).await;
@@ -1808,9 +1784,7 @@ mod tests {
 
     #[test]
     fn an_end_taken_by_a_caller_already_gone_is_called_off_at_once() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let _compositor = Compositor::on(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
@@ -1831,9 +1805,7 @@ mod tests {
 
     #[test]
     fn only_the_caller_that_ended_the_session_calls_it_off_and_its_leaving_does() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let _compositor = Compositor::on(&bus, false).await;
             let (portal, mut states, shared) = portal_shared(&bus, std::process::id()).await;
@@ -1852,9 +1824,7 @@ mod tests {
 
     #[test]
     fn a_session_end_query_from_another_process_is_refused() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let _compositor = Compositor::on(&bus, false).await;
             let (portal, _states) = portal(&bus, u32::MAX).await;
@@ -1893,9 +1863,7 @@ mod tests {
 
     #[test]
     fn a_logout_inhibitor_is_listed_with_the_process_of_the_app_its_request_names() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let (shared, _rx) = super::shared();
             let client = connect(&bus).await;
@@ -1963,9 +1931,7 @@ mod tests {
 
     #[test]
     fn the_first_session_end_query_answers_once_the_monitor_did_with_what_it_held_meanwhile() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let held = zbus::block_on(first_query(&bus, false));
         let running = "A program is still running".to_string();
         assert_eq!(
@@ -1977,9 +1943,7 @@ mod tests {
 
     #[test]
     fn a_query_just_after_the_start_waits_for_a_monitor_made_again_meanwhile() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let held = zbus::block_on(first_query(&bus, true));
         assert_eq!(held.len(), 1, "the program's hold is listed: {held:?}");
     }
@@ -2074,9 +2038,7 @@ mod tests {
     #[test]
     fn a_monitor_first_hears_locked_before_any_reading() {
         use futures_lite::StreamExt;
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async {
             let (shared, _rx) = super::shared();
             let client = connect(&bus).await;

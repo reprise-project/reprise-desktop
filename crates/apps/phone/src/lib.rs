@@ -250,9 +250,7 @@ mod tests {
         let no_bus = zbus::Error::Failure("no session bus".into());
         assert_eq!(said(Err(no_bus)).as_deref(), Some(no_dialog));
 
-        let Some(bus) = testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = testbus::bus_with_no_services();
         let conn = || reprisebus::wait(testbus::connect(&bus.1));
         assert_eq!(said(Ok(conn())).as_deref(), Some(no_dialog), "no portal");
         for (code, want) in

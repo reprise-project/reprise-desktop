@@ -495,9 +495,7 @@ mod tests {
 
     #[test]
     fn the_wait_sleeps_while_no_accessibility_bus_is_on_the_session_bus() {
-        let Some(session) = bus_with_no_services() else {
-            return;
-        };
+        let session = bus_with_no_services();
         let wait = start_wait_past_first_read(&session.1);
         std::thread::sleep(SETTLE);
         let before = sleeps(wait.tid);
@@ -514,9 +512,7 @@ mod tests {
 
     #[test]
     fn a_bus_already_on_the_session_bus_is_joined_at_once() {
-        let (Some(session), Some(a11y)) = (bus_with_no_services(), bus_with_no_services()) else {
-            return;
-        };
+        let (session, a11y) = (bus_with_no_services(), bus_with_no_services());
         let _registry = registry(&a11y);
         let _launcher = launcher(&session.1, &a11y.1, None);
         let wait = start_wait(&session.1);
@@ -525,9 +521,7 @@ mod tests {
 
     #[test]
     fn an_accessibility_bus_that_comes_after_the_wait_began_is_joined() {
-        let (Some(session), Some(a11y)) = (bus_with_no_services(), bus_with_no_services()) else {
-            return;
-        };
+        let (session, a11y) = (bus_with_no_services(), bus_with_no_services());
         let wait = start_wait_past_first_read(&session.1);
         assert!(wait.heard.try_recv().is_err(), "nothing to join yet");
         let _registry = registry(&a11y);
@@ -537,9 +531,7 @@ mod tests {
 
     #[test]
     fn a_launcher_gone_before_it_gave_the_address_is_waited_past_to_the_next() {
-        let (Some(session), Some(a11y)) = (bus_with_no_services(), bus_with_no_services()) else {
-            return;
-        };
+        let (session, a11y) = (bus_with_no_services(), bus_with_no_services());
         let _registry = registry(&a11y);
         let wait = start_wait_past_first_read(&session.1);
         let (asked_tx, asked) = channel();
@@ -612,9 +604,7 @@ mod tests {
 
     #[test]
     fn an_accessibility_bus_that_takes_a_connection_and_says_nothing_is_given_up() {
-        let Some(session) = bus_with_no_services() else {
-            return;
-        };
+        let session = bus_with_no_services();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bus");
         let _deaf = std::os::unix::net::UnixListener::bind(&path).unwrap();
@@ -650,9 +640,7 @@ mod tests {
 
     #[test]
     fn keys_typed_while_the_registry_hangs_are_dropped_and_the_next_one_goes_out() {
-        let (Some(session), Some(a11y)) = (bus_with_no_services(), bus_with_no_services()) else {
-            return;
-        };
+        let (session, a11y) = (bus_with_no_services(), bus_with_no_services());
         let (tx, heard) = channel();
         let registry = registry(&a11y);
         let keys = HungOnce { heard: tx, hung: Default::default() };
@@ -725,9 +713,7 @@ mod tests {
 
     #[test]
     fn a_launcher_whose_registry_is_still_starting_is_read_again() {
-        let (Some(session), Some(a11y)) = (bus_with_no_services(), bus_with_no_services()) else {
-            return;
-        };
+        let (session, a11y) = (bus_with_no_services(), bus_with_no_services());
         let _launcher = launcher(&session.1, &a11y.1, None);
         let wait = start_wait(&session.1);
         std::thread::sleep(SETTLE);

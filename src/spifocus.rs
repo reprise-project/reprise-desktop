@@ -488,9 +488,7 @@ mod tests {
 
     #[test]
     fn a_focused_objects_window_extents_are_posted_with_its_program_and_a_hung_one_is_passed() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let events = Arc::new(std::sync::Mutex::new(Vec::new()));
         let registered = Arc::new(AtomicBool::new(false));
         let coord_types = Arc::new(std::sync::Mutex::new(Vec::new()));

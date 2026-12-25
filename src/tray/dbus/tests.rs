@@ -644,9 +644,7 @@ fn a_notifications_signals_go_only_to_its_sender() {
 
 #[test]
 fn a_close_after_the_user_closed_the_notification_reaches_the_history() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let (tx, events) = std::sync::mpsc::channel();
     // SAFETY: eventfd takes no pointers; the result is checked below.
     let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
@@ -1414,9 +1412,7 @@ async fn screensaver_owned_by(conn: &Connection, want: &Connection) -> bool {
 
 #[test]
 fn a_later_session_takes_the_screensaver_name_and_hands_it_back_when_it_leaves() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
         let (_first_lp, first, _first_fd) = screensaver_on(&bus.1).await;
         let (_second_lp, second, _second_fd) = screensaver_on(&bus.1).await;
@@ -1428,9 +1424,7 @@ fn a_later_session_takes_the_screensaver_name_and_hands_it_back_when_it_leaves()
 
 #[test]
 fn a_session_gets_the_screensaver_name_once_a_holder_allowing_no_replacement_leaves() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
         let holder = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
         own(&holder, SCREENSAVER_NAME, name_flags(true)).await.unwrap();
@@ -1443,9 +1437,7 @@ fn a_session_gets_the_screensaver_name_once_a_holder_allowing_no_replacement_lea
 
 #[test]
 fn get_active_and_active_changed_follow_the_desktops_lock() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
         let (mut lp, ours, _fd) = screensaver_on(&bus.1).await;
         let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
@@ -1493,9 +1485,7 @@ fn get_active_and_active_changed_follow_the_desktops_lock() {
 #[test]
 fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() {
     use reprisebus::view::View;
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
         let (tx, events) = std::sync::mpsc::channel();
         // SAFETY: eventfd takes no pointers; the result is checked below.
@@ -1562,9 +1552,7 @@ fn the_sessions_view_is_served_under_its_own_name_and_signalled_as_it_changes() 
 
 #[test]
 fn get_active_reads_locked_before_the_first_lock_report() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
         let (_lp, ours, _fd) = screensaver_on(&bus.1).await;
         let other = zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap();
@@ -1598,9 +1586,7 @@ async fn owner_of(conn: &Connection, name: &str) -> Option<String> {
 
 #[test]
 fn a_login_managers_session_taking_its_names_back_leaves_the_tray_to_a_later_one() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
         let connect = || reprisebus::testbus::connect(&bus.1);
         let ours = connect().await;
@@ -1623,9 +1609,7 @@ fn a_login_managers_session_taking_its_names_back_leaves_the_tray_to_a_later_one
 
 #[test]
 fn a_session_taking_its_names_back_takes_free_ones_and_a_later_one_replaces_all_but_the_tray() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
         let connect = || reprisebus::testbus::connect(&bus.1);
         let ours = connect().await;
@@ -1658,9 +1642,7 @@ fn a_session_taking_its_names_back_takes_free_ones_and_a_later_one_replaces_all_
 
 #[test]
 fn names_a_starting_session_took_and_let_go_come_back_to_the_running_tray() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let tray = Relayed::on(&bus);
     zbus::block_on(async {
         let watching = observer(&bus).await;
@@ -1686,9 +1668,7 @@ fn names_a_starting_session_took_and_let_go_come_back_to_the_running_tray() {
 
 #[test]
 fn a_session_that_joined_another_watcher_hosts_its_own_once_it_takes_the_name_back() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     zbus::block_on(async {
         let connect = || reprisebus::testbus::connect(&bus.1);
         let ours = connect().await;
@@ -1729,9 +1709,7 @@ fn a_session_that_joined_another_watcher_hosts_its_own_once_it_takes_the_name_ba
 
 #[test]
 fn a_sandboxed_app_registers_at_most_its_cap_across_connections() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let proc = flatpak_proc("sni-cap", "org.example.Filler");
     let held = zbus::block_on(async {
         let connect = || reprisebus::testbus::connect(&bus.1);
@@ -1855,9 +1833,7 @@ fn notified_with_body(
 
 #[test]
 fn a_sandboxed_senders_notification_goes_under_its_own_app() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let proc = flatpak_proc("notify", "org.example.Spoofer");
     let n = notified(&bus, Some(&proc), "Firefox", "firefox");
     assert_eq!(n.app, "org.example.Spoofer");
@@ -1866,9 +1842,7 @@ fn a_sandboxed_senders_notification_goes_under_its_own_app() {
 
 #[test]
 fn a_body_of_newlines_keeps_only_its_shown_length() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let long_name = "a".repeat(1 << 20);
     let (n, senders) = notified_with_body(&bus, None, &long_name, "", &"\n".repeat(16 << 20));
     assert!(
@@ -1887,9 +1861,7 @@ fn a_body_of_newlines_keeps_only_its_shown_length() {
 
 #[test]
 fn a_host_senders_notification_keeps_the_app_it_names() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     // The notification portal forwards a sandboxed app's notification this way: as a host
     // program naming the app id it checked.
     let n = notified(&bus, None, "org.example.Chat", "org.example.Chat");
@@ -1905,9 +1877,7 @@ fn a_notifications_desktop_entry_never_waits_on_a_stopped_applications_folder() 
     ) {
         return;
     }
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let apps = reprisexdg::data_home().expect("a data home").join("applications");
     std::fs::create_dir_all(&apps).expect("mkdir");
     let stopped = StoppedMount::over(&apps);
@@ -1961,9 +1931,7 @@ fn served_item(
 
 #[test]
 fn a_sandboxed_apps_tray_icon_is_kept_and_listed_under_its_own_app() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let proc = flatpak_proc("item", "org.example.Spoofer");
     let item = spoofing_item(&bus, Some(&proc));
     assert_eq!(item.key, "org.example.Spoofer");
@@ -2046,9 +2014,7 @@ const BLUE: u32 = 0xFF00_00FF;
 
 #[test]
 fn a_flatpak_items_icon_path_opens_inside_its_sandbox() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let (proc, runtime) = flatpak_sandbox("icon-root", "org.example.App");
     let ids = || Identities::under(&proc).with_runtime_dir(&runtime);
     let root = proc.join(std::process::id().to_string()).join("root");
@@ -2067,9 +2033,7 @@ fn a_flatpak_items_icon_path_opens_inside_its_sandbox() {
 
 #[test]
 fn an_unknown_or_snapped_items_host_path_is_dropped() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let host = crate::harness::scratch().join("icon-host");
     write_svg(&host.join("hicolor/16x16/apps/x.svg"), "#0000ff");
     let file = host.join("hicolor/16x16/apps/x.svg");
@@ -2421,9 +2385,7 @@ async fn becomes(mut f: impl AsyncFnMut() -> bool) -> bool {
 
 #[test]
 fn an_item_flooding_change_signals_is_dropped_at_the_bus_until_it_is_heard_again() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let (muted, heard) = zbus::block_on(async {
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
         let item = connect().serve_at("/item", Answering).build().await.unwrap();
@@ -2729,9 +2691,7 @@ async fn new_owner(observer: &Connection, name: &str, not: Option<&str>) -> Opti
 
 #[test]
 fn a_tray_dropped_by_the_bus_connects_again_and_takes_its_names_back() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let tray = Relayed::on(&bus);
     let (first, again) = zbus::block_on(async {
         let observer = observer(&bus).await;
@@ -2747,9 +2707,7 @@ fn a_tray_dropped_by_the_bus_connects_again_and_takes_its_names_back() {
 
 #[test]
 fn what_a_peer_left_behind_while_the_tray_was_off_the_bus_goes_once_it_is_back() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let tray = Relayed::on(&bus);
     let gone = zbus::block_on(async {
         let observer = observer(&bus).await;
@@ -2803,9 +2761,7 @@ fn what_a_peer_left_behind_while_the_tray_was_off_the_bus_goes_once_it_is_back()
 
 #[test]
 fn a_tray_whose_first_try_back_on_the_bus_fails_tries_again() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let tray = Relayed::on(&bus);
     let back = zbus::block_on(async {
         let observer = observer(&bus).await;
@@ -2851,9 +2807,7 @@ fn a_tray_whose_first_try_back_on_the_bus_fails_tries_again() {
 
 #[test]
 fn an_item_registered_once_comes_back_after_the_tray_connects_again() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let tray = Relayed::on(&bus);
     let added = zbus::block_on(async {
         let observer = observer(&bus).await;
@@ -2996,9 +2950,7 @@ fn shell_calls(
 #[test]
 fn a_sandboxed_peer_cannot_turn_the_computer_off_restart_it_open_run_record_zoom_shoot_or_log_off()
 {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let proc = std::env::temp_dir().join(format!("reprise-tray-sandbox-{}", std::process::id()));
     let root = proc.join(std::process::id().to_string()).join("root");
     std::fs::create_dir_all(&root).unwrap();
@@ -3039,9 +2991,7 @@ fn task_windows_call(
 
 #[test]
 fn task_windows_answers_a_host_peer_and_fails_when_the_compositor_does_not() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let host = std::path::Path::new("/proc");
     let window =
         |id: u64, app_id: &str, pid: u32, title: &str, button: bool| reprisebus::tray::AppWindow {
@@ -3107,9 +3057,7 @@ fn chromium_items_are_told_apart_by_program_and_other_ids_kept() {
 
 #[test]
 fn a_start_and_the_password_boxs_program_are_told_only_to_the_installed_program() {
-    let Some(bus) = reprisebus::testbus::bus() else {
-        return;
-    };
+    let bus = reprisebus::testbus::bus();
     let (events, received) = std::sync::mpsc::channel();
     let (shell, _fd) = test_shell(events, std::path::Path::new("/proc"));
     let start = reprisebus::tray::Start { argv: vec!["true".into()], ..Default::default() };

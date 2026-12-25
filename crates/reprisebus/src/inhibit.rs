@@ -519,7 +519,7 @@ mod tests {
 
     /// The frontend is on a bus of its own; the last connection is a client's.
     fn frontend(answer: Answer, heard: &Heard, handles: &Handles) -> (Bus, Connection, Connection) {
-        let bus = bus().expect("a dbus-daemon");
+        let bus = bus();
         let portal = serve_frontend(&bus, answer, heard, handles, &Gate::default());
         let client = zbus::block_on(connect(&bus.1));
         (bus, portal, client)
@@ -548,9 +548,6 @@ mod tests {
 
     #[test]
     fn a_new_reason_is_held_before_the_old_goes_and_none_lets_go() {
-        if bus().is_none() {
-            return;
-        }
         let heard = Heard::default();
         let (_bus, portal, client) = frontend(Answer::BeforeReply, &heard, &Handles::default());
         let (tx, rx) = mpsc::channel();
@@ -577,9 +574,6 @@ mod tests {
 
     #[test]
     fn a_close_right_after_the_ask_lets_go_whichever_answer_comes_first() {
-        if bus().is_none() {
-            return;
-        }
         for answer in [Answer::BeforeReply, Answer::Later] {
             let (heard, handles) = (Heard::default(), Handles::default());
             let (_bus, portal, client) = frontend(answer, &heard, &handles);
@@ -602,9 +596,6 @@ mod tests {
 
     #[test]
     fn a_query_end_hold_comes_before_the_answer_and_follows_the_reason_while_the_end_asks() {
-        if bus().is_none() {
-            return;
-        }
         let (heard, handles) = (Heard::default(), Handles::default());
         let (_bus, portal, client) = frontend(Answer::BeforeReply, &heard, &handles);
         let why = Arc::new(Mutex::new(Some("Running")));
@@ -654,9 +645,6 @@ mod tests {
     #[test]
     fn a_refused_query_end_answer_keeps_the_monitor_and_its_hold_still_goes_once_idle() {
         use std::sync::atomic::{AtomicBool, Ordering};
-        if bus().is_none() {
-            return;
-        }
         let (heard, handles) = (Heard::default(), Handles::default());
         let (_bus, portal, client) = frontend(Answer::RefuseQueryEnd, &heard, &handles);
         let busy = Arc::new(AtomicBool::new(true));
@@ -686,9 +674,6 @@ mod tests {
 
     #[test]
     fn a_held_reason_is_taken_again_from_a_restarted_portal() {
-        if bus().is_none() {
-            return;
-        }
         let heard = Heard::default();
         let (_bus, portal, client) = frontend(Answer::BeforeReply, &heard, &Handles::default());
         let (tx, rx) = mpsc::channel();
@@ -708,9 +693,6 @@ mod tests {
 
     #[test]
     fn a_refused_query_end_hold_logs_no_word_of_the_unsaved_text() {
-        if bus().is_none() {
-            return;
-        }
         crate::testbus::logged();
         let (heard, handles) = (Heard::default(), Handles::default());
         let (_bus, _portal, conn) = frontend(Answer::RefuseInhibit, &heard, &handles);
@@ -724,9 +706,6 @@ mod tests {
 
     #[test]
     fn a_reason_the_portal_refused_is_held_once_it_restarts() {
-        if bus().is_none() {
-            return;
-        }
         let (heard, handles) = (Heard::default(), Handles::default());
         let (bus, down, client) = frontend(Answer::RefuseInhibit, &heard, &handles);
         let (tx, rx) = mpsc::channel();
@@ -747,9 +726,6 @@ mod tests {
 
     #[test]
     fn a_restarted_backend_gets_a_new_monitor_that_holds_at_query_end() {
-        if bus().is_none() {
-            return;
-        }
         let (heard, handles) = (Heard::default(), Handles::default());
         let (bus, portal, client) = frontend(Answer::BeforeReply, &heard, &handles);
         let backend = || {
@@ -799,9 +775,7 @@ mod tests {
     #[test]
     fn restarts_heard_while_the_old_monitor_closes_make_one_new_monitor() {
         use std::sync::atomic::Ordering;
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (heard, handles, gate) = (Heard::default(), Handles::default(), Gate::default());
         let portal = serve_frontend(&bus, Answer::BeforeReply, &heard, &handles, &gate);
         let client = zbus::block_on(connect(&bus.1));
@@ -835,9 +809,7 @@ mod tests {
 
     #[test]
     fn a_restarted_frontend_gets_a_new_monitor_that_holds_at_query_end() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (heard, handles, gate) = (Heard::default(), Handles::default(), Gate::default());
         let old = serve_frontend(&bus, Answer::BeforeReply, &heard, &handles, &gate);
         let client = zbus::block_on(connect(&bus.1));
@@ -854,9 +826,7 @@ mod tests {
 
     #[test]
     fn a_portal_that_starts_after_the_program_gets_a_monitor_that_holds_at_query_end() {
-        let Some(bus) = bus_with_no_services() else {
-            return;
-        };
+        let bus = bus_with_no_services();
         let (heard, handles) = (Heard::default(), Handles::default());
         let client = zbus::block_on(connect(&bus.1));
         let told = told_no_owner(&bus.1);

@@ -750,9 +750,7 @@ mod tests {
     #[test]
     fn a_listing_that_failed_is_tried_again_and_is_told_from_a_gvfs_that_does_not_run() {
         use reprisebus::testbus;
-        let Some(bus) = testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = testbus::bus_with_no_services();
         let (conn, _service) = zbus::block_on(async {
             let conn = testbus::connect(&bus.1).await;
             assert_eq!(read(&conn).await, Some(Vec::new()));

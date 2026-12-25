@@ -434,7 +434,7 @@ mod tests {
 
     /// AcquireDevices with `devices` to a portal whose prompt is `ask`: the response code and the
     /// devices replied, each with whether it is writable.
-    fn acquire(ask: Ask, devices: Vec<Wire>) -> Option<(u32, Vec<(String, bool)>)> {
+    fn acquire(ask: Ask, devices: Vec<Wire>) -> (u32, Vec<(String, bool)>) {
         acquire_with(ask, nothing_stored, None, "", devices)
     }
 
@@ -446,11 +446,8 @@ mod tests {
         link: Option<crate::inputlink::Link>,
         parent_window: &str,
         devices: Vec<Wire>,
-    ) -> Option<(u32, Vec<(String, bool)>)> {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return None;
-        };
+    ) -> (u32, Vec<(String, bool)>) {
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let (client, portal) =
                 crate::tests::portal_with(&bus, |frontend| Usb { frontend, link, ask, stored })
@@ -475,16 +472,14 @@ mod tests {
             let devices = (devices.into_iter())
                 .map(|(id, o)| (id, bool::try_from(&*o["writable"]).unwrap()))
                 .collect();
-            Some((code, devices))
+            (code, devices)
         })
     }
 
     #[test]
     fn allow_replies_each_device_asked_for_with_the_access_asked_for() {
         let devices = vec![wire("dev1", Some(true)), wire("dev2", None)];
-        let Some((code, replied)) = acquire(allow, devices) else {
-            return;
-        };
+        let (code, replied) = acquire(allow, devices);
         assert_eq!(code, crate::RESPONSE_OK);
         assert_eq!(replied, [("dev1".into(), true), ("dev2".into(), false)]);
         let asked = ASKED.lock().unwrap().take().expect("the prompt was asked");
@@ -501,9 +496,7 @@ mod tests {
 
     #[test]
     fn deny_replies_no_device() {
-        let Some((code, replied)) = acquire(deny, vec![wire("dev1", Some(true))]) else {
-            return;
-        };
+        let (code, replied) = acquire(deny, vec![wire("dev1", Some(true))]);
         assert_eq!(code, crate::RESPONSE_CANCELLED);
         assert!(replied.is_empty());
     }
@@ -512,9 +505,7 @@ mod tests {
     fn a_call_for_no_device_or_too_many_is_refused_without_a_prompt() {
         let too_many = (0..=MAX_DEVICES).map(|i| wire(&format!("d{i}"), None)).collect();
         for devices in [Vec::new(), too_many] {
-            let Some((code, replied)) = acquire(|_, _| panic!("prompted"), devices) else {
-                return;
-            };
+            let (code, replied) = acquire(|_, _| panic!("prompted"), devices);
             assert_eq!(code, crate::RESPONSE_OTHER);
             assert!(replied.is_empty());
         }
@@ -529,11 +520,8 @@ mod tests {
         let link = link_on(ours);
         let devices = vec![wire("dev1", Some(false))];
         let prompted = |_: Asked, _: &AtomicBool| panic!("prompted");
-        let Some(replied) =
-            acquire_with(prompted, the_stick_stored, Some(link.clone()), "x11:3a00007", devices)
-        else {
-            return;
-        };
+        let replied =
+            acquire_with(prompted, the_stick_stored, Some(link.clone()), "x11:3a00007", devices);
         assert_eq!(replied, (crate::RESPONSE_OK, vec![("dev1".into(), false)]));
         let _last = link.export_x11(LAST, std::process::id());
         assert_eq!(
@@ -561,11 +549,7 @@ mod tests {
         let mut devices = vec![wire("dev1", Some(false))];
         devices[0].1 = wire_info(&other);
         let link = Some(link_on(ours));
-        let Some((code, _)) =
-            acquire_with(allow_noted, the_stick_stored, link, "x11:3a00007", devices)
-        else {
-            return;
-        };
+        let (code, _) = acquire_with(allow_noted, the_stick_stored, link, "x11:3a00007", devices);
         assert_eq!(code, crate::RESPONSE_OK);
         let asked = NOTED.lock().unwrap().take().expect("the prompt was asked");
         assert_eq!(asked.parent.as_deref(), Some("abc"));

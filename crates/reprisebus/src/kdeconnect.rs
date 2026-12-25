@@ -326,9 +326,7 @@ mod tests {
 
     #[test]
     fn read_lists_reachable_paired_devices_with_battery_and_plugins() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let calls = Calls::default();
         let me = connect(&bus.1);
         assert_eq!(crate::wait(read(&me)), None, "no kdeconnectd");
@@ -364,9 +362,7 @@ mod tests {
 
     #[test]
     fn ring_and_share_reach_the_devices_plugins() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let calls = Calls::default();
         let _d = daemon(&bus.1, &[("p1", "Pixel", true, &ALL, None)], &calls);
         let me = connect(&bus.1);
@@ -381,9 +377,7 @@ mod tests {
 
     #[test]
     fn follow_hears_the_daemon_come_change_and_go() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (tx, rx) = mpsc::channel();
         let me = connect(&bus.1);
         std::thread::spawn(move || follow_on(&me, move |d| drop(tx.send(d))));
@@ -411,9 +405,7 @@ mod tests {
 
     #[test]
     fn follow_reads_on_through_a_burst_of_signals_during_a_read() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let calls = Calls::default();
         let d = daemon(&bus.1, &[("p1", "Pixel", true, &ALL, None)], &calls);
         let (tx, rx) = mpsc::channel();

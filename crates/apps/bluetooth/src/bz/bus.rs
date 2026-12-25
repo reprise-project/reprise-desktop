@@ -632,9 +632,7 @@ mod tests {
 
     #[test]
     fn an_obexd_that_never_answers_holds_up_no_snapshot_and_no_command() {
-        let Some(bus) = reprisebus::testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = reprisebus::testbus::bus_with_no_services();
         let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
         zbus::block_on(async {
             let conn = connect(&bus.1).await;
@@ -660,9 +658,7 @@ mod tests {
 
     #[test]
     fn a_bus_without_bluez_reads_as_not_installed_and_a_silent_bluez_as_no_adapter() {
-        let Some(bus) = reprisebus::testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = reprisebus::testbus::bus_with_no_services();
         zbus::block_on(async {
             let conn = connect(&bus.1).await;
             let missing = read(&conn).await;
@@ -678,9 +674,7 @@ mod tests {
 
     #[test]
     fn changes_the_snapshot_does_not_show_cost_no_read_and_a_burst_costs_one() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let connected = Arc::new(Mutex::new(false));
         let reads = Arc::new(AtomicUsize::new(0));
         let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
@@ -791,9 +785,7 @@ mod tests {
 
     #[test]
     fn a_read_begun_before_a_command_was_answered_is_stamped_before_it_however_late_it_lands() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
         zbus::block_on(async {
             let bluez = connect(&bus.1).await;
@@ -905,9 +897,7 @@ mod tests {
 
     #[test]
     fn a_wizard_cancelled_after_pairing_removes_the_device() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (calls_tx, calls) = std::sync::mpsc::channel();
         let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
         const OTHER: &str = "/org/bluez/hci0/dev_BB";
@@ -968,9 +958,7 @@ mod tests {
 
     #[test]
     fn a_cancel_after_paired_was_reported_removes_the_device() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let (calls_tx, calls) = std::sync::mpsc::channel();
         let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
         let mut seen = zbus::block_on(async {
@@ -1009,9 +997,7 @@ mod tests {
 
     #[test]
     fn the_radio_switch_turns_every_adapter_off_and_on() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         const ADAPTERS: [&str; 2] = ["/org/bluez/hci0", "/org/bluez/hci1"];
         zbus::block_on(async {
             let bluez = connect(&bus.1).await;

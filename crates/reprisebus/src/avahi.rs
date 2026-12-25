@@ -819,9 +819,7 @@ mod tests {
 
     #[test]
     fn browsing_keeps_to_its_deadline_and_to_avahi_daemons_own_signals() {
-        let Some(bus) = crate::testbus::bus() else {
-            return;
-        };
+        let bus = crate::testbus::bus();
         const BUDGET: Duration = Duration::from_millis(1500);
         let (found, took) = zbus::block_on(async {
             let connect = async || crate::testbus::connect(&bus.1).await;
@@ -853,9 +851,9 @@ mod tests {
 
     /// What [`browse_on`] finds when avahi-daemon announces `names` and browsing has `budget`,
     /// and the most resolves that were out at once.
-    fn browsed(names: Vec<String>, budget: Duration) -> Option<(Vec<String>, usize)> {
-        let bus = crate::testbus::bus()?;
-        Some(zbus::block_on(async {
+    fn browsed(names: Vec<String>, budget: Duration) -> (Vec<String>, usize) {
+        let bus = crate::testbus::bus();
+        zbus::block_on(async {
             let connect = async || crate::testbus::connect(&bus.1).await;
             let avahi = connect().await;
             let fake = FakeAvahi::new(connect().await, names);
@@ -867,23 +865,19 @@ mod tests {
             let found = browse_on(&me, &IPP_TYPES, UNSPEC, deadline).await;
             let names = found.into_iter().map(|s| s.name).collect();
             (names, most.load(Relaxed))
-        }))
+        })
     }
 
     #[test]
     fn a_flood_of_another_peers_signals_while_resolving_holds_no_answer_back() {
-        let Some((found, _)) = browsed(vec!["Flooded".into()], AMPLE) else {
-            return;
-        };
+        let (found, _) = browsed(vec!["Flooded".into()], AMPLE);
         assert_eq!(found, ["Flooded"]);
     }
 
     #[test]
     fn a_hundred_services_all_resolve_at_most_64_at_once() {
         let names: Vec<String> = (0..100).map(|i| format!("P{i:02}")).collect();
-        let Some((found, most)) = browsed(names.clone(), AMPLE) else {
-            return;
-        };
+        let (found, most) = browsed(names.clone(), AMPLE);
         assert_eq!(found, names);
         assert!(most <= MOST, "{most} resolves were out at once, none of them silent");
     }
@@ -897,9 +891,7 @@ mod tests {
     #[test]
     fn a_name_behind_more_silent_ones_than_resolve_at_once_is_found_in_time() {
         for last in ["Able", "Zed"] {
-            let Some((found, _)) = browsed(silent_then(200, last), Duration::from_secs(3)) else {
-                return;
-            };
+            let (found, _) = browsed(silent_then(200, last), Duration::from_secs(3));
             assert_eq!(found, [last]);
         }
     }
@@ -907,9 +899,7 @@ mod tests {
     #[test]
     fn a_followed_name_waits_for_no_silent_one_to_time_out() {
         for last in ["Able", "Zed"] {
-            let Some(bus) = crate::testbus::bus() else {
-                return;
-            };
+            let bus = crate::testbus::bus();
             let (_avahi, me) = zbus::block_on(async {
                 let avahi = crate::testbus::connect(&bus.1).await;
                 let spoofer = crate::testbus::connect(&bus.1).await;

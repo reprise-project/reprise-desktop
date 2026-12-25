@@ -884,10 +884,7 @@ mod tests {
     #[test]
     fn a_cancelled_drag_answers_cancelled_and_no_focused_window_takes_nothing() {
         use crate::inputlink::tests::{fake_answers, link_on};
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let compositor = fake_answers(theirs, None, "");
         let checked = [("permission_store_checked", true)];
@@ -932,10 +929,7 @@ mod tests {
     #[test]
     fn a_close_while_the_focused_window_is_asked_for_shows_no_prompt_and_answers_cancelled() {
         use crate::inputlink::tests::{fake_held_window, link_on};
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let compositor = fake_held_window(theirs, &FOCUSED, "w7");
         zbus::block_on(async {
@@ -985,10 +979,7 @@ mod tests {
 
     #[test]
     fn a_pick_that_shows_no_picker_answers_other_and_not_cancelled() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         let calls = [opts(&[("interactive", true)]), with_target(&[], TARGET_WINDOW)];
         assert_eq!(
             answers(&bus, None, &calls),
@@ -1014,10 +1005,7 @@ mod tests {
     #[test]
     fn an_x11_programs_prompt_is_owned_by_its_window_exported_for_its_pid() {
         use crate::inputlink::tests::{fake_x11_export, link_on};
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         let compositor = fake_x11_export(theirs, "abc");
         zbus::block_on(async {
@@ -1066,10 +1054,7 @@ mod tests {
     #[test]
     fn a_shot_without_a_prompt_exports_no_x11_parent() {
         use crate::inputlink::tests::{fake_compositor, link_on, put_string, request, send};
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
         // Names no focused window; returns the requests that came before that ask.
         let compositor = std::thread::spawn(move || {

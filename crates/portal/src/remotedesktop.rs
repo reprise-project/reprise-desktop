@@ -1415,9 +1415,7 @@ mod tests {
 
     #[test]
     fn a_stop_ends_each_control_session_the_person_allowed_the_app() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::at(17, bus, allowed_once, &[]).await;
             let others = "org.example.B";
@@ -1450,9 +1448,7 @@ mod tests {
 
     #[test]
     fn an_app_keeps_one_balloon_which_closes_with_its_last_session() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, never_asked, &[]).await;
             assert_eq!(desk.start(1, APP, true).await, RESPONSE_OK);
@@ -1472,9 +1468,7 @@ mod tests {
 
     #[test]
     fn a_start_from_a_remembered_grant_shows_one_critical_balloon_from_reprise() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, never_asked, &[]).await;
             assert_eq!(desk.start(1, APP, true).await, RESPONSE_OK, "no dialog");
@@ -1486,9 +1480,7 @@ mod tests {
 
     #[test]
     fn a_start_the_dialog_allowed_shows_no_balloon() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, allowed, &[]).await;
             assert_eq!(desk.start(1, APP, false).await, RESPONSE_OK);
@@ -1504,9 +1496,7 @@ mod tests {
 
     #[test]
     fn stop_and_forget_ends_the_session_and_deletes_the_grant() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let other = "org.example.Other";
             let desk = Desk::on(bus, never_asked, &[(APP, "token-a"), (other, "token-b")]).await;
@@ -1552,9 +1542,7 @@ mod tests {
 
     #[test]
     fn a_remembered_grant_restores_its_screen_past_select_sources() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, never_asked, &[]).await;
             let screen = Target::Output("DP-1".into());
@@ -1653,11 +1641,10 @@ mod tests {
         code
     }
 
-    /// Start through `iface`, ScreenCast or RemoteDesktop, with an X11 parent for a session whose
-    /// token restores [`SHARED`], on a desk of `outputs`: Start's code, the listings, the targets
-    /// cast and the windows exported to the compositor. None without a dbus-daemon.
-    fn restored_start(iface: &str, outputs: &[&str]) -> Option<(u32, u32, Vec<Target>, Vec<u32>)> {
-        Some(restored_start_with(iface, outputs, None)?.0)
+    /// Start with an X11 parent for a session whose token restores [`SHARED`], on a desk of
+    /// `outputs`: Start's code, the listings, the targets cast and the windows exported.
+    fn restored_start(iface: &str, outputs: &[&str]) -> (u32, u32, Vec<Target>, Vec<u32>) {
+        restored_start_with(iface, outputs, None).0
     }
 
     /// As [`restored_start`], with `meanwhile` run as its cast starts; its Stops too.
@@ -1666,9 +1653,9 @@ mod tests {
         iface: &str,
         outputs: &[&str],
         meanwhile: Option<fn(&crate::stops::Stops, &crate::grants::Grants)>,
-    ) -> Option<((u32, u32, Vec<Target>, Vec<u32>), crate::stops::Stops)> {
+    ) -> ((u32, u32, Vec<Target>, Vec<u32>), crate::stops::Stops) {
         use crate::inputlink::tests::fake_x11_exports_until;
-        let bus = crate::lockmode::tests::bus()?;
+        let bus = crate::lockmode::tests::bus();
         let (ours, theirs) = UnixStream::pair().unwrap();
         let compositor = fake_x11_exports_until(theirs, LAST_EXPORT);
         let link = link_on(ours);
@@ -1764,7 +1751,7 @@ mod tests {
         let listings = *screens.listings.lock().unwrap();
         let casts = screens.casts.lock().unwrap().clone();
         let stops = link.stops().clone();
-        Some(((started, listings, casts, exported), stops))
+        ((started, listings, casts, exported), stops)
     }
 
     #[test]
@@ -1776,9 +1763,7 @@ mod tests {
             ("RemoteDesktop", Kind::Control, whole),
         ] {
             let stop = Some((|s, _| s.stop(APP)) as fn(&crate::stops::Stops, &_));
-            let Some((went, stops)) = restored_start_with(iface, &[SHARED], stop) else {
-                return;
-            };
+            let (went, stops) = restored_start_with(iface, &[SHARED], stop);
             assert_eq!(went.0, RESPONSE_CANCELLED, "{iface}");
             assert!(stops.asks(kind, APP), "{iface}");
             assert_eq!(stops.held(kind, APP), Some(kept), "{iface}");
@@ -1797,26 +1782,21 @@ mod tests {
                 },
             };
             let forget = Some(forget(kind) as fn(&crate::stops::Stops, &_));
-            let Some((went, stops)) = restored_start_with(iface, &[SHARED], forget) else {
-                return;
-            };
+            let (went, stops) = restored_start_with(iface, &[SHARED], forget);
             assert_eq!(went.0, RESPONSE_CANCELLED, "{iface}");
             assert_eq!(stops.held(kind, APP), None, "{iface}");
         }
     }
 
     fn restored_start_skips_the_picker_only_while_its_screen_is_there(iface: &str) {
-        let Some(there) = restored_start(iface, &[SHARED, "DP-2"]) else {
-            eprintln!("no dbus-daemon; skipped");
-            return;
-        };
+        let there = restored_start(iface, &[SHARED, "DP-2"]);
         let screen = Target::Output(SHARED.into());
         assert_eq!(
             there,
             (RESPONSE_OK, 1, vec![screen], vec![LAST_EXPORT]),
             "{iface}: the restored screen is cast after one listing and no window is exported"
         );
-        let gone = restored_start(iface, &["DP-2"]).unwrap();
+        let gone = restored_start(iface, &["DP-2"]);
         assert_eq!(
             gone,
             (RESPONSE_OTHER, 2, Vec::new(), vec![X11_PARENT, LAST_EXPORT]),
@@ -1836,17 +1816,14 @@ mod tests {
 
     #[test]
     fn the_share_picker_offers_remember_when_the_grant_is_remembered() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, allowed, &[]).await;
             assert_eq!(desk.start(1, APP, false).await, RESPONSE_OK);
             assert_eq!(desk.cast_state(1).1, 2, "Remember ticked in the dialog");
             assert_eq!(desk.start(2, APP, true).await, RESPONSE_OK);
             assert_eq!(desk.cast_state(2).1, 2, "a restored grant");
-            let desk_once =
-                Desk::on(crate::lockmode::tests::bus().unwrap(), allowed_once, &[]).await;
+            let desk_once = Desk::on(crate::lockmode::tests::bus(), allowed_once, &[]).await;
             assert_eq!(desk_once.start(1, APP, false).await, RESPONSE_OK);
             assert_eq!(desk_once.cast_state(1).1, 0, "allowed without Remember");
         });
@@ -1861,9 +1838,7 @@ mod tests {
 
     #[test]
     fn a_granted_pointer_moves_clicks_and_scrolls_through_notify() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::at(12, bus, allowed, &[]).await;
             assert_eq!(desk.start(1, APP, false).await, RESPONSE_OK);
@@ -1904,9 +1879,7 @@ mod tests {
 
     #[test]
     fn before_v12_notify_pointer_is_not_supported() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::at(11, bus, allowed, &[]).await;
             assert_eq!(desk.start(1, APP, false).await, RESPONSE_OK);
@@ -2021,9 +1994,7 @@ mod tests {
             (17, "org.example.TickedOld", false),
             (18, "", false),
         ] {
-            let Some(bus) = crate::lockmode::tests::bus() else {
-                return;
-            };
+            let bus = crate::lockmode::tests::bus();
             zbus::block_on(async {
                 let desk = Desk::at(version, bus, ticked, &[]).await;
                 let kept = kept_mask(&desk, 1, app, None).await.unwrap();
@@ -2047,9 +2018,7 @@ mod tests {
     #[test]
     fn a_remembered_grant_answers_prompts_as_it_was_ticked_and_its_balloon_says_so() {
         for may in [false, true] {
-            let Some(bus) = crate::lockmode::tests::bus() else {
-                return;
-            };
+            let bus = crate::lockmode::tests::bus();
             zbus::block_on(async {
                 let desk = Desk::at(18, bus, never_asked, &[]).await;
                 let mask = BOTH | if may { GRANT_PROMPTS } else { 0 };
@@ -2068,9 +2037,7 @@ mod tests {
 
     #[test]
     fn an_older_compositor_lets_no_remembered_grant_answer_and_leaves_it_as_it_was() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::at(17, bus, never_asked, &[]).await;
             let mask = BOTH | GRANT_PROMPTS;
@@ -2091,9 +2058,7 @@ mod tests {
 
     #[test]
     fn a_grant_that_leaves_the_store_takes_the_leave_from_its_apps_running_session() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::at(18, bus, never_asked, &[]).await;
             let mask = BOTH | GRANT_PROMPTS;
@@ -2128,9 +2093,7 @@ mod tests {
 
     #[test]
     fn a_stop_lets_the_leave_to_answer_prompts_go() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::at(18, bus, allowed, &[]).await;
             let app = STOPPED_PROMPTS;
@@ -2227,9 +2190,7 @@ mod tests {
 
     #[test]
     fn a_close_while_start_reads_the_units_shows_no_box_and_answers_cancelled() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, noted_allowed, &[]).await;
             let (code, _, served) = start_closed_during_the_units(&desk, &UNITS, false).await;
@@ -2243,9 +2204,7 @@ mod tests {
 
     #[test]
     fn a_close_before_a_remembered_start_is_granted_grants_nothing() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, never_asked, &[]).await;
             let (code, key, served) =
@@ -2282,9 +2241,7 @@ mod tests {
 
     #[test]
     fn a_stop_makes_the_next_remembered_control_ask_and_an_allow_brings_the_grant_back() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, dismissed_then_allowed, &[]).await;
             let remembered = grant(DEVICE_POINTER | GRANT_CLIPBOARD, None);
@@ -2319,9 +2276,7 @@ mod tests {
 
     #[test]
     fn a_control_allowed_without_remember_leaves_the_apps_other_permissions_asking() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, allowed_once, &[]).await;
             desk.stops.stop(APP);
@@ -2348,9 +2303,7 @@ mod tests {
 
     #[test]
     fn a_held_grant_ticks_the_clipboard_only_with_its_token_and_goes_as_the_app_is_forgotten() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, dismissed, &[]).await;
             let screen = Target::Output(SHARED.into());
@@ -2394,9 +2347,7 @@ mod tests {
 
     #[test]
     fn a_close_that_comes_as_the_first_box_is_answered_keeps_the_share_picker_away() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, allowed_when_opened, &[]).await;
             let (request, path) = desk.select(1, APP, None).await;
@@ -2537,9 +2488,7 @@ mod tests {
 
     #[test]
     fn only_a_started_session_granted_the_clipboard_reaches_it_until_it_closes() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, allowed_sharing, &[]).await;
             let (handle, path) = desk.select(1, SHARING, None).await;
@@ -2597,9 +2546,7 @@ mod tests {
 
     #[test]
     fn the_session_hears_each_copy_and_reads_only_what_it_was_shown() {
-        let Some(bus) = crate::lockmode::tests::bus() else {
-            return;
-        };
+        let bus = crate::lockmode::tests::bus();
         zbus::block_on(async {
             let desk = Desk::on(bus, allowed_sharing, &[]).await;
             let rule = zbus::MatchRule::builder()

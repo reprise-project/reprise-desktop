@@ -149,9 +149,7 @@ mod tests {
 
     #[test]
     fn each_method_hands_its_uris_and_startup_id_on() {
-        let Some(bus) = crate::peer::tests::bus() else {
-            return;
-        };
+        let bus = crate::peer::tests::bus();
         let host = std::path::Path::new("/proc");
         for (member, show) in [
             ("ShowFolders", Show::Folders),
@@ -192,9 +190,7 @@ mod tests {
 
     #[test]
     fn a_sandboxed_peer_is_refused_every_method() {
-        let Some(bus) = crate::peer::tests::bus() else {
-            return;
-        };
+        let bus = crate::peer::tests::bus();
         let sandboxed = crate::peer::tests::sandboxed_proc();
         for member in ["ShowFolders", "ShowItems", "ShowItemProperties"] {
             let (reply, requests) = called(&bus, sandboxed.path(), member, &["file:///a"], "");

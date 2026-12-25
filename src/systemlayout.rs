@@ -243,9 +243,7 @@ mod tests {
                 *self.0.lock().unwrap()
             }
         }
-        let Some(bus) = reprisebus::testbus::bus() else {
-            return;
-        };
+        let bus = reprisebus::testbus::bus();
         let layout = Arc::new(Mutex::new("hu"));
         let (tx, rx) = smithay::reexports::calloop::channel::channel::<Option<Keyboard>>();
         zbus::block_on(async {

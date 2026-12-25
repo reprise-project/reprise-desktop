@@ -221,9 +221,7 @@ mod tests {
 
     #[test]
     fn the_compositors_lock_is_followed_and_an_owner_leaving_is_unknown() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let first = owner(&bus.1, false);
         let rx = follow_on(&bus.1, this_process);
         assert!(reads(&rx, |l| *l == Lock::Unlocked), "GetActive is read");
@@ -241,9 +239,7 @@ mod tests {
 
     #[test]
     fn an_owner_that_is_not_the_compositor_is_unknown() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let compositor = Arc::new(AtomicU32::new(std::process::id()));
         let pid = compositor.clone();
         let _first = owner(&bus.1, false);
@@ -268,9 +264,7 @@ mod tests {
 
     #[test]
     fn an_owner_without_get_active_is_asked_again_only_once_the_name_changes_hands() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let _old = zbus::block_on(
             Builder::address(bus.1.as_str()).serve_at(PATH, OldSaver).name(NAME).build(),
         )
@@ -290,9 +284,7 @@ mod tests {
 
     #[test]
     fn the_lock_is_unknown_until_the_compositor_can_be_checked() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         let _owner = owner(&bus.1, false);
         let calls = Arc::new(AtomicUsize::new(0));
         let counted = calls.clone();

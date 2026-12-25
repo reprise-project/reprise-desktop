@@ -662,9 +662,7 @@ mod tests {
 
     #[test]
     fn the_status_is_read_from_the_server_and_none_while_it_is_off() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async move {
             let connect = || crate::testbus::connect(&bus.1);
             let conn = connect().await;
@@ -740,9 +738,7 @@ mod tests {
 
     #[test]
     fn turning_it_on_resets_the_units_failed_state_before_the_start() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async move {
             let connect = || crate::testbus::connect(&bus.1);
             let conn = connect().await;
@@ -769,9 +765,7 @@ mod tests {
 
     #[test]
     fn power_ending_on_a_server_without_it_ends_the_session_instead() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async move {
             let connect = || crate::testbus::connect(&bus.1);
             let conn = connect().await;
@@ -787,9 +781,7 @@ mod tests {
 
     #[test]
     fn a_sandboxed_owner_of_the_name_is_not_the_server() {
-        let Some(bus) = bus() else {
-            return;
-        };
+        let bus = bus();
         zbus::block_on(async move {
             let connect = || crate::testbus::connect(&bus.1);
             let conn = connect().await;

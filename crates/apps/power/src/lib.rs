@@ -1019,9 +1019,7 @@ mod tests {
 
     #[test]
     fn a_pick_no_daemon_takes_shows_the_old_profile_again_and_says_so() {
-        let Some(bus) = reprisebus::testbus::bus_with_no_services() else {
-            return;
-        };
+        let bus = reprisebus::testbus::bus_with_no_services();
         let me = reprisebus::wait(reprisebus::testbus::connect(&bus.1));
         let (tx, rx) = std::sync::mpsc::channel();
         let told = profiles::Profiles {
@@ -1473,9 +1471,7 @@ mod tests {
 
     #[test]
     fn keep_awake_from_the_sheet_shows_in_the_menu_and_back() {
-        let Some(f) = awake::tests::fake() else {
-            return;
-        };
+        let f = awake::tests::fake();
         let mut app = PowerApp::default();
         app.build(None);
         let s = app.sheet.as_mut().unwrap();
