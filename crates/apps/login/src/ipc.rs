@@ -8,7 +8,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener as StdListener;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::time::Duration;
@@ -17,7 +17,6 @@ use repriselogin::frame::{self, FrameError, FrameReader};
 use repriselogin::greeter::{GreeterReply, GreeterRequest};
 use repriselogin::machine::ShownOutput;
 use repriselogin::session::{SessionReply, SessionRequest};
-use repriselogin::{GREETER_SOCKET, SESSION_SOCKET};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Notify, mpsc, watch};
@@ -29,46 +28,9 @@ use crate::daemon::{Input, WorkerId};
 use crate::pidfd;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Listener {
+enum Listener {
     Greeter,
     Session,
-}
-
-/// Whether a peer may stay on `l`. `peer_session` is the peer's logind session,
-/// `greeter_session` the running greeter's, and `session_uid` the table's uid for `peer_session`.
-pub fn peer_allowed(
-    l: Listener,
-    peer_uid: u32,
-    peer_session: Option<&str>,
-    greeter_uid: u32,
-    greeter_session: Option<&str>,
-    session_uid: Option<u32>,
-) -> bool {
-    match l {
-        Listener::Greeter => {
-            peer_uid == greeter_uid && peer_session.is_some() && peer_session == greeter_session
-        }
-        Listener::Session => peer_session.is_some() && session_uid == Some(peer_uid),
-    }
-}
-
-pub struct Paths {
-    pub greeter: PathBuf,
-    pub session: PathBuf,
-}
-
-impl Default for Paths {
-    fn default() -> Self {
-        Paths { greeter: GREETER_SOCKET.into(), session: SESSION_SOCKET.into() }
-    }
-}
-
-/// Binds both sockets over any stale files: `greeter` 0660 in group `greeter_gid`, `session`
-/// 0666. The listeners are non-blocking, for [`serve`].
-pub fn bind(paths: &Paths, greeter_gid: u32) -> io::Result<(StdListener, StdListener)> {
-    let greeter = bind_group(&paths.greeter, greeter_gid)?;
-    let session = bind_open(&paths.session)?;
-    Ok((greeter, session))
 }
 
 pub fn bind_open(path: &Path) -> io::Result<StdListener> {
@@ -183,6 +145,19 @@ impl Gate {
             high_contrast: watch::Sender::new(None),
             changed: Rc::new(Notify::new()),
         }
+    }
+
+    /// The running greeter's worker, when a peer of `uid` in logind session `session` is that
+    /// greeter.
+    fn greeter_for(&self, uid: u32, session: Option<&str>) -> Option<WorkerId> {
+        let (worker, running) = self.greeter.as_ref()?;
+        (uid == self.greeter_uid && session.is_some() && session == running.as_deref())
+            .then_some(*worker)
+    }
+
+    /// Whether the table has logind session `session` as `uid`'s.
+    fn holds(&self, session: &str, uid: u32) -> bool {
+        self.sessions.get(session) == Some(&uid)
     }
 
     /// The previous greeter's connection is closed.
@@ -438,17 +413,8 @@ async fn admit_greeter(
             if gate.link.is_some() {
                 return false;
             }
-            if let Some((worker, greeter_session)) = &gate.greeter
-                && peer_allowed(
-                    Listener::Greeter,
-                    uid,
-                    session.as_deref(),
-                    gate.greeter_uid,
-                    greeter_session.as_deref(),
-                    None,
-                )
-            {
-                break *worker;
+            if let Some(worker) = gate.greeter_for(uid, session.as_deref()) {
+                break worker;
             }
         }
         if tokio::time::timeout_at(deadline, notified).await.is_err() {
@@ -468,12 +434,7 @@ async fn admit_greeter(
 /// Links a table session and tells it the login screen's High Contrast switch, now and on each
 /// change; its earlier link, if any, is closed.
 fn admit_session(stream: UnixStream, uid: u32, session: Option<String>, s: &Rc<Server>) -> bool {
-    let allowed = {
-        let gate = s.gate.borrow();
-        let table_uid = session.as_ref().and_then(|id| gate.sessions.get(id).copied());
-        peer_allowed(Listener::Session, uid, session.as_deref(), gate.greeter_uid, None, table_uid)
-    };
-    let Some(id) = session.filter(|_| allowed) else {
+    let Some(id) = session.filter(|id| s.gate.borrow().holds(id, uid)) else {
         refuse_session(&stream);
         return false;
     };
@@ -736,6 +697,7 @@ mod tests {
 
     use super::*;
     use crate::intake::tests::next;
+    use std::path::PathBuf;
 
     const GREETER: WorkerId = WorkerId(1);
 
@@ -744,26 +706,40 @@ mod tests {
     const FLOOD: usize = 5000;
 
     #[test]
-    fn peer_allowed_accepts_only_the_running_greeter() {
-        let g = Listener::Greeter;
-        assert!(!peer_allowed(g, 1001, Some("c1"), 977, Some("c1"), None));
-        assert!(!peer_allowed(g, 977, Some("c2"), 977, Some("c1"), None));
-        assert!(!peer_allowed(g, 977, None, 977, None, None));
-        assert!(!peer_allowed(g, 977, Some("c1"), 977, None, None));
-        assert!(peer_allowed(g, 977, Some("c1"), 977, Some("c1"), None));
+    fn only_the_running_greeters_user_in_its_session_is_the_greeter() {
+        let mut gate = Gate::new(977);
+        assert_eq!(gate.greeter_for(977, Some("c1")), None, "none runs");
+        gate.greeter_spawned(GREETER);
+        assert_eq!(gate.greeter_for(977, None), None, "neither has a session");
+        assert_eq!(gate.greeter_for(977, Some("c1")), None);
+        gate.greeter_started(GREETER, "c1");
+        assert_eq!(gate.greeter_for(1001, Some("c1")), None);
+        assert_eq!(gate.greeter_for(977, Some("c2")), None);
+        assert_eq!(gate.greeter_for(977, None), None);
+        assert_eq!(gate.greeter_for(977, Some("c1")), Some(GREETER));
     }
 
     #[test]
-    fn peer_allowed_accepts_a_session_only_for_its_own_user() {
-        let s = Listener::Session;
-        assert!(peer_allowed(s, 1000, Some("3"), 977, None, Some(1000)));
-        assert!(!peer_allowed(s, 1001, Some("3"), 977, None, Some(1000)));
-        assert!(!peer_allowed(s, 1000, Some("4"), 977, None, None));
-        assert!(!peer_allowed(s, 1000, None, 977, None, Some(1000)));
+    fn a_session_of_the_table_is_held_only_for_its_own_user() {
+        let mut gate = Gate::new(977);
+        gate.set_sessions(HashMap::from([("3".into(), 1000)]));
+        assert!(gate.holds("3", 1000));
+        assert!(!gate.holds("3", 1001));
+        assert!(!gate.holds("4", 1000));
+    }
+
+    struct Paths {
+        greeter: PathBuf,
+        session: PathBuf,
     }
 
     fn paths(dir: &Path) -> Paths {
         Paths { greeter: dir.join("greeter.sock"), session: dir.join("session.sock") }
+    }
+
+    fn bind(dir: &Path) -> (StdListener, StdListener) {
+        let p = paths(dir);
+        (bind_group(&p.greeter, ids().1).unwrap(), bind_open(&p.session).unwrap())
     }
 
     fn ids() -> (u32, u32) {
@@ -777,7 +753,7 @@ mod tests {
         let p = paths(dir.path());
         std::fs::write(&p.greeter, "stale").unwrap();
         let (_, gid) = ids();
-        let _listeners = bind(&p, gid).unwrap();
+        let _listeners = bind(dir.path());
         let greeter = std::fs::metadata(&p.greeter).unwrap();
         let session = std::fs::metadata(&p.session).unwrap();
         assert_eq!(greeter.mode() & 0o777, 0o660);
@@ -815,7 +791,7 @@ mod tests {
         seat_active: &'static str,
         lookup: impl Fn() -> Pin<Box<dyn Future<Output = Option<String>>>> + 'static,
     ) -> (Rc<RefCell<Gate>>, Receiver<Input>, Rc<Cell<u32>>) {
-        let (greeter, session) = bind(&paths(dir), ids().1).unwrap();
+        let (greeter, session) = bind(dir);
         let mut gate = Gate::new(greeter_uid);
         gate.greeter = Some((GREETER, Some("c1".into())));
         gate.sessions.insert("3".into(), ids().0);

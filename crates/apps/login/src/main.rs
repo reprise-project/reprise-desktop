@@ -24,7 +24,7 @@ use reprise_login::daemon::{
 };
 use reprise_login::frontipc::{self, Front};
 use reprise_login::intake::{self, Links};
-use reprise_login::ipc::{self, Gate, Paths, Server};
+use reprise_login::ipc::{self, Gate, Server};
 use reprise_login::logind::{self, Listing, Logind};
 use reprise_login::remembered::{Remembered, STATE_PATH};
 use reprise_login::remotepw::{self, STORE};
@@ -32,7 +32,6 @@ use reprise_login::running::Running;
 use reprise_login::vt::{self, GREETER_VT};
 use reprise_login::worker::{FromWorker, LOG_FD, Mode, ToWorker, worker_main};
 use reprise_login::{accountwatch, pidfd, users};
-use repriselogin::GREETER_USER;
 use repriselogin::account::ACCOUNT_SOCKET;
 use repriselogin::frame::{self, FrameError};
 use repriselogin::front::{FRONT_SOCKET, FRONT_USER};
@@ -40,6 +39,7 @@ use repriselogin::greeter::{ErrorKind, GreeterReply, GreeterRequest, UserEntry};
 use repriselogin::machine::MACHINE_CONFIG;
 use repriselogin::machine::firstlayout::{self, FIRST_LAYOUT};
 use repriselogin::session::SessionRequest;
+use repriselogin::{GREETER_SOCKET, GREETER_USER, SESSION_SOCKET};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinHandle};
@@ -266,8 +266,9 @@ async fn run() -> Result<(), String> {
     effects.extend(rt.daemon.start(&world));
     rt.world = WorldCache(Some(world));
 
-    let (greeter_l, session_l) = (ipc::bind(&Paths::default(), greeter.gid))
-        .map_err(|e| format!("binding the sockets: {e}"))?;
+    let binding = |e: io::Error| format!("binding the sockets: {e}");
+    let greeter_l = ipc::bind_group(Path::new(GREETER_SOCKET), greeter.gid).map_err(binding)?;
+    let session_l = ipc::bind_open(Path::new(SESSION_SOCKET)).map_err(binding)?;
     serve_front(input.clone(), front);
     let (lookup, seat) = (logind.clone(), logind.clone());
     let server = Server {
