@@ -387,7 +387,7 @@ impl Dialog {
                 crate::browse::Pick::Extract => tr!("dialogs-title-extract-all"),
             },
             Dialog::Unlock(u, _) => u.title().to_string(),
-            Dialog::BatchRename(_) => tr!("dialogs-title-rename"),
+            Dialog::BatchRename(_) => tr!("rename-title"),
             Dialog::SortPhotos(_) => tr!("sort-photos-title"),
             Dialog::NewShortcut(_) => reprisekit::controls::newshortcut::title().to_string(),
             Dialog::AddFavorite(_) => favorites::add_title().to_string(),

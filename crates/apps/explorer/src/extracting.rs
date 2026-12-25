@@ -411,7 +411,7 @@ impl Explorer {
         let title = match &batch {
             Batch::Password { password, .. } => Some(crate::zipkey::rekey_title(password.rekey())),
             Batch::DeleteInZip { .. } => Some(crate::fileops::delete_title()),
-            Batch::RenameInZip { .. } => Some(tr!("rename-to-rename")),
+            Batch::RenameInZip { .. } => Some(tr!("rename-title")),
             _ => None,
         };
         let deleting = match &batch {

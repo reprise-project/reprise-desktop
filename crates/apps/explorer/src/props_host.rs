@@ -99,11 +99,9 @@ impl Explorer {
             let glanced = glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u);
             Some((glanced.map(|g| Glanced { customize, ..g }), name, title))
         };
-        self.act(ctx, Action::reads(tr!("props-properties-properties")), work, |ex, read, ctx| {
-            match read {
-                Some((glanced, name, title)) => ex.glanced(glanced, &name, &title, ctx),
-                None => Reply::none(),
-            }
+        self.act(ctx, Action::reads(tr!("props-title")), work, |ex, read, ctx| match read {
+            Some((glanced, name, title)) => ex.glanced(glanced, &name, &title, ctx),
+            None => Reply::none(),
         })
     }
 
@@ -176,12 +174,9 @@ impl Explorer {
         let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
         let work =
             move |_: &Gate| glance(&path, &read, &apps, &globs, defaults.as_deref(), scale, u);
-        self.act(
-            ctx,
-            Action::reads(tr!("props-open-properties-properties")),
-            work,
-            move |ex, glanced, ctx| ex.glanced(glanced, &name, &title, ctx),
-        )
+        self.act(ctx, Action::reads(tr!("props-title")), work, move |ex, glanced, ctx| {
+            ex.glanced(glanced, &name, &title, ctx)
+        })
     }
 
     /// The sheet of Computer's unmounted volume `v`, from what UDisks2 knows of it: nothing is
@@ -209,12 +204,9 @@ impl Explorer {
             };
             (glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u), name)
         };
-        self.act(
-            ctx,
-            Action::reads(tr!("props-open-path-properties-properties")),
-            work,
-            |ex, (glanced, name), ctx| ex.glanced(glanced, &name, &name, ctx),
-        )
+        self.act(ctx, Action::reads(tr!("props-title")), work, |ex, (glanced, name), ctx| {
+            ex.glanced(glanced, &name, &name, ctx)
+        })
     }
 
     /// `--properties PATH...`'s sheet: the combined sheet when two or more of `paths` read, else
@@ -240,7 +232,7 @@ impl Explorer {
         };
         self.act(
             ctx,
-            Action::reads(tr!("props-open-paths-properties-properties")),
+            Action::reads(tr!("props-title")),
             work,
             |ex, (items, paths), ctx| match items.first() {
                 Some(first) if items.len() > 1 => {
@@ -262,12 +254,8 @@ impl Explorer {
         match glanced {
             Ok(g) => self.open_sheet(SheetRead::One(g, title.to_string()), ctx),
             Err(e) => {
-                let text = tr!(
-                    "props-glanced-cannot-show-the-properties-of-name",
-                    name = name,
-                    e = reprisekit::ioerr::why(&e)
-                );
-                self.message_box(&tr!("props-glanced-properties"), text, ctx)
+                let text = tr!("props-cannot-show", name = name, e = reprisekit::ioerr::why(&e));
+                self.message_box(&tr!("props-title"), text, ctx)
             }
         }
     }
@@ -280,12 +268,9 @@ impl Explorer {
         let (scale, u) = (ctx.icons.scale(), ctx.forms().text);
         let work =
             move |_: &Gate| glance(&path, &name, &apps, &globs, defaults.as_deref(), scale, u);
-        self.act(
-            ctx,
-            Action::reads(tr!("props-open-bin-item-properties-properties")),
-            work,
-            move |ex, glanced, ctx| ex.bin_glanced(glanced, &it, ctx),
-        )
+        self.act(ctx, Action::reads(tr!("props-title")), work, move |ex, glanced, ctx| {
+            ex.bin_glanced(glanced, &it, ctx)
+        })
     }
 
     fn bin_glanced(
@@ -297,12 +282,9 @@ impl Explorer {
         match glanced {
             Ok(g) => self.open_sheet(SheetRead::Bin(g, it.clone()), ctx),
             Err(e) => {
-                let text = tr!(
-                    "props-bin-glanced-cannot-show",
-                    name = it.label(),
-                    e = reprisekit::ioerr::why(&e)
-                );
-                self.message_box(&tr!("props-bin-glanced-properties"), text, ctx)
+                let text =
+                    tr!("props-cannot-show", name = it.label(), e = reprisekit::ioerr::why(&e));
+                self.message_box(&tr!("props-title"), text, ctx)
             }
         }
     }
@@ -810,18 +792,13 @@ impl Explorer {
         let (apps, globs) = (self.app_index.clone(), self.globs.clone());
         let defaults = self.sheet_defaults(ctx);
         let work = move |_: &Gate| glance_set_items(&chosen, &apps, &globs, defaults.as_deref());
-        self.act(
-            ctx,
-            Action::reads(tr!("props-open-set-properties-properties")),
-            work,
-            |ex, items, ctx| {
-                let Some(first) = items.first() else {
-                    return Reply::none();
-                };
-                let caption = set_caption(&first.name);
-                ex.open_sheet(SheetRead::Set(items, caption), ctx)
-            },
-        )
+        self.act(ctx, Action::reads(tr!("props-title")), work, |ex, items, ctx| {
+            let Some(first) = items.first() else {
+                return Reply::none();
+            };
+            let caption = set_caption(&first.name);
+            ex.open_sheet(SheetRead::Set(items, caption), ctx)
+        })
     }
 
     /// The combined sheet's walk of its folders' totals, while it is up.
@@ -1182,7 +1159,7 @@ impl Explorer {
             };
             return self.act(
                 ctx,
-                Action::changes(tr!("props-apply-props-properties")).of(sheet),
+                Action::changes(tr!("props-title")).of(sheet),
                 work,
                 move |ex, (), ctx| {
                     if attrs.is_empty() && hidden.is_none() {
@@ -1195,7 +1172,7 @@ impl Explorer {
         let new_name = match p.name_to_write(&self.globs) {
             Ok(name) => name,
             Err(text) => {
-                return self.message_over(Some(sheet), &tr!("props-apply-props-rename"), text, ctx);
+                return self.message_over(Some(sheet), &tr!("rename-title"), text, ctx);
             }
         };
         let (attrs, hidden) = (p.attrs(), p.hidden());
@@ -1231,7 +1208,7 @@ impl Explorer {
             // may rename it.
             if let Err(e) = reprisefs::meta::write_summary(&at, &summary) {
                 return Err(tr!(
-                    "props-apply-props-cannot-change-name-e",
+                    "props-change-failed",
                     name = name,
                     e = reprisekit::ioerr::why(&e)
                 ));
@@ -1241,7 +1218,7 @@ impl Explorer {
                     reprisefs::shortcuticon::write_keys(&at, &launcher, own_icon.as_ref())
             {
                 return Err(tr!(
-                    "props-apply-props-cannot-change-name-e",
+                    "props-change-failed",
                     name = name,
                     e = reprisekit::ioerr::why(&e)
                 ));
@@ -1255,50 +1232,40 @@ impl Explorer {
             }
             Ok(look_inside && folder_has_contents(&at))
         };
-        self.act(
-            ctx,
-            Action::changes(tr!("props-apply-props-properties")).of(sheet),
-            work,
-            move |ex, pre, ctx| {
-                let ask = match pre {
-                    Ok(ask) => ask,
-                    Err(text) => {
-                        return ex.message_over(
-                            Some(sheet),
-                            &tr!("props-apply-props-properties"),
-                            text,
-                            ctx,
-                        );
-                    }
-                };
-                if new_name.is_none() && attrs.is_empty() && hidden.is_none() {
-                    return ex.finish_props(&path, &path, close, sheet, ctx);
+        self.act(ctx, Action::changes(tr!("props-title")).of(sheet), work, move |ex, pre, ctx| {
+            let ask = match pre {
+                Ok(ask) => ask,
+                Err(text) => {
+                    return ex.message_over(Some(sheet), &tr!("props-title"), text, ctx);
                 }
-                if !ask {
-                    return ex.write_props(info, sheet, new_name, attrs, hidden, false, close, ctx);
-                }
-                // The question goes with its sheet ([`Explorer::close_props`]).
-                if !ex.sheet_up(sheet) {
-                    return ex.finish_props(&path, &path, close, sheet, ctx);
-                }
-                let form = attr_form(
-                    &attrs,
-                    hidden,
-                    filesheet::Subject::Folder,
-                    &ex.dialog_text,
-                    ex.forms.fonts.size_px,
-                    ex.forms.text,
-                );
-                ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
-                    set: None,
-                    new_name,
-                    attrs,
-                    hidden,
-                    close,
-                    form,
-                }))
-            },
-        )
+            };
+            if new_name.is_none() && attrs.is_empty() && hidden.is_none() {
+                return ex.finish_props(&path, &path, close, sheet, ctx);
+            }
+            if !ask {
+                return ex.write_props(info, sheet, new_name, attrs, hidden, false, close, ctx);
+            }
+            // The question goes with its sheet ([`Explorer::close_props`]).
+            if !ex.sheet_up(sheet) {
+                return ex.finish_props(&path, &path, close, sheet, ctx);
+            }
+            let form = attr_form(
+                &attrs,
+                hidden,
+                filesheet::Subject::Folder,
+                &ex.dialog_text,
+                ex.forms.fonts.size_px,
+                ex.forms.text,
+            );
+            ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
+                set: None,
+                new_name,
+                attrs,
+                hidden,
+                close,
+                form,
+            }))
+        })
     }
 
     fn apply_set_props(
@@ -1323,36 +1290,31 @@ impl Explorer {
                 .iter()
                 .any(|p| reprisefs::props::is_real_dir(p) && folder_has_contents(p))
         };
-        self.act(
-            ctx,
-            Action::reads(tr!("props-apply-set-props-properties")).of(sheet),
-            work,
-            move |ex, ask, ctx| {
-                if !ask {
-                    return ex.write_set_props(paths, attrs, hidden, false, close, sheet, ctx);
-                }
-                // The question goes with its sheet ([`Explorer::close_props`]).
-                if !ex.sheet_up(sheet) {
-                    return ex.finish_set_props(paths.clone(), &paths, close, sheet, ctx);
-                }
-                let form = attr_form(
-                    &attrs,
-                    hidden,
-                    filesheet::Subject::Set { has_dir: true },
-                    &ex.dialog_text,
-                    ex.forms.fonts.size_px,
-                    ex.forms.text,
-                );
-                ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
-                    set: Some(paths),
-                    new_name: None,
-                    attrs,
-                    hidden,
-                    close,
-                    form,
-                }))
-            },
-        )
+        self.act(ctx, Action::reads(tr!("props-title")).of(sheet), work, move |ex, ask, ctx| {
+            if !ask {
+                return ex.write_set_props(paths, attrs, hidden, false, close, sheet, ctx);
+            }
+            // The question goes with its sheet ([`Explorer::close_props`]).
+            if !ex.sheet_up(sheet) {
+                return ex.finish_set_props(paths.clone(), &paths, close, sheet, ctx);
+            }
+            let form = attr_form(
+                &attrs,
+                hidden,
+                filesheet::Subject::Set { has_dir: true },
+                &ex.dialog_text,
+                ex.forms.fonts.size_px,
+                ex.forms.text,
+            );
+            ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
+                set: Some(paths),
+                new_name: None,
+                attrs,
+                hidden,
+                close,
+                form,
+            }))
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1381,7 +1343,7 @@ impl Explorer {
         };
         self.act_undoably(
             ctx,
-            Action::changes(tr!("props-write-set-props-properties")).of(sheet),
+            Action::changes(tr!("props-title")).of(sheet),
             work,
             move |ex, w, ctx| {
                 let Some(w) = w else {
@@ -1394,7 +1356,7 @@ impl Explorer {
                 let failed = w.failed.first().map(|(p, e)| change_failed_text(p, e));
                 let kept = reprisefs::rights::kept_box(&w.kept);
                 let tell = move |ex: &mut Explorer, ctx: &mut Ctx| {
-                    let title = tr!("props-write-set-props-properties");
+                    let title = tr!("props-title");
                     let failed = failed.map(|text| ex.message_over(Some(sheet), &title, text, ctx));
                     let kept =
                         kept.map(|(title, text)| ex.warning_over(Some(sheet), &title, text, ctx));
@@ -1447,7 +1409,7 @@ impl Explorer {
                 let was = was.to_vec();
                 self.act(
                     ctx,
-                    Action::reads(tr!("props-finish-set-props-properties")).of(target),
+                    Action::reads(tr!("props-title")).of(target),
                     work,
                     move |ex, items, ctx| {
                         ex.refresh_sheet(target, &was, SheetRead::Set(items, caption), ctx)
@@ -1505,18 +1467,13 @@ impl Explorer {
         };
         self.act_undoably(
             ctx,
-            Action::changes(tr!("props-write-props-properties")).of(sheet),
+            Action::changes(tr!("props-title")).of(sheet),
             work,
             move |ex, done, ctx| {
                 let (renamed, path, write, whole) = match done {
                     None => return Reply::none(),
                     Some(Err(text)) => {
-                        return ex.message_over(
-                            Some(sheet),
-                            &tr!("props-write-props-rename"),
-                            text,
-                            ctx,
-                        );
+                        return ex.message_over(Some(sheet), &tr!("rename-title"), text, ctx);
                     }
                     Some(Ok(done)) => done,
                 };
@@ -1590,8 +1547,7 @@ impl Explorer {
         };
         // Raised before the sheet is read again, which keeps its boxes.
         let text = change_failed_text(path, &reprisekit::ioerr::why(&e));
-        let shown =
-            self.message_over(Some(sheet), &tr!("props-attrs-written-properties"), text, ctx);
+        let shown = self.message_over(Some(sheet), &tr!("props-title"), text, ctx);
         shown.and(self.finish_props(path, was, false, sheet, ctx))
     }
 
@@ -1663,7 +1619,7 @@ impl Explorer {
         let was = vec![was.to_path_buf()];
         let sheet = self.act(
             ctx,
-            Action::reads(tr!("props-finish-props-properties")),
+            Action::reads(tr!("props-title")),
             work,
             move |ex, (glanced, name), ctx| match glanced {
                 Ok(g) => {

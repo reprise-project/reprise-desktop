@@ -374,10 +374,8 @@ impl Pending {
     /// The title of the box saying the prompt's files did not answer.
     fn failure_title(&self) -> String {
         match self {
-            Pending::Put(p) => (p.items.first()).map_or_else(
-                || tr!("fileops-asking-landed-paste"),
-                |it| it.op.failure_title().to_string(),
-            ),
+            Pending::Put(p) => (p.items.first())
+                .map_or_else(|| tr!("paste-title"), |it| it.op.failure_title().to_string()),
             Pending::Restore(_) => tr!("removing-poll-removal-error-restoring-file-or-folder"),
         }
     }
@@ -1061,14 +1059,9 @@ impl Explorer {
                 stillfile::write_pasted(&dir, &file, ext, secs)
             })
         };
-        self.act_undoably(
-            ctx,
-            Action::changes(tr!("fileops-write-pasted-paste")),
-            work,
-            move |ex, made, ctx| {
-                ex.item_made(&tr!("fileops-write-pasted-the-pasted-picture"), made, true, ctx)
-            },
-        )
+        self.act_undoably(ctx, Action::changes(tr!("paste-title")), work, move |ex, made, ctx| {
+            ex.item_made(&tr!("fileops-write-pasted-the-pasted-picture"), made, true, ctx)
+        })
     }
 
     /// Paste on the folder or launcher the item menu was opened on.
@@ -3169,7 +3162,7 @@ impl Explorer {
             (path, kept, seen)
         };
         let title = match sheet {
-            Some(_) => tr!("fileops-choose-program-for-properties"),
+            Some(_) => tr!("props-title"),
             None => tr!("dialogs-title-open-with"),
         };
         let action = Action { sheet, ..Action::reads(title) };

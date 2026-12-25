@@ -190,8 +190,7 @@ impl Explorer {
                 |told| tell_removal(&d.name, told, &mut notice),
             );
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                let title =
-                    tr!("volumes-eject-device-problem-ejecting-name", name = d.name.as_str());
+                let title = tr!("volumes-problem-ejecting", name = d.name.as_str());
                 match done {
                     Ok(()) => Reply::none(),
                     Err(e) if !force && e.may_be_in_use() => {
@@ -529,10 +528,8 @@ impl Explorer {
         let Some(udisks) = self.udisks.clone() else {
             return Reply::none();
         };
-        let title = tr!(
-            "volumes-eject-selected-problem-ejecting-name",
-            name = disk.map_or_else(|| v.name(None), |d| d.name())
-        );
+        let title =
+            tr!("volumes-problem-ejecting", name = disk.map_or_else(|| v.name(None), |d| d.name()));
         // A refusal no volume answers for names the drive when another of its volumes may be
         // the one in use.
         let mounted_on = |d: &Disk| {
@@ -631,11 +628,11 @@ impl Explorer {
             return Reply::none();
         }
         if !(self.volumes.volume(&picked.path)).is_some_and(|v| v.same_as(&picked)) {
-            return self.message_box(&tr!("volumes-relabel-rename"), drive_changed(), ctx);
+            return self.message_box(&tr!("rename-title"), drive_changed(), ctx);
         }
         if let Some(why) = refused_label(&picked.fs_type, &label) {
             self.open_relabel_box(i, picked, text, ctx);
-            return self.message_box(&tr!("volumes-relabel-rename"), why, ctx);
+            return self.message_box(&tr!("rename-title"), why, ctx);
         }
         self.write_label(picked, label, None, ctx)
     }
@@ -652,7 +649,7 @@ impl Explorer {
         close: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        let title = tr!("volumes-relabel-rename");
+        let title = tr!("rename-title");
         // An Apply before this one changed the label the sheet opened with, so the drive is
         // matched by what a label leaves alone.
         let now =
@@ -700,7 +697,7 @@ impl Explorer {
                     Err(e) => {
                         log::info!("explorer: relabelling {}: {e}", picked.path);
                         let text = relabel_failed_text(&name, &picked.fs_type, &e);
-                        let title = tr!("volumes-relabel-rename");
+                        let title = tr!("rename-title");
                         shown.and(ex.message_over(on.map(|(s, _)| s), &title, text, ctx))
                     }
                 }
