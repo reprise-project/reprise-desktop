@@ -1,3 +1,4 @@
+use super::layout::{desktop, dialog, form_box, grid, look_columns, look_rows, property_sheet};
 use super::{blurred_stripes, cued};
 use crate::interfaces;
 use reprisekit::classic::frame::{CaptionButton, Chrome, FrameGeometry, FrameState, Glow};
@@ -10,7 +11,7 @@ use reprisekit::interface::Interface;
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
-use reprisekit::theme::{Color, FontConfig, Theme};
+use reprisekit::theme::{Color, FontConfig, TextUnits, Theme};
 
 /// Three outputs, then greyed with output 3 copying 1, plus Identify's badge.
 pub fn render_monitors() -> Canvas {
@@ -65,26 +66,13 @@ pub fn render_end_session() -> Canvas {
         closed: endsession::Closed::None,
         room: None,
     };
-    let themes = interfaces::three_looks();
-    let base = TextRenderer::load(&Theme::default().fonts);
-    let (w, h) = endsession::client(
-        &fields,
-        &base,
-        Theme::default().fonts.size_px,
-        reprisekit::theme::TextUnits::ONE,
-    );
-    let mut c = Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + 20) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (i, theme) in themes.iter().enumerate() {
-        let text = TextRenderer::load(&theme.fonts);
-        let px = theme.fonts.size_px;
-        let (bw, bh) = endsession::client(&fields, &text, px, reprisekit::theme::TextUnits::ONE);
-        let f = endsession::form(&fields, &text, px, reprisekit::theme::TextUnits::ONE);
-        let mut box_c = Canvas::new(bw as u32, bh as u32);
-        endsession::draw(&mut box_c, &text, &theme.paint(), &f, px);
-        c.blit_canvas(10 + i as i32 * (w + 10), 10, &box_c);
-    }
-    c
+    look_columns(&interfaces::three_looks(), |theme, text| {
+        let (px, u) = (theme.fonts.size_px, TextUnits::ONE);
+        let f = endsession::form(&fields, text, px, u);
+        vec![dialog(theme, endsession::client(&fields, text, px, u), |c, p, px| {
+            endsession::draw(c, text, p, &f, px)
+        })]
+    })
 }
 
 /// The install sheet in each stage and for each kind of package.
@@ -150,33 +138,21 @@ pub fn render_install_sheet() -> Canvas {
             ..sheet(Stage::Done)
         },
     ];
-    let themes = interfaces::three_looks();
-    let w = installsheet::client(&stages[0]).0;
-    let h = (stages.iter().map(|s| installsheet::client(s).1).max()).unwrap_or(0);
-    let mut c = Canvas::new(
-        (stages.len() as i32 * (w + 10) + 10) as u32,
-        (themes.len() as i32 * (h + 10) + 10) as u32,
-    );
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (row, theme) in themes.iter().enumerate() {
-        let text = TextRenderer::load(&theme.fonts);
-        let px = theme.fonts.size_px;
-        for (col, s) in stages.iter().enumerate() {
-            let u = reprisekit::theme::TextUnits::ONE;
-            let f = installsheet::form(s, &text, px, u);
-            let mut sheet_c = Canvas::new(w as u32, h as u32);
-            installsheet::draw(&mut sheet_c, &text, &theme.paint(), &f, px);
-            let at = (10 + col as i32 * (w + 10), 10 + row as i32 * (h + 10));
-            c.blit_canvas(at.0, at.1, &sheet_c);
-        }
-    }
-    c
+    let h = stages.iter().map(|s| installsheet::client(s).1).max().unwrap_or(0);
+    look_rows(&interfaces::three_looks(), |theme, text| {
+        let one = |s: &Sheet| {
+            dialog(theme, (installsheet::client(s).0, h), |c, p, px| {
+                let f = installsheet::form(s, text, px, TextUnits::ONE);
+                installsheet::draw(c, text, p, &f, px)
+            })
+        };
+        stages.iter().map(one).collect()
+    })
 }
 
 /// Recycle Bin Properties on Global, then on a drive's tab.
 pub fn render_bin_sheet() -> Canvas {
     use reprisekit::controls::binsheet::{BinSheet, Drive, Rule, Settings};
-    use reprisekit::controls::propsheet;
     let drives = vec![
         Drive { key: "home".into(), label: "Local Disk (/home)".into(), size: 21_365_735_424 },
         Drive { key: "5A1F".into(), label: "STICK".into(), size: 7_999_999_999 },
@@ -194,31 +170,14 @@ pub fn render_bin_sheet() -> Canvas {
     let mut on_drive = BinSheet::new(apart, drives.clone());
     on_drive.sheet.open_tab(2);
     let sheets = [BinSheet::new(settings, drives), on_drive];
-    let themes = interfaces::three_looks();
-    let (w, h) = sheets[0].sheet.size;
-    let mut c = Canvas::new(
-        (sheets.len() as i32 * (w + 10) + 10) as u32,
-        (themes.len() as i32 * (h + 10) + 10) as u32,
-    );
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (row, theme) in themes.iter().enumerate() {
-        let text = TextRenderer::load(&theme.fonts);
-        let p = theme.paint();
-        for (col, s) in sheets.iter().enumerate() {
-            let mut sheet_c = Canvas::new(w as u32, h as u32);
-            sheet_c.fill_rect(sheet_c.bounds(), p.cs.button_face);
-            propsheet::draw(&mut sheet_c, &text, &p, &s.sheet, true, theme.fonts.size_px);
-            let at = (10 + col as i32 * (w + 10), 10 + row as i32 * (h + 10));
-            c.blit_canvas(at.0, at.1, &sheet_c);
-        }
-    }
-    c
+    look_rows(&interfaces::three_looks(), |theme, text| {
+        sheets.iter().map(|s| property_sheet(theme, text, &s.sheet)).collect()
+    })
 }
 
 /// General, View with every box flipped, and File Types.
 pub fn render_folder_sheet() -> Canvas {
     use reprisekit::controls::folderopts::{FolderSheet, Settings};
-    use reprisekit::controls::propsheet;
     let flipped = Settings {
         new_window: true,
         single_click: true,
@@ -236,25 +195,9 @@ pub fn render_folder_sheet() -> Canvas {
                 s
             })
             .collect();
-    let themes = interfaces::three_looks();
-    let (w, h) = sheets[0].sheet.size;
-    let mut c = Canvas::new(
-        (sheets.len() as i32 * (w + 10) + 10) as u32,
-        (themes.len() as i32 * (h + 10) + 10) as u32,
-    );
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (row, theme) in themes.iter().enumerate() {
-        let text = TextRenderer::load(&theme.fonts);
-        let p = theme.paint();
-        for (col, s) in sheets.iter().enumerate() {
-            let mut sheet_c = Canvas::new(w as u32, h as u32);
-            sheet_c.fill_rect(sheet_c.bounds(), p.cs.button_face);
-            propsheet::draw(&mut sheet_c, &text, &p, &s.sheet, true, theme.fonts.size_px);
-            let at = (10 + col as i32 * (w + 10), 10 + row as i32 * (h + 10));
-            c.blit_canvas(at.0, at.1, &sheet_c);
-        }
-    }
-    c
+    look_rows(&interfaces::three_looks(), |theme, text| {
+        sheets.iter().map(|s| property_sheet(theme, text, &s.sheet)).collect()
+    })
 }
 
 pub fn render_import_sheet() -> Canvas {
@@ -284,55 +227,30 @@ pub fn render_import_sheet() -> Canvas {
             Source { name: "Plasma".into(), lines: vec![line("Tap to click", "On", "Off", false)] },
         ]
     };
-    let themes = interfaces::three_looks();
-    let (w, h) = importsheet::CLIENT;
-    let mut c =
-        Canvas::new((2 * (w + 10) + 10) as u32, (themes.len() as i32 * (h + 10) + 10) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (row, theme) in themes.iter().enumerate() {
-        let text = TextRenderer::load(&theme.fonts);
-        let px = theme.fonts.size_px;
-        let mut asking = Sheet::new(sources(), &text, theme);
-        let space = form::Key::Space;
-        asking.list_key(&form::Key::Down, &text, theme);
-        asking.list_key(&space, &text, theme);
-        let mut done = Sheet::new(sources(), &text, theme);
-        done.done("Imported 6 GNOME settings.".into(), true, &text, theme);
-        for (col, s) in [asking, done].iter().enumerate() {
-            let mut sheet_c = Canvas::new(w as u32, h as u32);
-            importsheet::draw(&mut sheet_c, &text, &theme.paint(), s, px);
-            let at = (10 + col as i32 * (w + 10), 10 + row as i32 * (h + 10));
-            c.blit_canvas(at.0, at.1, &sheet_c);
-        }
-    }
-    c
+    look_rows(&interfaces::three_looks(), |theme, text| {
+        let mut asking = Sheet::new(sources(), text, theme);
+        asking.list_key(&form::Key::Down, text, theme);
+        asking.list_key(&form::Key::Space, text, theme);
+        let mut done = Sheet::new(sources(), text, theme);
+        done.done("Imported 6 GNOME settings.".into(), true, text, theme);
+        let one = |s: Sheet| {
+            dialog(theme, importsheet::CLIENT, |c, p, px| importsheet::draw(c, text, p, &s, px))
+        };
+        [asking, done].map(one).into()
+    })
 }
 
 pub fn render_location_prompt() -> Canvas {
     let mut icon = Canvas::new(32, 32);
     icon.fill_rect(Rect::new(4, 4, 24, 24), Color::rgb(52, 160, 80));
     let fields = locationprompt::Fields { program: "Maps".into(), icon: Some(icon) };
-    let themes = interfaces::three_looks();
-    let base = TextRenderer::load(&Theme::default().fonts);
-    let (w, h) = locationprompt::client(
-        &fields,
-        &base,
-        Theme::default().fonts.size_px,
-        reprisekit::theme::TextUnits::ONE,
-    );
-    let mut c = Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + 20) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (i, theme) in themes.iter().enumerate() {
-        let text = TextRenderer::load(&theme.fonts);
-        let px = theme.fonts.size_px;
-        let (bw, bh) =
-            locationprompt::client(&fields, &text, px, reprisekit::theme::TextUnits::ONE);
-        let f = locationprompt::form(&fields, &text, px, reprisekit::theme::TextUnits::ONE);
-        let mut box_c = Canvas::new(bw as u32, bh as u32);
-        locationprompt::draw(&mut box_c, &text, &theme.paint(), &f, px);
-        c.blit_canvas(10 + i as i32 * (w + 10), 10, &box_c);
-    }
-    c
+    look_columns(&interfaces::three_looks(), |theme, text| {
+        let (px, u) = (theme.fonts.size_px, TextUnits::ONE);
+        let f = locationprompt::form(&fields, text, px, u);
+        vec![dialog(theme, locationprompt::client(&fields, text, px, u), |c, p, px| {
+            locationprompt::draw(c, text, p, &f, px)
+        })]
+    })
 }
 
 /// Turn Off Computer, Log Off and the login screen's Turn off, in three schemes.
@@ -354,26 +272,15 @@ pub fn render_power_box() -> Canvas {
             })
         })
         .collect();
-    let text = TextRenderer::load(&Theme::default().fonts);
-    let px = Theme::default().fonts.size_px;
-    let u = reprisekit::theme::TextUnits::ONE;
-    let sizes: Vec<(i32, i32)> =
-        (boxes.iter()).map(|f| powerbox::client(f, &text, px, u, 1)).collect();
-    let w = sizes.iter().map(|s| s.0 + 10).sum::<i32>() + 10;
-    let h = sizes.iter().map(|s| s.1).max().unwrap_or(0) + 10;
-    let mut c = Canvas::new(w as u32, (themes.len() as i32 * h + 10) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (row, theme) in themes.iter().enumerate() {
-        let mut x = 10;
-        for (f, &(bw, bh)) in boxes.iter().zip(&sizes) {
-            let mut box_c = Canvas::new(bw as u32, bh as u32);
-            let form = powerbox::form(f, &text, px, u, 1);
-            powerbox::draw(&mut box_c, &text, &theme.paint(), &form, px);
-            c.blit_canvas(x, 10 + row as i32 * h, &box_c);
-            x += bw + 10;
-        }
-    }
-    c
+    look_rows(&themes, |theme, text| {
+        let (px, u) = (theme.fonts.size_px, TextUnits::ONE);
+        let one = |f: &powerbox::Fields| {
+            dialog(theme, powerbox::client(f, text, px, u, 1), |c, p, px| {
+                powerbox::draw(c, text, p, &powerbox::form(f, text, px, u, 1), px)
+            })
+        };
+        boxes.iter().map(one).collect()
+    })
 }
 
 /// Organize Favorites with an unreachable address picked, over Add Favorite.
@@ -391,25 +298,12 @@ pub fn render_favorites() -> Canvas {
     ];
     let organize = favorites::organize(&rows, Some(3));
     let add = namebox::NameBox::new("Projects").form;
-    let themes = interfaces::three_looks();
-    let (w, h) = favorites::CLIENT;
-    let add_h = namebox::CLIENT.1;
-    let mut c = Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + add_h + 30) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (i, theme) in themes.iter().enumerate() {
-        let text = TextRenderer::load(&theme.fonts);
-        let p = theme.paint();
-        let x = 10 + i as i32 * (w + 10);
-        for (f, (bw, bh), y) in
-            [(&organize, favorites::CLIENT, 10), (&add, namebox::CLIENT, h + 20)]
-        {
-            let mut box_c = Canvas::new(bw as u32, bh as u32);
-            box_c.fill_rect(box_c.bounds(), p.cs.button_face);
-            form::draw(&mut box_c, &text, &p, f, true, theme.fonts.size_px);
-            c.blit_canvas(x, y, &box_c);
-        }
-    }
-    c
+    look_columns(&interfaces::three_looks(), |theme, text| {
+        vec![
+            form_box(theme, text, favorites::CLIENT, &organize),
+            form_box(theme, text, namebox::CLIENT, &add),
+        ]
+    })
 }
 
 /// A form too tall for its client, scrolled to the top, then to the end.
@@ -445,39 +339,26 @@ pub fn render_form_scroll() -> Canvas {
         ])
     };
     let client = (220, 160);
-    let themes = interfaces::three_looks();
-    let mut c = Canvas::new(
-        (2 * (client.0 + 10) + 10) as u32,
-        (themes.len() as i32 * (client.1 + 10) + 10) as u32,
-    );
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (row, theme) in themes.iter().enumerate() {
-        let text = TextRenderer::load(&theme.fonts);
-        let p = theme.paint();
+    look_rows(&interfaces::three_looks(), |theme, text| {
         let mut f = built();
-        f.drawn_with(&p);
+        f.drawn_with(&theme.paint());
         let mut scroll = FormScroll::new(&["ok", "cancel"], as_built);
-        scroll.fit(&mut f, client, &text, theme.fonts.size_px);
-        for col in 0..2 {
-            if col == 1 {
-                scroll.wheel(&mut f, 100);
-            }
-            let mut box_c = Canvas::new(client.0 as u32, client.1 as u32);
-            box_c.fill_rect(box_c.bounds(), p.cs.button_face);
-            form::draw(&mut box_c, &text, &p, &f, true, theme.fonts.size_px);
-            scroll.draw(&mut box_c, &p, &f);
-            let at = (10 + col * (client.0 + 10), 10 + row as i32 * (client.1 + 10));
-            c.blit_canvas(at.0, at.1, &box_c);
-        }
-    }
-    c
+        scroll.fit(&mut f, client, text, theme.fonts.size_px);
+        let mut one = |by| {
+            scroll.wheel(&mut f, by);
+            dialog(theme, client, |c, p, px| {
+                form::draw(c, text, p, &f, true, px);
+                scroll.draw(c, p, &f);
+            })
+        };
+        vec![one(0), one(100)]
+    })
 }
 
 /// A wizard in a client cut short at 150% text: a middle page, then a last one.
 pub fn render_wizard_cut_short() -> Canvas {
     use reprisekit::controls::form::Item;
     use reprisekit::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
-    let themes = interfaces::three_looks();
     let page = |last: bool| {
         let body = INTERIOR_BODY;
         let items = (["a", "b", "c", "d", "e", "f", "g", "h"].into_iter().zip(0..))
@@ -497,28 +378,19 @@ pub fn render_wizard_cut_short() -> Canvas {
         };
         Wizard::new(header, items, false, last)
     };
-    let first = themes[0].with_form_text(150);
-    let client = (first.text.len(wizard::CLIENT.0), 464);
-    let mut c = Canvas::new(
-        (2 * (client.0 + 10) + 10) as u32,
-        (themes.len() as i32 * (client.1 + 10) + 10) as u32,
-    );
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (row, theme) in themes.iter().enumerate() {
-        let t = theme.with_form_text(150);
-        let text = TextRenderer::load(&t.fonts);
-        let p = t.paint();
-        for (col, last) in [false, true].into_iter().enumerate() {
+    let themes = interfaces::three_looks().map(|theme| theme.with_form_text(150));
+    let client = (themes[0].text.len(wizard::CLIENT.0), 464);
+    look_rows(&themes, |theme, text| {
+        let one = |last| {
             let mut w = page(last);
-            w.form.drawn_with(&p);
-            w.fit.fit(&mut w.form, client, &text, t.fonts.size_px);
-            let mut box_c = Canvas::new(client.0 as u32, client.1 as u32);
-            wizard::draw(&mut box_c, &text, &p, &w, true, t.fonts.size_px);
-            let at = (10 + col as i32 * (client.0 + 10), 10 + row as i32 * (client.1 + 10));
-            c.blit_canvas(at.0, at.1, &box_c);
-        }
-    }
-    c
+            w.form.drawn_with(&theme.paint());
+            w.fit.fit(&mut w.form, client, text, theme.fonts.size_px);
+            dialog(theme, client, |c, p, px| {
+                wizard::draw(c, text, p, &w, true, px);
+            })
+        };
+        [false, true].map(one).into()
+    })
 }
 
 /// The copy progress dialog in each look at `scale`, phase by phase.
@@ -748,19 +620,12 @@ pub fn render_about_system(pct: u32) -> Canvas {
         ],
     };
     let themes = interfaces::three_looks().map(|t| t.with_text_size(pct));
-    let (w, h) = themes[0].text.size(aboutbox::system_size(&system));
-    let mut c = Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + 20) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (i, theme) in themes.iter().enumerate() {
-        let text = TextRenderer::load(&theme.fonts);
+    let size = themes[0].text.size(aboutbox::system_size(&system));
+    look_columns(&themes, |theme, text| {
         let px = theme.fonts.size_px;
-        let built = aboutbox::system_form(&system, &text, theme.text.base_px(px), theme.text);
-        let mut box_c = Canvas::new(w as u32, h as u32);
-        box_c.fill_rect(box_c.bounds(), theme.colors.button_face);
-        form::draw(&mut box_c, &text, &theme.paint(), &built, true, px);
-        c.blit_canvas(10 + i as i32 * (w + 10), 10, &box_c);
-    }
-    c
+        let f = aboutbox::system_form(&system, text, theme.text.base_px(px), theme.text);
+        vec![form_box(theme, text, size, &f)]
+    })
 }
 
 /// In Details, sorted by Size twice: files first, largest first, then folders Z to A.
@@ -912,7 +777,6 @@ fn filedlg_command_y(theme: &Theme) -> i32 {
 
 /// On Tahoma Bold 14 pt, then with the family alone, then family and size.
 pub fn render_font_dialog(scale: i32) -> Canvas {
-    let themes = interfaces::three_looks();
     let families = ["Arial", "DejaVu Sans", "DejaVu Sans Mono", "Lucida Console", "Tahoma"]
         .map(String::from)
         .to_vec();
@@ -922,37 +786,27 @@ pub fn render_font_dialog(scale: i32) -> Canvas {
         antialias: true,
         ..FontConfig::default()
     });
-    let (w, h) = (fontdlg::CLIENT.0 * scale, fontdlg::CLIENT.1 * scale);
-    let mut c =
-        Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (3 * (h + 10) + 10) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (i, theme) in themes.iter().enumerate() {
-        let theme = theme.scaled(scale);
-        let text = TextRenderer::load(&theme.fonts);
-        let p = theme.paint();
-        let forms = [
-            fontdlg::form(&families, &pick),
-            fontdlg::family_form(&families, &pick.family),
-            fontdlg::size_form(&families, &pick.family, pick.size),
-        ];
-        for (row, f) in forms.iter().enumerate() {
-            let mut box_c = Canvas::new(w as u32, h as u32);
-            box_c.fill_rect(box_c.bounds(), p.cs.button_face);
+    let forms = [
+        fontdlg::form(&families, &pick),
+        fontdlg::family_form(&families, &pick.family),
+        fontdlg::size_form(&families, &pick.family, pick.size),
+    ];
+    let themes = interfaces::three_looks().map(|theme| theme.scaled(scale));
+    look_columns(&themes, |theme, text| {
+        let one = |(row, f): (usize, &form::Form)| {
             let s = fontdlg::Sample {
                 text: &sample,
                 bold: pick.style.bold() && row == 0,
                 px: fontdlg::px(pick.size) * scale as u32,
             };
-            fontdlg::draw(&mut box_c, &text, &p, f, theme.fonts.size_px, &s);
-            c.blit_canvas(10 + i as i32 * (w + 10), 10 + row as i32 * (h + 10), &box_c);
-        }
-    }
-    c
+            dialog(theme, fontdlg::CLIENT, |c, p, px| fontdlg::draw(c, text, p, f, px, &s))
+        };
+        forms.iter().enumerate().map(one).collect()
+    })
 }
 
 /// Page Setup over Print over Printing Preferences.
 pub fn render_print_dialogs(scale: i32) -> Canvas {
-    let themes = interfaces::three_looks();
     let setup = pagesetup::PageSetup {
         landscape: true,
         header: "&f".into(),
@@ -985,49 +839,27 @@ pub fn render_print_dialogs(scale: i32) -> Canvas {
         info: "Virtual PDF Printer".into(),
         ..Default::default()
     });
-    let (sw, sh) = pagesetup::CLIENT;
-    let (sw, sh) = (sw * scale, sh * scale);
-    let (pw, ph) = (printdlg::CLIENT.0 * scale, printdlg::CLIENT.1 * scale);
-    let (fw, fh) = (printprefs::CLIENT.0 * scale, printprefs::CLIENT.1 * scale);
-    let col = sw.max(pw).max(fw) + 10;
-    let mut c = Canvas::new((themes.len() as i32 * col + 10) as u32, (sh + ph + fh + 40) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (i, theme) in themes.iter().enumerate() {
-        let theme = theme.scaled(scale);
-        let text = TextRenderer::load(&theme.fonts);
-        let p = theme.paint();
-        let px = theme.fonts.size_px;
-        let mut setup_c = Canvas::new(sw as u32, sh as u32);
-        setup_c.fill_rect(setup_c.bounds(), p.cs.button_face);
-        pagesetup::draw(
-            &mut setup_c,
-            &text,
-            &p,
-            &pagesetup::form(&setup, pagesetup::Kind::Text),
-            px,
-        );
-        c.blit_canvas(10 + i as i32 * col, 10, &setup_c);
-        let mut print_c = Canvas::new(pw as u32, ph as u32);
-        print_c.fill_rect(print_c.bounds(), p.cs.button_face);
-        let f = printdlg::form(Some(&dests), 0, 4);
-        form::draw(&mut print_c, &text, &p, &f, true, px);
-        c.blit_canvas(10 + i as i32 * col, sh + 20, &print_c);
-        let mut prefs_c = Canvas::new(fw as u32, fh as u32);
-        prefs_c.fill_rect(prefs_c.bounds(), p.cs.button_face);
-        form::draw(&mut prefs_c, &text, &p, &prefs.form(), true, px);
-        c.blit_canvas(10 + i as i32 * col, sh + ph + 30, &prefs_c);
-    }
-    c
+    let forms = [
+        (pagesetup::form(&setup, pagesetup::Kind::Text), pagesetup::CLIENT),
+        (printdlg::form(Some(&dests), 0, 4), printdlg::CLIENT),
+        (prefs.form(), printprefs::CLIENT),
+    ];
+    let themes = interfaces::three_looks().map(|theme| theme.scaled(scale));
+    look_columns(&themes, |theme, text| {
+        let one = |(i, (f, client)): (usize, &(form::Form, (i32, i32)))| {
+            dialog(theme, *client, |c, p, px| match i {
+                0 => pagesetup::draw(c, text, p, f, px),
+                _ => form::draw(c, text, p, f, true, px),
+            })
+        };
+        forms.iter().enumerate().map(one).collect()
+    })
 }
 
 /// Page 2 of 3 of a text with a header and footer.
 pub fn render_print_preview(scale: i32) -> Canvas {
-    let themes = interfaces::three_looks();
     let a4 = (21000, 29700);
     let (w, h) = printpreview::CLIENT;
-    let col = w + 10;
-    let mut c = Canvas::with_scale((themes.len() as i32 * col + 10) as u32, (h + 20) as u32, scale);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     let mut page = Canvas::new(2480, 3508);
     page.fill_rect(page.bounds(), Color::rgb(255, 255, 255));
     let ink = Color::rgb(0, 0, 0);
@@ -1037,9 +869,8 @@ pub fn render_print_preview(scale: i32) -> Canvas {
         page.fill_rect(Rect::new(236, 236 + row * 68, len, 40), ink);
     }
     page.fill_rect(Rect::new(1140, 3360, 200, 40), ink);
-    for (i, theme) in themes.iter().enumerate() {
-        let mut theme = theme.clone();
-        theme.look = theme.look.at_scale(scale);
+    let looks = interfaces::three_looks().map(|theme| {
+        let theme = Theme { look: theme.look.at_scale(scale), ..theme };
         let text = TextRenderer::load(&theme.fonts);
         let p = theme.paint();
         let mut pv = printpreview::Preview::new(a4);
@@ -1056,9 +887,9 @@ pub fn render_print_preview(scale: i32) -> Canvas {
         let mut win = Canvas::with_scale(w as u32, h as u32, scale);
         win.fill_rect(win.bounds(), p.cs.button_face);
         printpreview::draw(&mut win, &text, &p, &pv, &lay, theme.fonts.size_px);
-        c.blit_canvas(10 + i as i32 * col, 10, &win);
-    }
-    c
+        win
+    });
+    grid(desktop, 10 * scale, &[looks.into()])
 }
 
 /// Choose Details with widths, and the plain column picker.
@@ -1078,23 +909,10 @@ pub fn render_column_pick() -> Canvas {
     let mut sized = columnpick::ColumnPick::new("Pick the details this folder shows.", rows(true));
     sized.select(3);
     let plain = columnpick::ColumnPick::new("Pick the columns.", rows(false));
-    let themes = interfaces::three_looks();
-    let (w, h) = columnpick::client(true);
-    let plain_h = columnpick::client(false).1;
-    let mut c =
-        Canvas::new((themes.len() as i32 * (w + 10) + 10) as u32, (h + plain_h + 30) as u32);
-    c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
-    for (i, theme) in themes.iter().enumerate() {
-        let text = TextRenderer::load(&theme.fonts);
-        let p = theme.paint();
-        let x = 10 + i as i32 * (w + 10);
-        for (f, widths, y) in [(&sized.form, true, 10), (&plain.form, false, h + 20)] {
-            let (bw, bh) = columnpick::client(widths);
-            let mut box_c = Canvas::new(bw as u32, bh as u32);
-            box_c.fill_rect(box_c.bounds(), p.cs.button_face);
-            form::draw(&mut box_c, &text, &p, f, true, theme.fonts.size_px);
-            c.blit_canvas(x, y, &box_c);
-        }
-    }
-    c
+    look_columns(&interfaces::three_looks(), |theme, text| {
+        vec![
+            form_box(theme, text, columnpick::client(true), &sized.form),
+            form_box(theme, text, columnpick::client(false), &plain.form),
+        ]
+    })
 }

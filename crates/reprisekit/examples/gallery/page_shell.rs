@@ -1,4 +1,5 @@
 use super::cued;
+use super::layout::{form_box, property_sheet};
 use super::page::swatch16;
 use super::popups::{LONG_DEVICE, display_lines, display_panel};
 use reprisekit::art::signalbars;
@@ -12,7 +13,7 @@ use reprisekit::classic::widgets::{ROW_H, draw_edit};
 use reprisekit::classic::{indicator, snapframe};
 use reprisekit::controls::form::{self, Control, Item};
 use reprisekit::controls::menu::MenuItem;
-use reprisekit::controls::propsheet::{self, PropSheet};
+use reprisekit::controls::propsheet::PropSheet;
 use reprisekit::controls::statusbar::{self, Panel, StatusBar};
 use reprisekit::controls::treeview::{self, Node, TreeView};
 use reprisekit::controls::{
@@ -447,15 +448,9 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let (page, height) =
             filesheet::general_page(&filesheet::rows(&facts), "readme.txt", None, None);
         let general = PropSheet::new(&["General"], vec![page], (filesheet::SHEET_W, height));
-        let (gw, gh) = general.size;
-        let mut general_c = Canvas::new(gw as u32, gh as u32);
-        general_c.fill_rect(general_c.bounds(), cs.button_face);
-        propsheet::draw(&mut general_c, text, &p, &general, true, px);
-        c.blit_canvas(10, 4120, &general_c);
+        c.blit_canvas(10, 4120, &property_sheet(theme, text, &general));
 
         let (aw, ah) = filesheet::ATTR_SIZE;
-        let mut attr_c = Canvas::new(aw as u32, ah as u32);
-        attr_c.fill_rect(attr_c.bounds(), cs.button_face);
         let attr = filesheet::attr_form(
             "set read-only",
             filesheet::Subject::Folder,
@@ -463,8 +458,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             px,
             reprisekit::theme::TextUnits::ONE,
         );
-        form::draw(&mut attr_c, text, &p, &attr, true, px);
-        c.blit_canvas(400, 4120, &attr_c);
+        c.blit_canvas(400, 4120, &form_box(theme, text, (aw, ah), &attr));
 
         for (x, is_dir) in [(10, true), (400, false)] {
             let subject = filesheet::Subject::single(is_dir);

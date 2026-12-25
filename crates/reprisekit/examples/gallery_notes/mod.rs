@@ -1,14 +1,14 @@
 //! Sticky notes in every colour, the first with its New button lit, the second with Delete held.
 
 use crate::interfaces;
+use crate::layout::label;
 use reprisekit::controls::multiedit::{self, MultiEdit, View};
 use reprisekit::controls::stickynote::{self, Colour, Part, Strip};
 use reprisekit::interface::Interface;
 use reprisekit::paint::Paint;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{Align, TextRenderer};
+use reprisekit::text::TextRenderer;
 use reprisekit::textedit::Caret;
-use reprisekit::theme::{Color, FontConfig};
 
 const NOTE: (i32, i32) = (150, 110);
 
@@ -18,18 +18,9 @@ pub fn render(s: i32) -> Canvas {
     let (w, h) =
         (label_w + Colour::ALL.len() as i32 * (NOTE.0 + 10), looks.len() as i32 * (NOTE.1 + 10));
     let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
     for (i, look) in looks.into_iter().enumerate() {
         let y = i as i32 * (NOTE.1 + 10);
-        head.draw(
-            &mut c,
-            Rect::new(4, y + 4, label_w - 8, 16).scaled(s),
-            &format!("{look:?}"),
-            true,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            Align::Left,
-            11 * s as u32,
-        );
+        label(&mut c, s, Rect::new(4, y + 4, label_w - 8, 16), &format!("{look:?}"));
         let mut theme = interfaces::theme_for(look);
         theme.look = theme.look.at_scale(s);
         let text = TextRenderer::load(&theme.fonts);

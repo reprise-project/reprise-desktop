@@ -2,11 +2,12 @@
 //! is the Tahoma `REPRISE_TEST_FONTS` holds; without it the wells stay empty.
 
 use crate::interfaces;
+use crate::layout::{dialog, named_rows};
 use reprisekit::controls::fontview::{self, Install};
-use reprisekit::raster::{Canvas, Rect};
+use reprisekit::raster::Canvas;
+use reprisekit::text::TextRenderer;
 use reprisekit::text::fontfile::{self, FaceNames};
-use reprisekit::text::{Align, TextRenderer};
-use reprisekit::theme::{Color, FontConfig, Theme};
+use reprisekit::theme::Theme;
 
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
@@ -38,30 +39,12 @@ pub fn render(s: i32) -> Canvas {
     });
     let forms =
         [fontview::form(&faces, 0, &Install::No), fontview::form(&collection, 1, &Install::System)];
-    let (cw, ch) = fontview::CLIENT;
-    let looks = looks();
-    let label_w = 90;
-    let (w, h) = (label_w + forms.len() as i32 * (cw + 10), looks.len() as i32 * (ch + 10));
-    let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
-    for (i, (name, base)) in looks.iter().enumerate() {
-        let y = i as i32 * (ch + 10);
-        head.draw(
-            &mut c,
-            Rect::new(4, y + 4, label_w - 8, 16).scaled(s),
-            name,
-            true,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            Align::Left,
-            11 * s as u32,
-        );
-        let theme = base.scaled(s);
-        let text = TextRenderer::load(&theme.fonts);
-        for (j, f) in forms.iter().enumerate() {
-            let mut d = Canvas::new((cw * s) as u32, (ch * s) as u32);
-            fontview::draw(&mut d, &theme.paint(), &text, theme.fonts.size_px, f, sample.as_ref());
-            c.blit_canvas((label_w + j as i32 * (cw + 10)) * s, y * s, &d);
-        }
-    }
-    c
+    named_rows(s, 90, &looks(), |theme, text| {
+        let one = |f| {
+            dialog(theme, fontview::CLIENT, |c, p, px| {
+                fontview::draw(c, p, text, px, f, sample.as_ref())
+            })
+        };
+        forms.iter().map(one).collect()
+    })
 }

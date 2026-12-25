@@ -1,11 +1,11 @@
 //! The Remote Desktop password section of an account's Password page in each state.
 
 use crate::interfaces;
-use reprisekit::controls::form::{self, Form};
+use crate::layout::{form_box, named_rows};
+use reprisekit::controls::form::Form;
 use reprisekit::controls::remotepassword::{self, Access, Answer, Facts, Manager};
-use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{Align, TextRenderer};
-use reprisekit::theme::{Color, FontConfig, Theme};
+use reprisekit::raster::Canvas;
+use reprisekit::theme::Theme;
 
 /// The width of an account sheet's page inside its margins.
 const W: i32 = 366;
@@ -55,32 +55,7 @@ pub fn render(s: i32) -> Canvas {
             (Form::new(items), bottom + M)
         })
         .collect();
-    let looks = looks();
-    let label_w = 90;
-    let row_h = forms.iter().map(|f| f.1).max().unwrap_or(0) + 10;
-    let (w, h) = (label_w + forms.len() as i32 * (W + 2 * M + 10), looks.len() as i32 * row_h);
-    let mut c = super::blurred_stripes(w * s, h * s);
-    let head = TextRenderer::load(&FontConfig::default());
-    for (i, (name, base)) in looks.iter().enumerate() {
-        let y = i as i32 * row_h;
-        head.draw(
-            &mut c,
-            Rect::new(4, y + 4, label_w - 8, 16).scaled(s),
-            name,
-            true,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            Align::Left,
-            11 * s as u32,
-        );
-        let theme = base.scaled(s);
-        let text = TextRenderer::load(&theme.fonts);
-        let p = theme.paint();
-        for (j, (f, bottom)) in forms.iter().enumerate() {
-            let mut d = Canvas::new(((W + 2 * M) * s) as u32, (bottom * s) as u32);
-            d.fill_rect(d.bounds(), p.cs.button_face);
-            form::draw(&mut d, &text, &p, f, true, theme.fonts.size_px);
-            c.blit_canvas((label_w + j as i32 * (W + 2 * M + 10)) * s, y * s, &d);
-        }
-    }
-    c
+    named_rows(s, 90, &looks(), |theme, text| {
+        forms.iter().map(|(f, h)| form_box(theme, text, (W + 2 * M, *h), f)).collect()
+    })
 }
