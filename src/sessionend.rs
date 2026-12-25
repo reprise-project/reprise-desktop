@@ -107,7 +107,6 @@ pub struct Ending {
     password: Password,
     /// The windows to ask that are not asked to close yet ([`ask_windows`]).
     unasked: Vec<WindowId>,
-    drawn_from: Option<DrawnFrom>,
     parting: Parting,
 }
 
@@ -418,7 +417,6 @@ fn start(
         stage: Stage::Idle,
         password,
         unasked: Vec::new(),
-        drawn_from: None,
         parting: Parting { own_first: !ask_portal || no_reports, ..Parting::default() },
     });
     feed(state, Event::Start { critical });
@@ -2258,30 +2256,6 @@ fn show_row(state: &mut State, row: usize) {
     }
 }
 
-/// What the open prompt's rows were drawn from: while none of it changes, they stand. The rows
-/// also name apps from `app_index`, so [`apps_indexed`] forgets it.
-#[derive(PartialEq)]
-struct DrawnFrom {
-    goal: Goal,
-    critical: bool,
-    unchecked: bool,
-    recording: bool,
-    holders: Vec<Holder>,
-    reasons: Vec<Holder>,
-    programs: Vec<Program>,
-    questions: Vec<WindowId>,
-    /// The box a program has up that this one stands beside, and its size.
-    beside: Option<(WindowId, (i32, i32))>,
-    closed: Closed,
-}
-
-/// A new `app_index` landed: the open prompt names its holders again on the next tick.
-pub fn apps_indexed(state: &mut State) {
-    if let Some(e) = state.ending.as_mut() {
-        e.drawn_from = None;
-    }
-}
-
 /// Whether programs closed because `e` asked them to, and what its Cancel does for them.
 fn closed(state: &State, e: &Ending) -> Closed {
     let any = (e.parting.asked.iter()).any(|a| crate::session::closed(state, a.back.window));
@@ -2305,38 +2279,16 @@ fn sync_prompt(state: &mut State) {
         return;
     }
     let questions = questions(state, e);
-    // Also a Save As the user opened to save what a row lists.
+    // The box a program has up that this one stands beside, and its size; also a Save As the user
+    // opened to save what a row lists.
     let beside = (state.focused.filter(|&w| state.owner(w).is_some()))
         .or(questions.last().copied())
         .and_then(|w| Some((w, state.win(w)?.geom.total)));
-    let from = DrawnFrom {
-        goal: e.goal,
-        critical: e.stage.critical(),
-        unchecked: unchecked_asking(e),
-        recording: crate::screenrecord::finishing(state),
-        holders: holding_now(e),
-        reasons: e.reasons.clone(),
-        programs: listed_programs(state, e),
-        questions,
-        beside,
-        closed: closed(state, e),
-    };
-    if e.drawn_from.as_ref() == Some(&from) && prompt_index(state).is_some() {
-        return;
-    }
-    let DrawnFrom {
-        goal,
-        critical,
-        unchecked,
-        recording,
-        ref holders,
-        ref programs,
-        ref questions,
-        closed,
-        ..
-    } = from;
+    let (goal, critical, unchecked) = (e.goal, e.stage.critical(), unchecked_asking(e));
+    let programs = listed_programs(state, e);
+    let closed = closed(state, e);
     let question = questions.last().copied();
-    let room = room_for(state, beside.map(|(w, _)| w), programs);
+    let room = room_for(state, beside.map(|(w, _)| w), &programs);
     let apps = &state.app_index;
     let name_of = |app_id: &str| {
         if app_id.is_empty() {
@@ -2344,7 +2296,7 @@ fn sync_prompt(state: &mut State) {
         }
         reprisefs::apps::app_name(apps, app_id)
     };
-    let mut rows = rows(programs, holders, name_of);
+    let mut rows = rows(&programs, &holding_now(e), name_of);
     if unchecked {
         let guess = tr!("pow-unchecked");
         // The first rows are `programs`, in order.
@@ -2356,14 +2308,14 @@ fn sync_prompt(state: &mut State) {
         }
     }
     // The first rows are `programs`, in order.
-    for (r, p) in rows.iter_mut().zip(programs) {
-        if r.reason.is_empty() && question_of(state, questions, p.pid).is_some() {
+    for (r, p) in rows.iter_mut().zip(&programs) {
+        if r.reason.is_empty() && question_of(state, &questions, p.pid).is_some() {
             r.reason = tr!("pow-asking");
         }
     }
     let mut fields =
         endsession::Fields { goal, rows, icon: None, critical, unchecked, closed, room: None };
-    if recording {
+    if crate::screenrecord::finishing(state) {
         fields.rows.push(Row {
             name: tr!("pow-screen-recording"),
             reason: tr!("pow-screen-recording-reason"),
@@ -2377,7 +2329,6 @@ fn sync_prompt(state: &mut State) {
         e.parting.clear_of = beside;
         gained = listed.iter().any(|p| !e.listed.contains(p));
         e.listed = listed;
-        e.drawn_from = Some(from);
     }
     match prompt_index(state) {
         Some(i)
@@ -2766,7 +2717,6 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
-            drawn_from: None,
             parting: Parting::default(),
         });
         sync_prompt(&mut h.state);
@@ -2867,7 +2817,6 @@ mod tests {
             stage: closing(machine::Mode::Waiting),
             password: Password::Yes,
             unasked: Vec::new(),
-            drawn_from: None,
             parting: Parting::default(),
         });
         begin(&mut h.state, Goal::TurnOff, Some("true".into()), Origin::Desktop);
@@ -2897,7 +2846,6 @@ mod tests {
             stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: Vec::new(),
-            drawn_from: None,
             parting: Parting::default(),
         });
         begin_into(&mut h.state, "true".into(), target_b(), Updates::Leave);
@@ -3010,7 +2958,6 @@ mod tests {
             stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: Vec::new(),
-            drawn_from: None,
             parting: Parting::default(),
         });
         let open = dialogs(&h);
@@ -3063,7 +3010,6 @@ mod tests {
             stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: Vec::new(),
-            drawn_from: None,
             parting: Parting::default(),
         });
         let open = dialogs(&h);
@@ -3531,7 +3477,6 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
-            drawn_from: None,
             parting: Parting::default(),
         });
         sync_prompt(&mut h.state);
@@ -3623,7 +3568,6 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
-            drawn_from: None,
             parting: Parting::default(),
         });
         sync_prompt(&mut h.state);
@@ -3658,7 +3602,6 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
-            drawn_from: None,
             parting: Parting::default(),
         });
         for _ in 0..3 {
@@ -3694,7 +3637,6 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
-            drawn_from: None,
             parting: Parting::default(),
         });
         sync_prompt(&mut h.state);
@@ -3932,7 +3874,6 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: Vec::new(),
-            drawn_from: None,
             parting: Parting::default(),
         });
         tick(&mut h.state);
@@ -3978,7 +3919,6 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked: vec![w],
-            drawn_from: None,
             parting: Parting::default(),
         });
         ask_windows(&mut h.state);
@@ -4030,7 +3970,6 @@ mod tests {
             stage: closing(machine::Mode::Prompted),
             password: Password::No,
             unasked,
-            drawn_from: None,
             parting: Parting::default(),
         });
         ask_windows(&mut h.state);
@@ -4068,7 +4007,6 @@ mod tests {
             stage: closing(machine::Mode::Waiting),
             password: Password::No,
             unasked: vec![notepad.id, save.id, find.id],
-            drawn_from: None,
             parting: Parting::default(),
         });
         ask_windows(&mut h.state);
@@ -4294,7 +4232,6 @@ mod tests {
             stage: Stage::Idle,
             password: Password::No,
             unasked: Vec::new(),
-            drawn_from: None,
             parting: Parting::default(),
         });
         feed(&mut h.state, Event::Start { critical: false });
@@ -6188,58 +6125,6 @@ mod tests {
         }
         let text = reason(Act::TurnOff, &Refused::Held(logind));
         assert_eq!(text.lines().count(), 2, "one line for the holder: {text:?}");
-    }
-
-    #[test]
-    fn a_tick_with_an_unchanged_report_keeps_the_rows() {
-        let mut h = crate::harness::Harness::new();
-        h.output("TEST-1", 1024, 768);
-        h.state.ending = Some(Ending {
-            goal: Goal::TurnOff,
-            cmd: None,
-            into: None,
-            updates: Updates::Leave,
-            holders: Some(vec![holder("backup", "Copying", true)]),
-            overridden: Vec::new(),
-            listed: Vec::new(),
-            rows_added: None,
-            reasons: Vec::new(),
-            poll: None,
-            timer: None,
-            reports: None,
-            stage: closing(machine::Mode::Prompted),
-            password: Password::No,
-            unasked: Vec::new(),
-            drawn_from: None,
-            parting: Parting::default(),
-        });
-        let row = |name: &str, reason: &str| Row { name: name.into(), reason: reason.into() };
-        let shows = |h: &mut crate::harness::Harness, r: Row| {
-            let i = prompt_index(&h.state).expect("the prompt");
-            let form = h.state.dialogs.views[i].dialog.end_session_form().unwrap();
-            endsession::set_rows(form, &[r]) == Refill::Same
-        };
-        tick(&mut h.state);
-        assert!(shows(&mut h, row("backup", "Copying")));
-        assert!(!shows(&mut h, row("stand-in", "")));
-        tick(&mut h.state);
-        assert!(shows(&mut h, row("stand-in", "")), "the rows were not rebuilt");
-        h.state.ending.as_mut().unwrap().holders =
-            Some(vec![holder("org.example.Backup", "Copying the photos", false)]);
-        tick(&mut h.state);
-        assert!(
-            shows(&mut h, row("org.example.Backup", "Copying the photos")),
-            "a new report is shown"
-        );
-        let text = "[Desktop Entry]\nType=Application\nName=Backup\nExec=backup\n";
-        let id = "org.example.Backup.desktop".parse().expect("an id");
-        let entry = reprisefs::apps::parse_desktop(text, &id).expect("Backup");
-        crate::appindex::indexed(&mut h.state, vec![entry]);
-        tick(&mut h.state);
-        assert!(
-            shows(&mut h, row("Backup", "Copying the photos")),
-            "a new app index names the holder"
-        );
     }
 
     #[test]

@@ -254,7 +254,6 @@ pub(crate) fn indexed(state: &mut State, apps: Vec<reprisefs::apps::AppEntry>) {
     (state.icons).read_files_again(apps.iter().filter_map(|a| a.icon.as_deref()));
     state.app_index = apps;
     state.bar_shared.pin_apps.clear();
-    crate::sessionend::apps_indexed(state);
     crate::tray::send_apps(state);
     state.session.owe();
     state.launcher_index_changed();
