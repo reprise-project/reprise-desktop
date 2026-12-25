@@ -83,39 +83,21 @@ struct Shell {
     eventfd: RawFd,
     pads: crate::tabletpad::Shared,
     programs: Arc<Mutex<Programs>>,
-    responding: Arc<Mutex<Responding>>,
+    ending: Ending,
     host_only: HostOnly,
 }
 
-/// The bus names following `NotRespondingChanged`, and the windows it last named.
-#[derive(Default)]
-struct Responding {
-    watchers: HashSet<String>,
-    hung: Vec<reprisebus::tray::Hung>,
-    /// The bus names whose End Task closed windows without End Program.
-    ending: HashSet<String>,
-}
-
-impl Responding {
-    /// `sender` follows the list: whether it is the first.
-    fn watch(&mut self, sender: &str) -> bool {
-        self.watchers.insert(sender.to_string()) && self.watchers.len() == 1
-    }
-
-    /// Whether `name` was the last to follow the list.
-    fn left(&mut self, name: &str) -> bool {
-        self.watchers.remove(name) && self.watchers.is_empty()
-    }
-
-    /// Returns the sender's name, noted so its leaving is told.
-    fn ending(&mut self, hdr: &Header<'_>) -> Option<String> {
-        let name = hdr.sender()?.to_string();
-        self.ending.insert(name.clone());
-        Some(name)
-    }
-}
+/// The bus names whose End Task closed windows without End Program.
+type Ending = Arc<Mutex<HashSet<String>>>;
 
 impl Shell {
+    /// Returns the sender's name, noted so its leaving is told.
+    fn ending(&self, hdr: &Header<'_>) -> Option<String> {
+        let name = hdr.sender()?.to_string();
+        lock(&self.ending).insert(name.clone());
+        Some(name)
+    }
+
     /// For `CloseWindows`: asks each window of `pids` to close.
     async fn windows_of(
         &self,
@@ -125,7 +107,7 @@ impl Shell {
     ) -> zbus::fdo::Result<u32> {
         self.host_only.check(conn, hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        let caller = lock(&self.responding).ending(hdr);
+        let caller = self.ending(hdr);
         let ev = TrayEvent::WindowsOf { pids, caller, reply };
         emit(&self.events, self.eventfd, ev);
         Ok(answer.recv().await.unwrap_or(0))
@@ -156,8 +138,7 @@ impl Shell {
     ) -> zbus::fdo::Result<bool> {
         self.host_only.check(conn, hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        let caller =
-            (act == WindowAct::EndTask).then(|| lock(&self.responding).ending(hdr)).flatten();
+        let caller = (act == WindowAct::EndTask).then(|| self.ending(hdr)).flatten();
         let ev = TrayEvent::OnWindow { id, act, caller, reply };
         emit(&self.events, self.eventfd, ev);
         Ok(answer.recv().await.unwrap_or(false))
@@ -528,29 +509,6 @@ impl Shell {
         self.host_only.check(conn, &hdr).await?;
         Ok(lock(&self.programs).0.clone())
     }
-
-    /// The windows not answering pings now. Until the caller leaves the bus, every window is
-    /// pinged now and then and `NotRespondingChanged` follows the list.
-    async fn watch_responding(
-        &self,
-        #[zbus(connection)] conn: &Connection,
-        #[zbus(header)] hdr: Header<'_>,
-    ) -> zbus::fdo::Result<Vec<reprisebus::tray::Hung>> {
-        self.host_only.check(conn, &hdr).await?;
-        let mut r = lock(&self.responding);
-        if let Some(sender) = hdr.sender()
-            && r.watch(sender)
-        {
-            emit(&self.events, self.eventfd, TrayEvent::WatchResponding(true));
-        }
-        Ok(r.hung.clone())
-    }
-
-    #[zbus(signal)]
-    async fn not_responding_changed(
-        emitter: &SignalEmitter<'_>,
-        windows: &[reprisebus::tray::Hung],
-    ) -> zbus::Result<()>;
 }
 
 /// The pid of the caller when it runs one of `programs`, else `AccessDenied` saying `refused`.
@@ -706,7 +664,7 @@ struct Loop {
     senders: Arc<Mutex<Senders>>,
     programs: Arc<Mutex<Programs>>,
     launchers: Launchers,
-    responding: Arc<Mutex<Responding>>,
+    ending: Ending,
     identities: Arc<Identities>,
     apps: Apps,
     /// Our names another connection took: the connection, by name.
@@ -1014,14 +972,6 @@ impl Loop {
                 }
                 lock(&self.senders).0.remove(&id);
             }
-            TrayCommand::NotResponding(hung) => {
-                lock(&self.responding).hung = hung.clone();
-                let shell =
-                    (self.conn.object_server()).interface::<_, Shell>(reprisebus::tray::PATH).await;
-                if let Ok(iface) = shell {
-                    let _ = Shell::not_responding_changed(iface.signal_emitter(), &hung).await;
-                }
-            }
             TrayCommand::Locked(locked) => {
                 self.screensaver.set_active(locked);
                 for path in SCREENSAVER_PATHS {
@@ -1155,10 +1105,7 @@ impl Loop {
         if lock(&self.launchers).remove(name).is_some() {
             self.emit(TrayEvent::Launcher(launcherentry::Msg::Gone(name.to_string())));
         }
-        if lock(&self.responding).left(name) {
-            self.emit(TrayEvent::WatchResponding(false));
-        }
-        if lock(&self.responding).ending.remove(name) {
+        if lock(&self.ending).remove(name) {
             self.emit(TrayEvent::EndTaskCallerLeft(name.to_string()));
         }
         let dropped = self.screensaver.update(|h| h.forget(name));
@@ -1174,10 +1121,7 @@ impl Loop {
         let mut names: HashSet<String> = self.screensaver.holders().into_iter().collect();
         names.extend(lock(&self.senders).0.values().map(|s| s.0.clone()));
         names.extend(lock(&self.launchers).keys().cloned());
-        {
-            let r = lock(&self.responding);
-            names.extend(r.watchers.iter().chain(&r.ending).cloned());
-        }
+        names.extend(lock(&self.ending).iter().cloned());
         for name in names {
             if !same_bus || reprisebus::on_bus(&self.conn, &name).await == Some(false) {
                 self.left(&name).await;
@@ -1350,7 +1294,7 @@ struct Kept {
     senders: Arc<Mutex<Senders>>,
     programs: Arc<Mutex<Programs>>,
     launchers: Launchers,
-    responding: Arc<Mutex<Responding>>,
+    ending: Ending,
     identities: Arc<Identities>,
     apps: Apps,
     screensaver: screensaver::Shared,
@@ -1462,7 +1406,6 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
             log::warn!("settings portal: {SETTINGS_NAME}: {e}; dark mode stays unknown to portals")
         }
     }
-    let responding = kept.responding.clone();
     conn.object_server()
         .at(
             reprisebus::tray::PATH,
@@ -1471,7 +1414,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
                 eventfd,
                 pads: kept.pads.clone(),
                 programs: kept.programs.clone(),
-                responding: responding.clone(),
+                ending: kept.ending.clone(),
                 host_only: HostOnly::default(),
             },
         )
@@ -1544,7 +1487,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         senders,
         programs: kept.programs.clone(),
         launchers: kept.launchers.clone(),
-        responding,
+        ending: kept.ending.clone(),
         identities,
         apps: kept.apps.clone(),
         taken: HashMap::new(),
@@ -1628,7 +1571,7 @@ pub fn start(
                 senders: Arc::default(),
                 programs: Arc::default(),
                 launchers: Arc::default(),
-                responding: Arc::default(),
+                ending: Arc::default(),
                 identities: Arc::default(),
                 apps: Arc::new(Mutex::new(Arc::from([]))),
                 screensaver: screensaver::Shared::new(events, fd),

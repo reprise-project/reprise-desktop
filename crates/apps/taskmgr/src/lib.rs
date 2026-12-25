@@ -50,7 +50,7 @@ use repriseapp::{
 };
 use reprisebus::instance::{self, Claim};
 use reprisebus::services::Verb;
-use reprisebus::tray::{AppWindow, Hung, WindowAct};
+use reprisebus::tray::{AppWindow, WindowAct};
 use reprisefs::apps::{AppEntry, AppId};
 use reprisekit::access::Tree;
 use reprisekit::controls::accel::Accel;
@@ -434,8 +434,6 @@ pub struct TaskMgr {
     app_cols: Vec<TreeCol>,
     /// The processes that showed a hint after their name ([`apptree::lines`]).
     hinted: HashSet<NodeKey>,
-    hung: Vec<Hung>,
-    hung_rx: Option<Receiver<Vec<Hung>>>,
     requests: Option<instance::Requests>,
     procs: List<Percents<Vec<listview::Row>>>,
     proc_rows: Vec<ProcRow>,
@@ -554,8 +552,6 @@ impl TaskMgr {
             app_sort: (TreeCol::Name, true),
             app_cols: TreeCol::defaults(),
             hinted: HashSet::new(),
-            hung: Vec::new(),
-            hung_rx: None,
             requests: None,
             end_task: worker::end_task,
             unheard: channel(),
@@ -1301,14 +1297,6 @@ impl TaskMgr {
         self.check_ending();
     }
 
-    fn set_hung(&mut self, hung: Vec<Hung>, ctx: &mut Ctx) {
-        if hung != self.hung {
-            self.hung = hung;
-            self.refresh_apps(ctx);
-            self.check_ending();
-        }
-    }
-
     fn refresh_apps(&mut self, ctx: &mut Ctx) {
         let keep = self.selected_line().map(|l| l.key.clone());
         let entries = self.entries.clone();
@@ -1319,7 +1307,6 @@ impl TaskMgr {
             windows: self.snap.windows.as_deref(),
             sandboxed: &self.snap.sandboxed,
             entries: &entries,
-            hung: &self.hung,
         });
         self.relines(keep, ctx);
     }
@@ -1539,8 +1526,7 @@ impl TaskMgr {
         let asked_since = |t: Instant| listed.is_some_and(|l| l >= t);
         for e in self.ending.iter_mut().filter(|e| !e.asked) {
             let (own, owned) = windows_of(snap, entries, &e.target);
-            let hung = (own.iter())
-                .any(|w| (self.hung.iter()).any(|(a, p)| *a == w.app_id && *p == w.pid));
+            let hung = own.iter().any(|w| w.hung);
             let list = listed.filter(|&l| snap.windows.is_some() && l >= e.began);
             if let (Some(l), Some(before)) = (list, &e.before) {
                 let shows = [own, owned].concat();
@@ -1608,8 +1594,10 @@ impl TaskMgr {
         };
         let at = self.selected_line().and_then(|l| l.program);
         let task = at.map_or_else(|| prog.name.clone(), |i| apptree::program_name(&self.forest, i));
+        // A paused list may be old, and the program answer again with text to save.
+        let hung = prog.hung && self.speed != Speed::Paused;
         let Some(unit) = prog.unit else {
-            return self.end_lone(prog.windows, task, prog.hung);
+            return self.end_lone(prog.windows, task, hung);
         };
         let sc = self.snap.scopes.iter().find(|s| s.unit == unit);
         // A window of no known client stays with the scope: End Now has no process of its own.
@@ -1618,9 +1606,9 @@ impl TaskMgr {
                 || sc.is_some_and(|sc| i32::try_from(w.pid).is_ok_and(|p| sc.pids.contains(&p)))
         };
         if sc.is_some() && !prog.windows.iter().all(inside) {
-            return self.end_lone(prog.windows, task, prog.hung);
+            return self.end_lone(prog.windows, task, hung);
         }
-        if prog.hung {
+        if hung {
             let target = Target::Scope(unit);
             self.offer_end_now(target, &task);
             return Reply::redraw_all();
@@ -2417,10 +2405,6 @@ impl TaskMgr {
                 if sampled && self.page() == Page::Services {
                     self.read_services(false);
                 }
-                let hung = self.hung_rx.as_ref().and_then(|rx| rx.try_iter().last());
-                if let Some(h) = hung {
-                    self.set_hung(h, ctx);
-                }
                 pages::follow_form(self, ctx);
                 Reply { activate: self.raise_asked(), ..Reply::redraw_all() }
             }
@@ -2552,6 +2536,8 @@ pub fn has_window(
     (windows.iter()).any(|w| is_program_window(sc, scopes, entries, w, sandboxed))
 }
 
+/// A sandbox leaves its scope, so a window whose client runs in none, and has no known pid or one
+/// in `sandboxed`, counts by the program's app id.
 pub fn is_program_window(
     sc: &scopes::Scope,
     scopes: &[scopes::Scope],
@@ -2559,24 +2545,11 @@ pub fn is_program_window(
     w: &AppWindow,
     sandboxed: &HashSet<u32>,
 ) -> bool {
-    is_client_of(sc, scopes, entries, &w.app_id, w.pid, sandboxed)
-}
-
-/// A sandbox leaves its scope, so a client in no scope, with no pid or in `sandboxed`, counts by
-/// the program's app id.
-pub fn is_client_of(
-    sc: &scopes::Scope,
-    scopes: &[scopes::Scope],
-    entries: &[AppEntry],
-    app_id: &str,
-    pid: u32,
-    sandboxed: &HashSet<u32>,
-) -> bool {
-    let p = i32::try_from(pid).unwrap_or(0);
+    let p = i32::try_from(w.pid).unwrap_or(0);
     sc.pids.contains(&p)
-        || ((p == 0 || sandboxed.contains(&pid))
+        || ((p == 0 || sandboxed.contains(&w.pid))
             && !scopes.iter().any(|s| s.pids.contains(&p))
-            && window_of(&sc.app, entries, app_id))
+            && window_of(&sc.app, entries, &w.app_id))
 }
 
 /// The same id, or a window whose own entry is `app`'s.
@@ -2716,14 +2689,6 @@ impl App for TaskMgr {
             if let Some(d) = s.devices.as_mut() {
                 d.proc_gpu = apps || self.columns.iter().any(|c| c.reads_drm());
             }
-            let (tx, rx) = std::sync::mpsc::channel();
-            let wake = waker.clone();
-            reprisebus::tray::watch_responding(move |h| {
-                if tx.send(h).is_ok() {
-                    wake.wake();
-                }
-            });
-            self.hung_rx = Some(rx);
             self.worker = Some(worker::spawn(s, move || waker.wake()));
             self.follow_visibility();
         }

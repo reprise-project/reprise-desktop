@@ -196,8 +196,6 @@ pub enum TrayEvent {
     /// The Remote Desktop server took its name on the session bus or let it go.
     RemoteServer(bool),
     Launcher(crate::launcherentry::Msg),
-    /// Whether any caller of `org.reprise.Tray.WatchResponding` is still on the bus.
-    WatchResponding(bool),
     /// `org.reprise.Tray.CloseWindows` from the bus name `caller`, answered on `reply`.
     WindowsOf {
         pids: Vec<i32>,
@@ -436,8 +434,6 @@ pub enum TrayCommand {
     Apps(std::sync::Arc<[reprisefs::apps::AppEntry]>),
     /// The px item icons are drawn at ([`icons::icon_sizes`]): every icon is decoded again at them.
     IconSizes(Vec<i32>),
-    /// The windows not answering pings changed: `NotRespondingChanged` goes out.
-    NotResponding(Vec<reprisebus::tray::Hung>),
     /// The desktop locked or unlocked ([`State::desktop_locked`]): `GetActive` answers it and
     /// `ActiveChanged` goes out.
     Locked(bool),
@@ -1160,10 +1156,6 @@ fn handle_event(state: &mut State, ev: TrayEvent) -> bool {
                 state.launcher_urgent(&app);
             }
             applied.redraw
-        }
-        TrayEvent::WatchResponding(on) => {
-            state.watch_responding(on);
-            false
         }
         TrayEvent::CloseRequest(id) => {
             crate::notifyview::close(state, id, crate::notifyview::REASON_CLOSED);

@@ -6,15 +6,15 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use reprisebus::tray::{AppWindow, Hung};
+use reprisebus::tray::AppWindow;
 use reprisefs::apps::{AppEntry, AppId};
 use reprisekit::tr;
 
 use crate::columns::rate_text;
+use crate::is_program_window;
 use crate::sample::ProcRow;
 use crate::scopes::Scope;
 use crate::sockets::ProcNet;
-use crate::{is_client_of, is_program_window};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ProgramKey {
@@ -87,24 +87,17 @@ pub struct Session<'a> {
     pub windows: Option<&'a [AppWindow]>,
     pub sandboxed: &'a HashSet<u32>,
     pub entries: &'a [AppEntry],
-    pub hung: &'a [Hung],
 }
 
 pub fn build(s: &Session) -> Forest {
     let at: HashMap<i32, usize> = (s.procs.iter().enumerate()).map(|(i, p)| (p.pid, i)).collect();
     let scoped: HashSet<i32> = s.scopes.iter().flat_map(|sc| sc.pids.iter().copied()).collect();
     let buttons: Vec<&AppWindow> = (s.windows.unwrap_or(&[]).iter()).filter(|w| w.button).collect();
-    let hung = |w: &AppWindow| s.hung.iter().any(|(a, p)| *a == w.app_id && *p == w.pid);
     let mut claimed: HashSet<i32> = HashSet::new();
     let mut programs = Vec::new();
     for sc in s.scopes {
         let mine = |w: &&&AppWindow| is_program_window(sc, s.scopes, s.entries, w, s.sandboxed);
         let windows: Vec<AppWindow> = buttons.iter().filter(mine).map(|w| (*w).clone()).collect();
-        let hung = match s.windows {
-            Some(_) => windows.iter().any(hung),
-            None => (s.hung.iter())
-                .any(|(a, p)| is_client_of(sc, s.scopes, s.entries, a, *p, s.sandboxed)),
-        };
         let e = reprisefs::apps::entry_for_app_id(s.entries, &sc.app, |_| true);
         let mut pids: Vec<i32> =
             (sc.pids.iter()).filter(|p| !claimed.contains(p)).copied().collect();
@@ -121,8 +114,8 @@ pub fn build(s: &Session) -> Forest {
             app: Some(sc.app.clone()),
             name: e.map_or_else(|| sc.app.to_string(), |e| e.name.clone()),
             icon: e.and_then(|e| e.icon.clone()),
+            hung: windows.iter().any(|w| w.hung),
             windows,
-            hung,
             background,
             reprise,
             helper: reprisefs::autostart::HELPERS.contains(&sc.app.as_str()),
@@ -146,7 +139,7 @@ pub fn build(s: &Session) -> Forest {
         let pids = outside(&windows, &scoped, &claimed, s.procs);
         claimed.extend(&pids);
         programs.push(Program {
-            hung: windows.iter().any(hung),
+            hung: windows.iter().any(|w| w.hung),
             procs: forest(&pids, &at, s.procs),
             ..lone_program(key, windows, s.entries, s.procs)
         });

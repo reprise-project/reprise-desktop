@@ -24,6 +24,7 @@ fn window(id: u64, app_id: &str, pid: u32) -> AppWindow {
         button: true,
         owner: 0,
         icon: String::new(),
+        hung: false,
     }
 }
 
@@ -56,7 +57,6 @@ fn forest_of(procs: &[ProcRow], windows: Option<&[AppWindow]>) -> Forest {
         windows,
         sandboxed: &HashSet::new(),
         entries: &[],
-        hung: &[],
     })
 }
 
@@ -183,7 +183,6 @@ fn same_named_programs_show_their_window_titles_and_a_process_its_windows_over_i
         windows: Some(&windows),
         sandboxed: &HashSet::new(),
         entries: &[],
-        hung: &[],
     });
     let open =
         HashSet::from([NodeKey::Program(ProgramKey::Scope("app-reprise-notepad-2.scope".into()))]);
@@ -270,7 +269,6 @@ fn a_process_seen_in_two_scopes_counts_once_and_an_empty_program_blanks_its_figu
         windows: None,
         sandboxed: &HashSet::new(),
         entries: &[],
-        hung: &[],
     });
     assert_eq!(names(&f.programs[0].procs, &procs), ["notepad[spell]"]);
     assert!(f.programs[1].procs.is_empty(), "spell is notepad's already");
@@ -301,7 +299,6 @@ fn a_scope_showing_no_window_is_listed_under_background_and_not_counted_as_a_pro
         windows,
         sandboxed: &sandboxed,
         entries: &[],
-        hung: &[],
     };
     let f = build(&session(Some(&windows)));
     let (lines, at) =
@@ -349,7 +346,6 @@ fn a_helper_with_a_window_is_a_program_that_end_task_may_close() {
         windows: Some(&windows),
         sandboxed: &HashSet::new(),
         entries: &[],
-        hung: &[],
     });
     let sound = &f.programs[0];
     assert!(!sound.background && sound.helper && sound.may_end_task());
@@ -389,7 +385,6 @@ fn a_child_shows_its_role_and_same_named_siblings_their_first_argument() {
         windows: None,
         sandboxed: &HashSet::new(),
         entries: &[],
-        hung: &[],
     });
     let open = HashSet::from([
         NodeKey::Program(ProgramKey::Scope("app-reprise-brave-1.scope".into())),
@@ -442,7 +437,6 @@ fn a_shown_hint_stays_after_its_twin_ends_and_the_command_line_fills_only_when_a
             windows: None,
             sandboxed: &HashSet::new(),
             entries: &[],
-            hung: &[],
         })
     };
     let names = |procs: &[ProcRow], hinted: &mut HashSet<NodeKey>| {

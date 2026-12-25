@@ -705,7 +705,7 @@ fn test_loop(conn: Connection, events: Sender<TrayEvent>, eventfd: RawFd) -> Loo
         senders: Arc::default(),
         programs: Arc::default(),
         launchers: Arc::default(),
-        responding: Arc::default(),
+        ending: Arc::default(),
         identities: Arc::default(),
         apps: Arc::new(Mutex::new(Arc::from([]))),
         taken: HashMap::new(),
@@ -1350,17 +1350,6 @@ fn a_notification_hint_that_came_before_the_first_app_index_is_named_with_it() {
         matches!(&sent[..], [TrayEvent::NotifyNames(n)] if *n == [renamed]),
         "one rename, for the first index: {sent:?}"
     );
-}
-
-#[test]
-fn the_ping_round_runs_from_the_first_watcher_to_the_last_leaving() {
-    let mut r = Responding::default();
-    assert!(r.watch(":1.7"), "the first watcher starts it");
-    assert!(!r.watch(":1.7"), "a second call is no new watcher");
-    assert!(!r.watch(":1.8"));
-    assert!(!r.left(":1.9"), "someone else leaving changes nothing");
-    assert!(!r.left(":1.7"), "one watcher is left");
-    assert!(r.left(":1.8"), "the last leaving stops it");
 }
 
 #[test]
@@ -2626,7 +2615,7 @@ impl Relayed {
             senders: Arc::default(),
             programs: Arc::default(),
             launchers: Arc::default(),
-            responding: Arc::default(),
+            ending: Arc::default(),
             identities: Arc::default(),
             apps: Arc::new(Mutex::new(Arc::from([]))),
             screensaver: screensaver::Shared::new(events, -1),
@@ -2724,9 +2713,6 @@ fn what_a_peer_left_behind_while_the_tray_was_off_the_bus_goes_once_it_is_back()
         (peer.call_method(Some(NOTIFY_NAME), NOTIFY_PATH, Some(NOTIFY_NAME), "Notify", &note))
             .await
             .unwrap();
-        let tray_iface = Some("org.reprise.Tray");
-        let (name, at) = (reprisebus::tray::NAME, reprisebus::tray::PATH);
-        (peer.call_method(Some(name), at, tray_iface, "WatchResponding", &())).await.unwrap();
         // Known to the tray by its progress alone.
         let copier = self::observer(&bus).await;
         let keys = HashMap::from([("progress", Variant::from(0.5))]);
@@ -2752,7 +2738,6 @@ fn what_a_peer_left_behind_while_the_tray_was_off_the_bus_goes_once_it_is_back()
             [
                 saw(&|e| matches!(e, TrayEvent::ScreenSaverInhibited(false))),
                 saw(&|e| matches!(e, TrayEvent::NotifySenderGone(n) if *n == holder)),
-                saw(&|e| matches!(e, TrayEvent::WatchResponding(false))),
                 saw(&|e| matches!(e, TrayEvent::Launcher(Msg::Gone(n)) if *n == copier_name)),
             ]
         };
@@ -2764,10 +2749,9 @@ fn what_a_peer_left_behind_while_the_tray_was_off_the_bus_goes_once_it_is_back()
         all_gone(&events)
     });
     tray.stop();
-    let [inhibit, notifications, ping, progress] = gone;
+    let [inhibit, notifications, progress] = gone;
     assert!(inhibit, "its inhibit is dropped");
     assert!(notifications, "its notifications are told it left");
-    assert!(ping, "the ping round stops with its last watcher");
     assert!(progress, "its progress goes from the task buttons");
 }
 
@@ -2844,7 +2828,7 @@ fn test_shell(events: Sender<TrayEvent>, proc: &std::path::Path) -> (Shell, Owne
         eventfd: fd.as_raw_fd(),
         pads: Arc::default(),
         programs: Arc::default(),
-        responding: Arc::default(),
+        ending: Arc::default(),
         host_only: HostOnly::under(proc),
     };
     (shell, fd)
@@ -2989,6 +2973,7 @@ fn task_windows_answers_a_host_peer_and_fails_when_the_compositor_does_not() {
             button,
             owner: 0,
             icon: String::new(),
+            hung: false,
         };
     let windows = vec![
         window(3, "org.kde.ark", 41, "notes.zip - Ark", true),
