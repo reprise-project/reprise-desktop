@@ -3012,18 +3012,9 @@ mod tests {
         I: zbus::object_server::Interface,
         B: serde::Serialize + zbus::zvariant::DynamicType,
     {
-        use crate::inputlink::tests::{fake_compositor, link_on, request};
-        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-        let (exporting, exported) = std::sync::mpsc::channel();
-        // Takes the export and never answers it.
-        std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
-            while let Ok((object, opcode, _)) = request(&mut theirs) {
-                if (object, opcode) == (input, 14) {
-                    let _ = exporting.send(());
-                }
-            }
-        });
+        use crate::inputlink::tests::{link_on, never_exports};
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let exported = never_exports(theirs);
         let mut served = None;
         let (client, portal) = portal_with(bus, |frontend| {
             served = Some(frontend.clone());

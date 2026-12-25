@@ -1783,23 +1783,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_v2_compositor_offers_no_shortcuts() {
-        let (link, _hang_up, _fake) = start_with_fake(2);
-        assert!(!link.has_shortcuts(), "a v2 global has no create_shortcuts");
-    }
-
-    #[test]
-    fn a_v3_compositor_offers_shortcuts() {
-        let (link, _hang_up, _fake) = start_with_fake(3);
-        assert!(link.has_shortcuts(), "a v3 global has create_shortcuts");
-    }
-
-    #[test]
-    fn only_a_v4_compositor_gets_keys_objects() {
-        let (link, _hang_up, _fake) = start_with_fake(3);
-        assert!(link.create_keys(Owner::Server).is_none(), "a v3 global has no create_keys");
-        let (link, _hang_up, _fake) = start_with_fake(4);
-        assert!(link.create_keys(Owner::Server).is_some(), "a v4 global has create_keys");
+    fn shortcuts_need_a_v3_compositor_and_keys_objects_a_v4_one() {
+        for (version, shortcuts, keys) in [(2, false, false), (3, true, false), (4, true, true)] {
+            let (link, _hang_up, _fake) = start_with_fake(version);
+            assert_eq!(link.has_shortcuts(), shortcuts, "v{version}");
+            assert_eq!(link.create_keys(Owner::Server).is_some(), keys, "v{version}");
+        }
     }
 
     #[test]
@@ -2020,6 +2009,20 @@ pub(crate) mod tests {
         let (link, _hang_up, _fake) = start_with_fake(12);
         assert!(link.pick_area("Paint", "").is_none(), "a v12 global has no pick_area");
         assert!(link.active_window().is_none(), "nor active_window");
+    }
+
+    /// A v14 compositor that answers no `export_x11_window`; tells of each one asked for.
+    pub(crate) fn never_exports(mut theirs: UnixStream) -> std::sync::mpsc::Receiver<()> {
+        let (exporting, exported) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let input = fake_compositor(&mut theirs, 2, 14);
+            while let Ok((object, opcode, _)) = request(&mut theirs) {
+                if (object, opcode) == (input, 14) {
+                    let _ = exporting.send(());
+                }
+            }
+        });
+        exported
     }
 
     /// A v14 compositor that answers no `export_x11_window`; returns the windows asked for, up to

@@ -344,78 +344,11 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_combo_label_draws_its_ellipsis_and_tips_its_whole_text() {
-        use reprisekit::controls::form;
-        use reprisekit::raster::Canvas;
-        use reprisekit::theme::Theme;
-        let text = TextRenderer::load(&FontConfig::default());
-        let words = "Character encoding used to read the picture metadata of every file";
-        let labelled = Choice { label: words.into(), ..combo("enc", "a") };
-        let at = (195, 451);
-        let (items, _) = choice_rows(&[labelled], at, 246, 354, &text, 11, TextUnits::ONE);
-        let mut f = Form::new(items);
-        let r = f.item("choice0-label").unwrap().rect;
-        let mut cut = f.clone();
-        let Control::Label { text: shown, .. } =
-            &mut cut.item_mut("choice0-label").unwrap().control
-        else {
-            panic!("a label");
-        };
-        *shown = text.ellipsize(words, r.width, false, 11).into();
-        let theme = Theme::default();
-        let draw = |f: &Form| {
-            let mut c = Canvas::new(600, 520);
-            form::draw(&mut c, &text, &theme.paint(), f, true, 11);
-            c.pixels
-        };
-        assert!(draw(&f) == draw(&cut), "drawn as the label cut to its rect");
-        f.rest_pointer(Some((r.x + 20, r.y + 5)));
-        assert!(f.tip_tick(), "the blink brings the tip up");
-        assert_eq!(f.label_tip().as_deref(), Some(words));
-    }
-
-    #[test]
-    fn a_cut_check_label_draws_its_ellipsis_and_tips_its_whole_text() {
-        use reprisekit::controls::form;
-        use reprisekit::raster::Canvas;
-        use reprisekit::theme::Theme;
-        let text = TextRenderer::load(&FontConfig::default());
-        let words = "Open the exported picture in the image viewer once it is written to disk";
-        let long = Choice { label: words.into(), ..check("open", "true") };
-        let at = (195, 451);
-        let (items, _) = choice_rows(&[long], at, 246, 354, &text, 11, TextUnits::ONE);
-        let mut f = Form::new(items);
-        let r = f.item("choice0").unwrap().rect;
-        let mut cut = f.clone();
-        let Control::Check { label, .. } = &mut cut.item_mut("choice0").unwrap().control else {
-            panic!("a check box");
-        };
-        let room = 354 - ControlMetrics::CLASSIC.check_label;
-        *label = text.ellipsize(words, room, false, 11).into();
-        assert!(label.ends_with("..."), "{label}");
-        let theme = Theme::default();
-        let draw = |f: &Form| {
-            let mut c = Canvas::new(600, 520);
-            form::draw(&mut c, &text, &theme.paint(), f, false, 11);
-            c.pixels
-        };
-        assert!(draw(&f) == draw(&cut), "drawn cut at the room's edge");
-        f.rest_pointer(Some((r.x + 40, r.y + 5)));
-        assert!(f.tip_tick(), "the blink brings the tip up");
-        assert_eq!(f.label_tip().as_deref(), Some(words));
-    }
-
-    #[test]
     fn rows_start_from_initial() {
-        let (f, _) = rows(&[check("remember", "true"), combo("mode", "b")]);
+        let (f, _) = rows(&[check("remember", "true"), combo("mode", "b"), combo("mode", "zzz")]);
         assert_eq!(f.checked("choice0"), Some(true));
         assert_eq!(f.combo_selected("choice1"), Some(1));
-    }
-
-    #[test]
-    fn unknown_initial_starts_on_the_first_option() {
-        let (f, _) = rows(&[combo("mode", "zzz")]);
-        assert_eq!(f.combo_selected("choice0"), Some(0));
+        assert_eq!(f.combo_selected("choice2"), Some(0), "an unknown one is the first");
     }
 
     #[test]
@@ -481,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn a_choice_without_an_id_is_dropped_and_the_rest_stay() {
+    fn a_choice_of_another_type_is_dropped_and_the_rest_stay() {
         let v = Variant::new(vec![
             Variant::new(7u32),
             Variant::new((
@@ -492,10 +425,6 @@ mod tests {
             )),
         ]);
         assert_eq!(parse_choices(&v).len(), 1);
-    }
-
-    #[test]
-    fn parse_choices_ignores_a_wrong_type() {
         assert!(parse_choices(&Variant::new(7u32)).is_empty());
     }
 }

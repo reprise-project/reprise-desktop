@@ -4,6 +4,7 @@ use crate::cast::Cast;
 use crate::inputlink::tests::{answer_syncs, fake_compositor, link_on, put_string, send};
 use crate::wayland::{OutputInfo, Target, ToplevelInfo};
 use crate::*;
+use reprisebus::testbus::until_async;
 use std::os::unix::net::UnixStream;
 
 const APP: &str = "org.example.A";
@@ -220,14 +221,8 @@ impl Desk {
         self.sessions.lock().unwrap().len()
     }
 
-    async fn all_closed(&self) -> bool {
-        for _ in 0..200 {
-            if self.live() == 0 {
-                return true;
-            }
-            async_io::Timer::after(Duration::from_millis(10)).await;
-        }
-        false
+    async fn all_closed(&self) {
+        until_async("every session closes", || self.live() == 0).await;
     }
 }
 
@@ -310,7 +305,7 @@ fn a_stop_closes_every_session_of_the_share_and_the_next_is_asked() {
         let second = desk.share(asks(&first.token)).await;
         desk.stop("org.example.B");
         desk.stop(APP);
-        assert!(desk.all_closed().await);
+        desk.all_closed().await;
         let again = desk.share(asks(&second.token)).await;
         assert_eq!((again.code, desk.questions()), (RESPONSE_OK, 2));
     });
@@ -324,7 +319,7 @@ fn a_stop_after_the_program_closed_its_session_ends_the_share_too() {
         let _other = desk.share(Asks { sender: "1_43", ..asks(&None) }).await;
         desk.close(&first).await;
         desk.stop(APP);
-        assert!(desk.all_closed().await);
+        desk.all_closed().await;
         desk.share(asks(&first.token)).await;
         assert_eq!(desk.questions(), 3);
     });
@@ -349,18 +344,10 @@ fn a_stop_ends_its_share_while_another_apps_session_waits_to_close() {
         let id = id.strip_prefix(ALLOWED).unwrap();
         let asker = shares::Asker::of("org.example.B", &second.path).unwrap();
         let goes_on = || (desk.lock.claim_share(id, &asker, CURSOR_EMBEDDED)).is_some();
-        let mut ended = false;
-        for _ in 0..200 {
-            ended = !goes_on();
-            if ended {
-                break;
-            }
-            async_io::Timer::after(Duration::from_millis(10)).await;
-        }
+        until_async("B's Stop goes on beside A's session", || !goes_on()).await;
         drop(free);
         holder.join().unwrap();
-        assert!(ended, "B's Stop waits for A's session to close");
-        assert!(desk.all_closed().await);
+        desk.all_closed().await;
         drop(first);
     });
 }
@@ -372,7 +359,7 @@ fn a_cast_the_compositor_ended_ends_the_share_for_its_other_sessions() {
         let second = desk.share(asks(&first.token)).await;
         assert_eq!((second.code, desk.live()), (RESPONSE_OK, 2));
         desk.screens.ends.lock().unwrap().remove(0);
-        assert!(desk.all_closed().await);
+        desk.all_closed().await;
         desk.share(asks(&second.token)).await;
         assert_eq!(desk.questions(), 2);
     });

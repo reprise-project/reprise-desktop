@@ -367,15 +367,7 @@ mod tests {
         let mut d = doc("[[global_shortcuts]]\napp = \"t\"\nid = \"send\"\nkeys = \"Return\"\n");
         assert_eq!(entries(&d, "t")[0].keys, "");
         assert_eq!(bind(&mut d, "t", &[w("send", "Return")])[0].keys, "");
-    }
-
-    #[test]
-    fn an_allowed_app_s_new_id_gets_no_typing_key() {
-        let mut d = doc("");
-        bind(&mut d, "t", &[w("talk", "Pause")]);
-        let got = bind(&mut d, "t", &[w("send", "Return")]);
-        assert_eq!(got[0].keys, "", "Return is not given");
-        assert_eq!(entries(&d, "t").len(), 2);
+        assert_eq!(bind(&mut d, "t", &[w("new", "x")])[0].keys, "");
     }
 
     #[test]
@@ -398,9 +390,14 @@ mod tests {
     fn a_taken_trigger_is_left_unassigned() {
         let mut d = doc("");
         bind(&mut d, "a", &[w("x", "F9")]);
-        let got = bind(&mut d, "b", &[w("y", "F9"), w("z", "ALT+Tab")]);
-        assert_eq!(got[0].keys, "", "F9 is a's");
-        assert_eq!(got[1].keys, "", "Alt+Tab is a default bind");
+        for (trigger, why) in [
+            ("F9", "it is a's"),
+            ("ALT+Tab", "a default bind"),
+            ("LOGO+SHIFT+Escape", "reserved"),
+            ("XF86AudioPlay", "reserved"),
+        ] {
+            assert_eq!(bind(&mut d, "b", &[w(trigger, trigger)])[0].keys, "", "{trigger}: {why}");
+        }
         let mut d = doc("[[keybinds]]\nkeys = \"Alt+Tab\"\naction = \"none\"\n\n\
              [[keybinds]]\nkeys = \"Super+F9\"\naction = \"terminal\"\n");
         assert_eq!(
@@ -427,13 +424,6 @@ mod tests {
             "",
             "Ctrl+Alt+F2 switches the VT"
         );
-    }
-
-    #[test]
-    fn a_reserved_trigger_is_left_unassigned() {
-        let mut d = doc("");
-        let got = bind(&mut d, "a", &[w("x", "LOGO+SHIFT+Escape"), w("y", "XF86AudioPlay")]);
-        assert!(got.iter().all(|e| e.keys.is_empty()), "{got:?}");
     }
 
     #[test]

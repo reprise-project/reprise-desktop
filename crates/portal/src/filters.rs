@@ -203,18 +203,7 @@ mod tests {
         );
         let c = f("C", vec![Pattern::Glob("*.c".into())]);
         assert_eq!(with_current(vec![a.clone()], Some(c.clone())), (vec![a, c], 1));
-    }
-
-    #[test]
-    fn no_filters_stay_none() {
         assert_eq!(with_current(vec![], None), (vec![], 0));
-    }
-
-    #[test]
-    fn a_filter_goes_back_on_the_bus_as_its_own_type() {
-        let v =
-            f("Images", vec![Pattern::Glob("*.png".into()), Pattern::Mime("image/jpeg".into())]);
-        assert_eq!(to_value(&v).value_signature().to_string(), "(sa(us))");
     }
 
     #[test]
@@ -228,8 +217,9 @@ mod tests {
 
     #[test]
     fn an_exec_pattern_stays_off_the_bus() {
-        let v = to_value(&f("Programs", vec![Pattern::Exec, Pattern::Glob("*.sh".into())]));
+        let patterns = [Pattern::Exec, Pattern::Glob("*.sh".into()), Pattern::Mime("a/b".into())];
+        let v = to_value(&f("Programs", patterns.to_vec()));
         let (_, pats): (String, Vec<(u32, String)>) = v.try_into().unwrap();
-        assert_eq!(pats, [(0, "*.sh".to_string())]);
+        assert_eq!(pats, [(0, "*.sh".to_string()), (1, "a/b".to_string())]);
     }
 }

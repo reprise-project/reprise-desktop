@@ -207,6 +207,7 @@ pub(crate) fn write_state(file: &Path, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisebus::testbus::until;
 
     const APP: &str = "org.example.A";
 
@@ -234,14 +235,6 @@ mod tests {
         s.stop(APP);
         assert!(!s.begin(Kind::Screen, APP, before, true));
         assert!(s.asks(Kind::Screen, APP));
-    }
-
-    fn until(what: &str, done: impl Fn() -> bool) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while !done() {
-            assert!(std::time::Instant::now() < deadline, "never {what}");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
     }
 
     #[test]

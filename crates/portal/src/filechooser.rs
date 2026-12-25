@@ -342,18 +342,14 @@ mod tests {
     }
 
     #[test]
-    fn uri_encodes_spaces_marks_and_percent() {
-        assert_eq!(
-            uri(Path::new("/home/u/My file #1 100%.txt")),
-            "file:///home/u/My%20file%20%231%20100%25.txt"
-        );
-        assert_eq!(uri(Path::new("/a-b_c.d~e")), "file:///a-b_c.d~e");
-    }
-
-    #[test]
-    fn uri_encodes_non_utf8_bytes() {
-        let p = PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/caf\xe9"));
-        assert_eq!(uri(&p), "file:///tmp/caf%E9");
+    fn uri_encodes_every_byte_but_the_unreserved() {
+        for (path, want) in [
+            (&b"/home/u/My file #1 100%.txt"[..], "file:///home/u/My%20file%20%231%20100%25.txt"),
+            (b"/a-b_c.d~e", "file:///a-b_c.d~e"),
+            (b"/tmp/caf\xe9", "file:///tmp/caf%E9"),
+        ] {
+            assert_eq!(uri(Path::new(std::ffi::OsStr::from_bytes(path))), want);
+        }
     }
 
     #[test]
@@ -380,6 +376,7 @@ mod tests {
 
     #[test]
     fn input_round_trips() {
+        use crate::filters::Pattern;
         let input = Input {
             parent: Some("h".into()),
             modal: true,
@@ -388,17 +385,6 @@ mod tests {
             accept_label: "_Save".into(),
             start: b"/tmp\0".to_vec(),
             name: "a.txt".into(),
-            ..Default::default()
-        };
-        let back: Input = toml::from_str(&toml::to_string(&input).unwrap()).unwrap();
-        assert_eq!(back, input);
-    }
-
-    #[test]
-    fn an_input_with_an_exec_filter_round_trips() {
-        use crate::filters::Pattern;
-        let input = Input {
-            kind: Some(Kind::Open),
             filters: vec![
                 Filter { label: "Programs".into(), patterns: vec![Pattern::Exec] },
                 Filter { label: "All Files".into(), patterns: vec![Pattern::Glob("*".into())] },
@@ -454,22 +440,12 @@ mod tests {
     }
 
     #[test]
-    fn save_files_numbers_taken_names() {
-        let t = std::env::temp_dir().join(format!("reprise-savefiles-{}", std::process::id()));
-        std::fs::create_dir_all(&t).unwrap();
-        std::fs::write(t.join("a.txt"), "").unwrap();
-        let got = save_files_paths(&t, &[b"a.txt\0".to_vec(), b"b.txt\0".to_vec()]).unwrap();
-        assert_eq!(got, vec![t.join("a (2).txt"), t.join("b.txt")]);
-        std::fs::remove_dir_all(&t).ok();
-    }
-
-    #[test]
     fn save_files_numbers_repeated_names_apart() {
-        let t = std::env::temp_dir().join(format!("reprise-savefiles-dup-{}", std::process::id()));
-        std::fs::create_dir_all(&t).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let t = dir.path();
         std::fs::write(t.join("a.txt"), "").unwrap();
         let got = save_files_paths(
-            &t,
+            t,
             &[b"a.txt\0".to_vec(), b"a.txt\0".to_vec(), b"a (2).txt\0".to_vec()],
         )
         .unwrap();
@@ -477,7 +453,6 @@ mod tests {
         let mut unique = got.clone();
         unique.dedup();
         assert_eq!(unique.len(), 3, "no two answers share a path");
-        std::fs::remove_dir_all(&t).ok();
     }
 
     #[test]

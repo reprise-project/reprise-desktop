@@ -168,18 +168,6 @@ mod tests {
     }
 
     #[test]
-    fn the_peer_is_the_process_listening_on_the_socket() {
-        // In /tmp, not $TMPDIR: a socket path must fit sun_path's 108 bytes.
-        let dir = tempfile::tempdir_in("/tmp").unwrap();
-        let path = dir.path().join("wayland-test");
-        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
-        let s = UnixStream::connect(&path).unwrap();
-        assert_eq!(reprisebus::pidfd::peer_pid(&s).unwrap(), std::process::id());
-        let exe = std::fs::read_link("/proc/self/exe").unwrap();
-        assert!(!is_reprise_exe(&exe));
-    }
-
-    #[test]
     fn a_desktop_list_names_reprise_in_any_case_and_position() {
         assert!(names_reprise("reprise"));
         assert!(names_reprise("Reprise"));

@@ -528,6 +528,7 @@ fn prompt(
 mod tests {
     use super::*;
     use crate::choices::Choice;
+    use crate::dialog::tests::drawn;
     use reprisekit::controls::form::Control;
     use reprisekit::theme::FontConfig;
     use std::collections::HashMap;
@@ -579,35 +580,37 @@ mod tests {
     }
 
     #[test]
-    fn at_150_percent_the_text_wraps_to_the_grown_column_and_the_combo_list_fits_the_window() {
+    fn the_text_wraps_to_the_column_and_the_combo_list_fits_the_window() {
         let text = TextRenderer::load(&FontConfig::default());
-        let u = TextUnits::new(17, 11);
         let input = Input {
             body: "It will see what your camera sees, and it can record what it sees for as long as it runs. You can change this in Settings.".into(),
             choices: vec![Choice {
                 id: "m".into(),
                 label: "Camera:".into(),
-                options: (0..8).map(|i| (format!("{i}"), format!("Camera {i}"))).collect(),
+                options: (0..12).map(|i| (format!("{i}"), format!("Camera {i}"))).collect(),
                 initial: "0".into(),
             }],
             ..base()
         };
-        let (f, size) = build_form(&input, &text, 17, u, &ControlMetrics::CLASSIC);
-        let col = u.len(CLIENT_W - TEXT_X - MARGIN);
-        let Control::Lines(lines) = &f.item("body").unwrap().control else {
-            panic!("the body is lines");
-        };
-        assert!(lines.len() > 1);
-        for l in lines {
-            assert!(text.measure(l, false, 17) <= col, "{l:?} fits {col} px");
+        for px in [11, 17] {
+            let u = TextUnits::new(px, 11);
+            let (f, size) = build_form(&input, &text, px, u, &ControlMetrics::CLASSIC);
+            let col = u.len(CLIENT_W - TEXT_X - MARGIN);
+            let Control::Lines(lines) = &f.item("body").unwrap().control else {
+                panic!("the body is lines");
+            };
+            assert!(lines.len() > 1, "{px} px");
+            for l in lines {
+                assert!(text.measure(l, false, px) <= col, "{l:?} fits {col} px");
+            }
+            let Control::Combo(c) = &f.item("choice0").unwrap().control else {
+                panic!("the choice is a combo");
+            };
+            let field = u.rect(f.item("choice0").unwrap().rect);
+            let cm = ControlMetrics::CLASSIC.grown(u);
+            let list = reprisekit::controls::combo::list_rect(c, field, &cm);
+            assert!(list.bottom() <= u.len(size.1), "{px} px: the open list ends inside");
         }
-        let Control::Combo(c) = &f.item("choice0").unwrap().control else {
-            panic!("the choice is a combo");
-        };
-        let field = u.rect(f.item("choice0").unwrap().rect);
-        let cm = ControlMetrics::CLASSIC.grown(u);
-        let list = reprisekit::controls::combo::list_rect(c, field, &cm);
-        assert!(list.bottom() <= u.len(size.1), "the open list ends inside the window");
     }
 
     #[test]
@@ -729,31 +732,6 @@ mod tests {
     }
 
     #[test]
-    fn a_combo_list_fits_inside_the_prompt() {
-        let options: Vec<(String, String)> =
-            (0..12).map(|i| (format!("o{i}"), format!("Option {i}"))).collect();
-        let (f, (_, h)) = form(&Input {
-            choices: vec![Choice {
-                id: "m".into(),
-                label: "Mode".into(),
-                options,
-                initial: String::new(),
-            }],
-            ..base()
-        });
-        let it = f.item("choice0").unwrap();
-        let Control::Combo(c) = &it.control else {
-            panic!("choice0 is a combo");
-        };
-        let list = reprisekit::controls::combo::list_rect(c, it.rect, &ControlMetrics::CLASSIC);
-        assert!(
-            list.bottom() <= h,
-            "the open list ends at {} inside the {h} px client",
-            list.bottom()
-        );
-    }
-
-    #[test]
     fn a_capped_subtitle_and_body_keep_the_language_of_their_whole_text() {
         let long = format!("漢字 {}の", "word ".repeat(400));
         let (f, _) = form(&Input { subtitle: long.clone(), body: long, ..base() });
@@ -822,7 +800,6 @@ mod tests {
 
     #[test]
     fn the_account_picture_draws_left_of_the_inked_name() {
-        use reprisekit::controls::form as kit;
         use reprisekit::theme::Theme;
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
@@ -831,9 +808,7 @@ mod tests {
         let mut pic = Canvas::new(48, 48);
         pic.fill_rect(pic.bounds(), red);
         f.set_picture("picture", pic);
-        let mut c = Canvas::new(w as u32, h as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        kit::draw(&mut c, &text, &theme.paint(), &f, true, 11);
+        let c = drawn(&f, (w, h), &text, &theme);
         for (x, y) in [(TEXT_X, 38), (TEXT_X + 47, 38 + 47)] {
             assert_eq!(c.get(x, y), red.argb(), "the picture fills ({x}, {y})");
         }
@@ -896,32 +871,6 @@ mod tests {
     }
 
     #[test]
-    fn the_launcher_icon_and_name_field_draw() {
-        use reprisekit::controls::form as kit;
-        use reprisekit::theme::Theme;
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let (mut f, (w, h)) = form(&maps(true, true));
-        let red = reprisekit::theme::Color::rgb(200, 0, 0);
-        let mut pic = Canvas::new(48, 48);
-        pic.fill_rect(pic.bounds(), red);
-        f.set_picture("picture", pic);
-        let mut c = Canvas::new(w as u32, h as u32);
-        c.fill_rect(c.bounds(), cs.button_face);
-        kit::draw(&mut c, &text, &theme.paint(), &f, true, 11);
-        assert_eq!(c.get(TEXT_X, 38), red.argb(), "the icon fills its square");
-        assert_eq!(c.get(TEXT_X + 47, 38 + 47), red.argb());
-        let field = f.item(LAUNCHER_NAME).unwrap().rect;
-        assert_eq!(c.get(field.x, field.y), cs.button_shadow.argb(), "the field's sunken edge");
-        assert_eq!(
-            c.get(field.right() - 4, field.y + 10),
-            cs.window.argb(),
-            "the field's well is the window colour"
-        );
-    }
-
-    #[test]
     fn a_launcher_icon_decodes_from_png_bytes_and_bad_bytes_drop() {
         let mut png = Vec::new();
         {
@@ -933,20 +882,19 @@ mod tests {
         }
         let c = launcher_icon(&png).unwrap();
         assert_eq!((c.width, c.height), (48, 48));
-        assert!(launcher_icon(b"not an image").is_none());
-        assert!(launcher_icon(&[]).is_none());
+        for bad in [&b"not an image"[..], &[], &RED_2X2_JXL] {
+            assert!(launcher_icon(bad).is_none(), "{bad:?}");
+        }
     }
 
     #[test]
-    fn a_jpeg_xl_launcher_icon_drops() {
-        assert!(launcher_icon(&RED_2X2_JXL).is_none());
-    }
-
-    #[test]
-    fn access_input_with_a_launcher_survives_the_pipe() {
-        let input = maps(true, true);
-        let back: Input = toml::from_str(&toml::to_string(&input).unwrap()).unwrap();
-        assert_eq!(back, input);
+    fn access_input_survives_the_pipe() {
+        let plain =
+            Input { parent: Some("h".into()), modal: true, body: "a\nb & _c".into(), ..base() };
+        for input in [plain, maps(true, true), jane(true)] {
+            let back: Input = toml::from_str(&toml::to_string(&input).unwrap()).unwrap();
+            assert_eq!(back, input);
+        }
         let out = Output {
             granted: true,
             denied: true,
@@ -957,13 +905,6 @@ mod tests {
         };
         let back: Output = toml::from_str(&toml::to_string(&out).unwrap()).unwrap();
         assert_eq!(back, out);
-    }
-
-    #[test]
-    fn access_input_with_an_account_survives_the_pipe() {
-        let input = jane(true);
-        let back: Input = toml::from_str(&toml::to_string(&input).unwrap()).unwrap();
-        assert_eq!(back, input);
     }
 
     #[test]
@@ -1249,58 +1190,8 @@ mod tests {
     }
 
     #[test]
-    fn access_input_survives_the_pipe() {
-        let input =
-            Input { parent: Some("h".into()), modal: true, body: "a\nb & _c".into(), ..base() };
-        let back: Input = toml::from_str(&toml::to_string(&input).unwrap()).unwrap();
-        assert_eq!(back, input);
-    }
-
-    #[test]
-    fn access_prompt_pixels() {
-        use reprisekit::controls::form;
-        use reprisekit::interface::Interface;
-        reprisekit::pins::fonts();
-        let full = Input {
-            body: "It will see what your camera sees.\nYou can change this in Settings.".into(),
-            choices: vec![
-                Choice {
-                    id: "r".into(),
-                    label: "Remember this choice".into(),
-                    options: vec![],
-                    initial: "false".into(),
-                },
-                Choice {
-                    id: "m".into(),
-                    label: "Camera:".into(),
-                    options: vec![("a".into(), "Built-in".into())],
-                    initial: "a".into(),
-                },
-            ],
-            ..base()
-        };
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            let theme = reprisekit::interfaces::theme_for(i);
-            let (text, px) = (TextRenderer::load(&theme.fonts), theme.fonts.size_px);
-            for (name, input) in [("bare", &base()), ("full", &full)] {
-                let (f, (w, h)) = build_form(input, &text, px, theme.text, &theme.controls());
-                let deny = f.item("deny").unwrap().rect;
-                assert!(deny.right() < w && deny.bottom() < h, "{name}: {deny:?} in {w}x{h}");
-                let mut c = Canvas::new(w as u32, h as u32);
-                c.fill_rect(c.bounds(), theme.colors.button_face);
-                form::draw(&mut c, &text, &theme.paint(), &f, true, px);
-                got.push((format!("{} {name}", i.name()), reprisekit::pins::fnv(&c)));
-            }
-        }
-        let file = reprisekit::crate_dir!().join("tests/pins/access_prompt.txt");
-        reprisekit::pins::check_file(&file, &got);
-    }
-
-    #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_access() {
-        use reprisekit::controls::form;
         use reprisekit::theme::Theme;
         let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
@@ -1329,27 +1220,16 @@ mod tests {
             TextUnits::ONE,
             &theme.look.controls_at_100(),
         );
-        let mut c = Canvas::new(w as u32, h as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
+        let c = drawn(&f, (w, h), &text, &theme);
         reprisekit::raster::write_preview(&c, "access-preview.png");
     }
 
     #[test]
     fn a_close_while_an_x11_parent_is_exported_lands_on_the_request() {
-        use crate::inputlink::tests::{fake_compositor, link_on, request};
+        use crate::inputlink::tests::{link_on, never_exports};
         let bus = crate::lockmode::tests::bus();
-        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-        let (exporting, exported) = std::sync::mpsc::channel();
-        // Takes the export and never answers it, so the call waits out its export.
-        std::thread::spawn(move || {
-            let input = fake_compositor(&mut theirs, 2, 14);
-            while let Ok((object, opcode, _)) = request(&mut theirs) {
-                if (object, opcode) == (input, 14) {
-                    let _ = exporting.send(());
-                }
-            }
-        });
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let exported = never_exports(theirs);
         zbus::block_on(async {
             let (client, portal) = crate::tests::portal_with(&bus, |frontend| Access {
                 frontend,

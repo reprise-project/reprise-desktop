@@ -670,17 +670,13 @@ mod tests {
     }
 
     #[test]
-    fn outputs_side_by_side_sit_at_their_layout_places() {
+    fn the_picture_takes_the_finest_scale_and_starts_at_the_layouts_corner() {
         let (size, places) = arrange(&[
             (Rect::new(0, 0, 1920, 1080), (1920, 1080)),
             (Rect::new(1920, 200, 1280, 1024), (1280, 1024)),
         ]);
         assert_eq!(size, (3200, 1224));
         assert_eq!(places, [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 200, 1280, 1024)]);
-    }
-
-    #[test]
-    fn the_picture_takes_the_finest_scale_and_starts_at_the_layouts_corner() {
         // A 4K panel at scale 2 left of a 1080p screen at scale 1.
         let (size, places) = arrange(&[
             (Rect::new(-1920, 0, 1920, 1080), (3840, 2160)),
@@ -797,7 +793,9 @@ mod tests {
         let interactive = [("interactive", true), ("permission_store_checked", true)];
         let rows = [
             (opts(&[]), Plan::Desktop { ask: true }),
+            (opts(&[("permission_store_checked", false)]), Plan::Desktop { ask: true }),
             (opts(&checked), Plan::Desktop { ask: false }),
+            (opts(&[("interactive", false), checked[0]]), Plan::Desktop { ask: false }),
             (opts(&interactive), Plan::Pick(both)),
             (with_target(&[], TARGET_SCREEN), Plan::Desktop { ask: true }),
             (with_target(&checked, TARGET_SCREEN), Plan::Desktop { ask: false }),
@@ -1036,19 +1034,6 @@ mod tests {
             (0x3a0_0007, std::process::id(), true),
             "the window is exported for the calling pid and let go once the call ends"
         );
-    }
-
-    #[test]
-    fn only_a_store_checked_non_interactive_call_skips_the_prompt() {
-        assert!(needs_consent(&opts(&[])));
-        assert!(needs_consent(&opts(&[("interactive", true)])));
-        assert!(needs_consent(&opts(&[("permission_store_checked", false)])));
-        assert!(needs_consent(&opts(&[("interactive", true), ("permission_store_checked", true)])));
-        assert!(!needs_consent(&opts(&[("permission_store_checked", true)])));
-        assert!(!needs_consent(&opts(&[
-            ("interactive", false),
-            ("permission_store_checked", true)
-        ])));
     }
 
     #[test]

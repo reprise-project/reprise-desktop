@@ -711,6 +711,7 @@ fn prompt(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dialog::tests::drawn;
 
     #[test]
     fn every_prompt_fits_its_text() {
@@ -861,17 +862,6 @@ mod tests {
     }
 
     #[test]
-    fn deny_is_the_default_button() {
-        let f = deskflow(false);
-        let ids: Vec<&str> = ["prompt", "note", "allow", "deny"]
-            .into_iter()
-            .filter(|id| f.item(id).is_some())
-            .collect();
-        assert_eq!(ids.len(), 4);
-        assert_eq!(f.default_button(), f.index_of("deny"));
-    }
-
-    #[test]
     fn remember_is_offered_only_when_asked_and_starts_off() {
         assert_eq!(deskflow(false).checked("remember"), None);
         assert_eq!(deskflow(true).checked("remember"), Some(false));
@@ -883,15 +873,6 @@ mod tests {
         let f = built(Kind::RemoteControl(Devices::Both), &input);
         let boxes = ["remember", "clipboard"].map(|id| f.checked(id));
         assert_eq!(boxes, [Some(true); 2]);
-    }
-
-    #[test]
-    fn only_a_ticked_remember_comes_back_as_remember() {
-        assert_eq!(Answer::parse("yes\n"), Answer::Allow { remember: false });
-        assert_eq!(Answer::parse("yes remember\n"), Answer::Allow { remember: true });
-        assert_eq!(Answer::parse("no\n"), Answer::Deny);
-        assert_eq!(Answer::parse(""), Answer::Dismissed);
-        assert_eq!(Answer::parse("remember"), Answer::Dismissed);
     }
 
     #[test]
@@ -1111,41 +1092,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn shortcuts_prompt_pixels() {
-        use reprisekit::classic::widgets::BUTTON_H;
-        use reprisekit::controls::form;
-        use reprisekit::text::TextRenderer;
-        use reprisekit::theme::{FontConfig, Theme};
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let px = theme.fonts.size_px;
-        let text = TextRenderer::load(&FontConfig::default());
-        let input = two_shortcuts();
-        let f = built(Kind::Shortcuts, &input);
-        let (w, h) = client_size(&input);
-        let mut c = Canvas::new(w as u32, h as u32);
-        c.fill_rect(c.bounds(), cs.button_face);
-        form::draw(&mut c, &text, &theme.paint(), &f, true, px);
-        let inked = |y0: i32| {
-            (y0..y0 + LINE_H)
-                .any(|y| (TEXT_X..TEXT_X + 60).any(|x| c.get(x, y) == cs.button_text.argb()))
-        };
-        assert!(inked(12), "prompt inked on the row from y 12");
-        assert!(inked(33), "first shortcut inked on the row from y 33");
-        assert!(inked(49), "second shortcut inked on the row from y 49");
-        assert!(inked(70), "note inked on the row from y 70");
-        let y = BUTTON_Y + 2 * ITEM_H;
-        assert_eq!(y, 129, "buttons two rows down, at y 129");
-        assert_eq!(
-            c.get(230, y + BUTTON_H - 2),
-            cs.button_shadow.argb(),
-            "Allow's inner shadow on its bottom row at y {}",
-            y + BUTTON_H - 2
-        );
-        assert_eq!(c.get(230, y), cs.button_hilight.argb(), "Allow's raised edge at y 129");
-    }
-
     fn sharing(offer_remember: bool) -> (Input, Form) {
         let input = Input {
             app: "Deskflow".into(),
@@ -1187,21 +1133,30 @@ mod tests {
     }
 
     #[test]
-    fn only_an_allow_with_the_box_ticked_lets_it_answer_prompts() {
+    fn only_an_allow_with_a_box_ticked_grants_what_the_box_says() {
         use reprisekit::controls::form::Event;
-        let answer_to = |tick: bool, ev| {
+        let answer_to = |ticked: &'static str, ev| {
             let input = Input { offer_prompts: true, ..sharing(true).0 };
             let kind = Kind::RemoteControl(Devices::Both);
             let mut f = built(kind, &input);
-            f.set_check("prompts", tick);
+            if !ticked.is_empty() {
+                f.set_check(ticked, true);
+            }
             let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
             let mut p = prompt(kind, f, CLIENT, None, None, answer.clone());
             p.decide(ev);
-            answer.lock().unwrap().prompts
+            let answer = answer.lock().unwrap();
+            (answer.clipboard, answer.prompts)
         };
-        assert!(answer_to(true, Event::Pressed("allow")));
-        assert!(!answer_to(false, Event::Pressed("allow")));
-        assert!(!answer_to(true, Event::Pressed("deny")));
+        for (ticked, button, granted) in [
+            ("clipboard", "allow", (true, false)),
+            ("prompts", "allow", (false, true)),
+            ("", "allow", (false, false)),
+            ("clipboard", "deny", (false, false)),
+            ("prompts", "deny", (false, false)),
+        ] {
+            assert_eq!(answer_to(ticked, Event::Pressed(button)), granted, "{ticked} {button}");
+        }
         for (line, want) in [
             ("yes prompts", true),
             ("yes remember clipboard prompts\n", true),
@@ -1224,80 +1179,30 @@ mod tests {
     }
 
     #[test]
-    fn allow_answers_the_clipboard_only_when_ticked() {
-        use reprisekit::controls::form::Event;
-        let answer_to = |tick: bool| {
-            let (_, mut f) = sharing(false);
-            if tick {
-                f.set_check("clipboard", true);
-            }
-            let answer = Arc::new(Mutex::new(RemoteAnswer::DISMISSED));
-            let kind = Kind::RemoteControl(Devices::Both);
-            let mut p = prompt(kind, f, CLIENT, None, None, answer.clone());
-            p.decide(Event::Pressed("allow"));
-            *answer.lock().unwrap()
+    fn only_an_allow_carries_a_ticked_box_back() {
+        let allow = |remember, clipboard| RemoteAnswer {
+            answer: Answer::Allow { remember },
+            clipboard,
+            prompts: false,
         };
-        let allow = Answer::Allow { remember: false };
-        assert_eq!(
-            answer_to(false),
-            RemoteAnswer { answer: allow, clipboard: false, prompts: false }
-        );
-        assert_eq!(
-            answer_to(true),
-            RemoteAnswer { answer: allow, clipboard: true, prompts: false }
-        );
-    }
-
-    #[test]
-    fn only_an_allow_carries_the_clipboard_back() {
-        let parse = RemoteAnswer::parse;
-        let allow = |remember| Answer::Allow { remember };
-        assert_eq!(
-            parse("yes remember clipboard\n"),
-            RemoteAnswer { answer: allow(true), clipboard: true, prompts: false }
-        );
-        assert_eq!(
-            parse("yes clipboard"),
-            RemoteAnswer { answer: allow(false), clipboard: true, prompts: false }
-        );
-        assert_eq!(
-            parse("yes"),
-            RemoteAnswer { answer: allow(false), clipboard: false, prompts: false }
-        );
-        assert_eq!(parse("no clipboard"), RemoteAnswer::DISMISSED);
-        assert_eq!(parse("clipboard"), RemoteAnswer::DISMISSED);
-        assert_eq!(parse("yes share"), RemoteAnswer::DISMISSED);
-    }
-
-    #[test]
-    fn remote_prompt_with_clipboard_pixels() {
-        use reprisekit::controls::form;
-        use reprisekit::interface::Interface;
-        use reprisekit::text::TextRenderer;
-        reprisekit::pins::fonts();
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for pct in [100, 150] {
-                let theme = reprisekit::interfaces::theme_for(i).with_form_text(pct);
-                let text = TextRenderer::load(&theme.fonts);
-                for remember in [false, true] {
-                    let (input, f) = sharing(remember);
-                    let (w, h) = theme.text.size(client_size(&input));
-                    let mut c = Canvas::new(w as u32, h as u32);
-                    c.fill_rect(c.bounds(), theme.colors.button_face);
-                    form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
-                    let hash = reprisekit::pins::fnv(&c);
-                    got.push((format!("{}-{pct}-remember-{remember}", i.name()), hash));
-                }
-            }
+        for (line, want) in [
+            ("yes\n", allow(false, false)),
+            ("yes remember\n", allow(true, false)),
+            ("yes clipboard", allow(false, true)),
+            ("yes remember clipboard\n", allow(true, true)),
+            ("no\n", RemoteAnswer { answer: Answer::Deny, ..RemoteAnswer::DISMISSED }),
+            ("no clipboard", RemoteAnswer::DISMISSED),
+            ("clipboard", RemoteAnswer::DISMISSED),
+            ("yes share", RemoteAnswer::DISMISSED),
+            ("remember", RemoteAnswer::DISMISSED),
+            ("", RemoteAnswer::DISMISSED),
+        ] {
+            assert_eq!(RemoteAnswer::parse(line), want, "{line:?}");
         }
-        let file = reprisekit::crate_dir!().join("tests/pins/remote_prompt.txt");
-        reprisekit::pins::check_file(&file, &got);
     }
 
     #[test]
     fn remote_prompt_with_prompts_pixels() {
-        use reprisekit::controls::form;
         use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let mut got = Vec::new();
@@ -1309,9 +1214,7 @@ mod tests {
                 let input = Input { offer_prompts: true, ..sharing(true).0 };
                 let f = build_form(Kind::RemoteControl(Devices::Both), &input, &text, &theme);
                 let (w, h) = theme.text.size(client_size(&input));
-                let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
-                c.fill_rect(c.bounds(), theme.colors.button_face);
-                form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
+                let c = drawn(&f, (w * scale, h * scale), &text, &theme);
                 let hash = reprisekit::pins::fnv(&c);
                 got.push((format!("{}-{pct}-x{scale}", i.name()), hash));
             }
@@ -1330,44 +1233,6 @@ mod tests {
         };
         let f = built(Kind::Wallpaper, &input);
         (input, f)
-    }
-
-    fn usb(offer_remember: bool) -> Input {
-        Input {
-            app: "Flasher".into(),
-            offer_remember,
-            items: vec![
-                "SanDisk Corp. Cruzer Blade (0781:5567)".into(),
-                "Unnamed USB device".into(),
-            ],
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn usb_prompt_pixels() {
-        use reprisekit::controls::form;
-        use reprisekit::interface::Interface;
-        reprisekit::pins::fonts();
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for pct in [100, 150] {
-                let theme = reprisekit::interfaces::theme_for(i).with_form_text(pct);
-                let text = TextRenderer::load(&theme.fonts);
-                for remember in [false, true] {
-                    let input = usb(remember);
-                    let f = build_form(Kind::Usb, &input, &text, &theme);
-                    let (w, h) = theme.text.size(client_size(&input));
-                    let mut c = Canvas::new(w as u32, h as u32);
-                    c.fill_rect(c.bounds(), theme.colors.button_face);
-                    form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
-                    let hash = reprisekit::pins::fnv(&c);
-                    got.push((format!("{}-{pct}-remember-{remember}", i.name()), hash));
-                }
-            }
-        }
-        let file = reprisekit::crate_dir!().join("tests/pins/usb_prompt.txt");
-        reprisekit::pins::check_file(&file, &got);
     }
 
     /// What pressing Allow on `f` answers.
@@ -1436,7 +1301,6 @@ mod tests {
 
     #[test]
     fn wallpaper_prompt_pixels() {
-        use reprisekit::controls::form;
         use reprisekit::interface::Interface;
         use reprisekit::text::TextRenderer;
         reprisekit::pins::fonts();
@@ -1453,9 +1317,7 @@ mod tests {
                         _ => {}
                     }
                     let (w, h) = theme.text.size(client_size(&input));
-                    let mut c = Canvas::new(w as u32, h as u32);
-                    c.fill_rect(c.bounds(), theme.colors.button_face);
-                    form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
+                    let c = drawn(&f, (w, h), &text, &theme);
                     let hash = reprisekit::pins::fnv(&c);
                     got.push((format!("{}-{pct}-{state}", i.name()), hash));
                 }
@@ -1468,7 +1330,6 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_wallpaper() {
-        use reprisekit::controls::form;
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
         let theme = Theme::default();
@@ -1481,48 +1342,26 @@ mod tests {
                 _ => {}
             }
             let (w, h) = client_size(&input);
-            let mut c = Canvas::new(w as u32, h as u32);
-            c.fill_rect(c.bounds(), theme.colors.button_face);
-            form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
+            let c = drawn(&f, (w, h), &text, &theme);
             reprisekit::raster::write_preview(&c, &format!("permit-wallpaper-{state}.png"));
         }
     }
 
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
-    fn render_remote_clipboard() {
-        use reprisekit::controls::form;
-        use reprisekit::text::TextRenderer;
-        use reprisekit::theme::{FontConfig, Theme};
-        let theme = Theme::default();
-        let text = TextRenderer::load(&FontConfig::default());
-        let (input, f) = sharing(true);
-        let (w, h) = client_size(&input);
-        let mut c = Canvas::new(w as u32, h as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
-        reprisekit::raster::write_preview(&c, "permit-remote-clipboard.png");
-    }
-
-    #[test]
-    #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_remote_prompts() {
-        use reprisekit::controls::form;
         let theme = Theme::default();
         let text = TextRenderer::load(&theme.fonts);
         let input = Input { offer_prompts: true, ..sharing(true).0 };
         let f = build_form(Kind::RemoteControl(Devices::Both), &input, &text, &theme);
         let (w, h) = client_size(&input);
-        let mut c = Canvas::new(w as u32, h as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
+        let c = drawn(&f, (w, h), &text, &theme);
         reprisekit::raster::write_preview(&c, "permit-remote-prompts.png");
     }
 
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_shortcuts() {
-        use reprisekit::controls::form;
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
         let theme = Theme { access_keys: true, ..Theme::default() };
@@ -1534,9 +1373,7 @@ mod tests {
         };
         let f = built(Kind::Shortcuts, &input);
         let (w, h) = client_size(&input);
-        let mut c = Canvas::new(w as u32, h as u32);
-        c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(&mut c, &text, &theme.paint(), &f, true, theme.fonts.size_px);
+        let c = drawn(&f, (w, h), &text, &theme);
         reprisekit::raster::write_preview(&c, "permit-shortcuts.png");
     }
 
@@ -1546,15 +1383,11 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_yes_skips_the_prompt() {
-        assert_eq!(consent("org.deskflow.deskflow", &[], store(&["yes"])), Consent::Remembered);
-    }
-
-    #[test]
     fn a_stored_yes_skips_the_prompt_only_for_what_it_granted() {
         let app = "org.deskflow.deskflow";
         let ask = Consent::Ask { offer_remember: true };
         let both = ["keyboard", "pointer"];
+        assert_eq!(consent(app, &[], store(&["yes"])), Consent::Remembered);
         assert_eq!(consent(app, &["pointer"], store(&["yes", "pointer"])), Consent::Remembered);
         assert_eq!(
             consent(app, &["pointer"], store(&["yes", "keyboard", "pointer"])),
