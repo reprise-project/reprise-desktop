@@ -474,7 +474,6 @@ pub struct FileConfig {
     pub screensaver: Option<FileScreensaver>,
     pub display: Option<FileDisplay>,
     pub outputs: Option<Vec<FileOutput>>,
-    pub adaptive_sync: Option<AutoFlag>,
     pub window_snapping: Option<FileSnapping>,
     pub screenshot: Section<ScreenshotConfig>,
     pub previews: Section<PreviewsConfig>,

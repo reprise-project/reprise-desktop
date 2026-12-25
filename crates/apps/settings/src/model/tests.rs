@@ -1820,14 +1820,6 @@ fn a_file_with_equal_quiet_hours_still_loads_and_applies() {
 }
 
 #[test]
-fn the_file_adaptive_sync_is_kept_and_no_page_writes_it() {
-    assert!(!keys().iter().any(|k| k.table.is_empty() && k.name == "adaptive_sync"));
-    let d = Settings::default();
-    let out = save("adaptive_sync = true\n", &Settings { bell: !d.bell, ..d.clone() }, &d).unwrap();
-    assert!(out.contains("adaptive_sync = true"), "{out}");
-}
-
-#[test]
 fn the_capture_settings_read_and_write_their_keys() {
     let text = "[recording]\ncodec = \"av1\"\nrate = \"constant\"\nbitrate = 3000\naudio_codec = \"flac\"\n[screenshot]\nformat = \"jxl\"\njxl_effort = 3\n";
     let s = load(text);

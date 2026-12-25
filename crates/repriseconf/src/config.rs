@@ -69,7 +69,6 @@ pub struct Config {
     pub shm_gpu_copy: bool,
     pub xwayland_native_scale: bool,
     pub outputs: Vec<OutputConfig>,
-    pub adaptive_sync: VrrPolicy,
     pub window_snapping: SnapConfig,
     pub screenshot: ScreenshotConfig,
     pub previews: PreviewsConfig,
@@ -183,7 +182,6 @@ impl Default for Config {
             shm_gpu_copy: false,
             xwayland_native_scale: false,
             outputs: Vec::new(),
-            adaptive_sync: VrrPolicy::Off,
             window_snapping: SnapConfig::default(),
             screenshot: ScreenshotConfig::default(),
             previews: PreviewsConfig::default(),
@@ -313,7 +311,7 @@ impl Config {
     }
 
     pub fn adaptive_sync_for_output_name(&self, name: &str) -> VrrPolicy {
-        self.output(name).and_then(|o| o.adaptive_sync).unwrap_or(self.adaptive_sync)
+        self.output(name).and_then(|o| o.adaptive_sync).unwrap_or_default()
     }
 
     pub fn icc_profile_for_output_name(&self, name: &str) -> Option<&std::path::Path> {

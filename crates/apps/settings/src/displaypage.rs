@@ -1,6 +1,7 @@
 //! The Display page: where each output is placed, the one shown, and what is picked for it against
 //! what it runs and the file says.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use repriseapp::heads::{AdaptiveSync, Head, HeadConfig, HeadMode, HeadSet, Transform};
@@ -14,7 +15,6 @@ use reprisekit::raster::Rect;
 use reprisekit::text::{Align, escape_mnemonic};
 use reprisekit::trackbar::{self, TrackBar};
 
-use crate::outputwrite::SavedVrr;
 use crate::pages::Area;
 use crate::registry::Page;
 
@@ -104,7 +104,7 @@ pub struct Display {
     profiles_gone: Vec<PathBuf>,
     profile_picks: Vec<(String, Option<PathBuf>)>,
     /// `adaptive_sync` as the file has it.
-    vrr_saved: SavedVrr,
+    vrr_saved: HashMap<String, VrrPolicy>,
 }
 
 /// A quarter turn swaps the sides and `scale` divides them.
@@ -419,16 +419,16 @@ impl Display {
             mode: h.current_mode(),
             transform: h.transform,
             scale: h.scale,
-            vrr: vrr_of(h.adaptive_sync, self.vrr_saved.of(&h.name)),
+            vrr: vrr_of(h.adaptive_sync, self.vrr_saved.get(&h.name).copied().unwrap_or_default()),
         }
     }
 
-    pub fn set_vrr_saved(&mut self, saved: SavedVrr) {
+    pub fn set_vrr_saved(&mut self, saved: HashMap<String, VrrPolicy>) {
         self.vrr_saved = saved;
     }
 
     pub fn vrr_written(&mut self, name: &str, p: VrrPolicy) {
-        self.vrr_saved.set(name, p);
+        self.vrr_saved.insert(name.into(), p);
     }
 
     pub fn reset_vrr(&mut self, name: &str) {
@@ -1118,17 +1118,15 @@ mod tests {
         let mut d = Display::with_heads(vec![runs.clone(), none.clone()]);
         let vrr = |d: &Display, h: &Head| d.running(h).vrr;
         assert_eq!(vrr(&d, &runs), VrrPolicy::Off);
-        d.set_vrr_saved(saved_top(VrrPolicy::Fullscreen));
+        d.set_vrr_saved(
+            ["DP-1", "HDMI-A-1"].map(|name| (name.into(), VrrPolicy::Fullscreen)).into(),
+        );
         assert_eq!(vrr(&d, &runs), VrrPolicy::Fullscreen);
         runs.adaptive_sync = AdaptiveSync::On;
         assert_eq!(vrr(&d, &runs), VrrPolicy::Fullscreen, "while a window is fullscreen");
         assert_eq!(vrr(&d, &none), VrrPolicy::Off, "an output without VRR");
         d.vrr_written("DP-1", VrrPolicy::On);
-        assert_eq!(vrr(&d, &runs), VrrPolicy::On, "its entry over the top-level key");
-    }
-
-    fn saved_top(top: VrrPolicy) -> SavedVrr {
-        SavedVrr { top, outputs: Vec::new() }
+        assert_eq!(vrr(&d, &runs), VrrPolicy::On);
     }
 
     #[test]
