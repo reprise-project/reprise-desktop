@@ -567,6 +567,7 @@ impl State {
             self.leave_tabs_quiet(w);
         }
         let lead = self.tabs.groups.shown_of(target);
+        let desktop = self.desktop_of(w);
         if front {
             self.tabs.groups.join_at(w, target, slot);
         } else {
@@ -575,6 +576,9 @@ impl State {
         let members = self.tabs.groups.members_of(w);
         self.regrouped(&members);
         self.retab(&members, Some(lead));
+        if self.desktop_of(w) != desktop {
+            self.desktops_changed();
+        }
         true
     }
 
@@ -638,7 +642,6 @@ impl State {
         let Some(app) = self.win(w).map(|x| x.session_app()) else {
             return;
         };
-        let desktop = self.desktop_of(w);
         crate::session::settle_restart(self, &app);
         match self.session.restoring.joining(w) {
             Claim::First => {}
@@ -655,9 +658,6 @@ impl State {
                     }
                 }
             }
-        }
-        if self.desktop_of(w) != desktop {
-            self.desktops_changed();
         }
     }
 
@@ -1372,12 +1372,15 @@ mod tests {
         h.state.focus_window(one.id);
         let three = h.map_toplevel(&mut c, "app", 300, 200);
         h.state.focus_window(one.id);
+        h.state.move_to_desktop(&[three.id], 1);
         let shells = &c.side.shells;
         tabs.join(&shells[three.shell].toplevel, &shells[one.shell].toplevel);
         h.roundtrip(&mut c);
         let groups = &h.state.tabs.groups;
         assert_eq!(groups.members_of(one.id), vec![one.id, three.id, two.id]);
         assert_eq!(groups.shown_of(one.id), three.id, "the new tab shows");
+        let tree = h.state.win(three.id).unwrap().tree;
+        assert!(h.state.scene.enabled(tree), "it is drawn on the group's desktop");
         assert_eq!(h.state.focused, Some(three.id), "with the focus");
     }
 
