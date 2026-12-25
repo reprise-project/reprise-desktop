@@ -512,20 +512,27 @@ mod tests {
     }
 
     #[test]
-    fn a_modifier_only_shortcut_closes_the_open_menu_and_the_layout_switch_leaves_it() {
+    fn a_shortcut_closes_the_popup_with_the_keys_and_the_layout_switch_leaves_it() {
         const KEY_LEFTCTRL: u32 = 29;
         const KEY_LEFTMETA: u32 = 125;
-        for (action, left) in [("launcher", Popup::Launcher), ("next-layout", Popup::Menu)] {
+        for (over, action, left) in [
+            (Popup::Menu, "launcher", Some(Popup::Launcher)),
+            (Popup::Menu, "next-layout", Some(Popup::Menu)),
+            (Popup::NotifyCenter, "run", None),
+            (Popup::NotifyCenter, "notifications", None),
+            (Popup::Displays, "run", None),
+        ] {
             let (mut h, _c, two, _tray) = two_windows_on_two(&format!(
                 "[[keybinds]]\nkeys = \"Ctrl+Super_L\"\naction = \"{action}\"\n"
             ));
-            open_on(&mut h, Popup::Menu, &two);
+            open_on(&mut h, over, &two);
+            assert_eq!(open_now(&h), [over]);
             h.key(KEY_LEFTCTRL, true);
             h.key(KEY_LEFTMETA, true);
             h.key(KEY_LEFTMETA, false);
             h.key(KEY_LEFTCTRL, false);
             h.dispatch();
-            assert_eq!(open_now(&h), [left], "after {action}");
+            assert_eq!(open_now(&h), Vec::from_iter(left), "{action} over {over:?}");
         }
     }
 
