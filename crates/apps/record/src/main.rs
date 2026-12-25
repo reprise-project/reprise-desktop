@@ -30,7 +30,7 @@ use reprisevideo::encode::probe::{self, Backend};
 use reprisevideo::encode::rate::RateControl;
 use reprisevideo::encode::{Codec, choice};
 use reprisevideo::monitor::{Ended, Tap};
-use reprisevideo::stream::{self, Frame, FrameBuffer};
+use reprisevideo::stream::{self, Frame};
 use sound::{Sound, Source};
 use std::io::Write;
 use std::os::fd::RawFd;
@@ -710,9 +710,7 @@ impl<'a> File<'a> {
         origin: (u32, u32),
         at: Instant,
     ) -> Result<Option<Movie>, String> {
-        let fourcc = match &frame.buffer {
-            FrameBuffer::Dmabuf { fourcc, .. } | FrameBuffer::Shm { fourcc, .. } => *fourcc,
-        };
+        let fourcc = frame.buffer.fourcc();
         loop {
             let reads = |b, m: &[u64]| reprisevideo::encode::reads_offered(Some(b), m, frame);
             let backend = match self.backends.next(at, reads) {
@@ -999,7 +997,7 @@ fn signals(set: libc::sigset_t, tx: mpsc::Sender<Event>, stopping: Arc<AtomicBoo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reprisevideo::stream::DRM_FORMAT_MOD_LINEAR;
+    use reprisevideo::stream::{DRM_FORMAT_MOD_LINEAR, FrameBuffer};
 
     fn h264() -> Making {
         making(&Recording::default(), Some(60), None)

@@ -19,6 +19,39 @@ pub struct Setup {
     pub time_base: (i32, i32),
 }
 
+/// What every encoder `name` is set up with, not opened yet. `threads` is 0 for its own choice.
+pub(super) fn context(
+    name: &str,
+    coded: (u32, u32),
+    pixel: Pixel,
+    frames: Option<*mut ffi::AVBufferRef>,
+    threads: i32,
+) -> Result<::ffmpeg::encoder::video::Video, EncodeError> {
+    let codec = ::ffmpeg::encoder::find_by_name(name)
+        .ok_or_else(|| EncodeError(format!("FFmpeg has no {name}")))?;
+    let mut ctx = ::ffmpeg::codec::Context::new_with_codec(codec)
+        .encoder()
+        .video()
+        .map_err(|e| EncodeError(format!("{name}: {e}")))?;
+    ctx.set_width(coded.0);
+    ctx.set_height(coded.1);
+    ctx.set_format(pixel);
+    ctx.set_max_b_frames(0);
+    ctx.set_colorspace(::ffmpeg::color::Space::BT709);
+    ctx.set_color_range(colour::RANGE);
+    // SAFETY: fields of a context not yet opened; it takes its own frames reference.
+    unsafe {
+        let c = ctx.as_mut_ptr();
+        (*c).color_primaries = ffi::AVColorPrimaries::BT709;
+        (*c).color_trc = ffi::AVColorTransferCharacteristic::BT709;
+        (*c).thread_count = threads;
+        if let Some(frames) = frames {
+            (*c).hw_frames_ctx = ffi::av_buffer_ref(frames);
+        }
+    }
+    Ok(ctx)
+}
+
 pub struct Plain {
     name: &'static str,
     encoder: ::ffmpeg::encoder::video::Encoder,
@@ -34,34 +67,15 @@ impl Plain {
         frames: Option<*mut ffi::AVBufferRef>,
     ) -> Result<Plain, EncodeError> {
         let name = backend.encoder(setup.codec);
-        let err = |e: ::ffmpeg::Error| EncodeError(format!("{name}: {e}"));
-        let codec = ::ffmpeg::encoder::find_by_name(name)
-            .ok_or_else(|| EncodeError(format!("FFmpeg has no {name}")))?;
-        let mut ctx =
-            ::ffmpeg::codec::Context::new_with_codec(codec).encoder().video().map_err(err)?;
-        ctx.set_width(coded.0);
-        ctx.set_height(coded.1);
-        ctx.set_format(pixel);
+        let threads = threads(backend, setup.codec);
+        let mut ctx = context(name, coded, pixel, frames, threads)?;
         ctx.set_time_base(setup.time_base);
         ctx.set_frame_rate(Some((setup.frame_rate.max(1) as i32, 1)));
         ctx.set_gop(setup.gop);
-        ctx.set_max_b_frames(0);
-        ctx.set_colorspace(::ffmpeg::color::Space::BT709);
-        ctx.set_color_range(colour::RANGE);
         // SVT-AV1's open GOP codes forward keyframes, which the container cannot seek to.
         ctx.set_flags(::ffmpeg::codec::Flags::GLOBAL_HEADER | ::ffmpeg::codec::Flags::CLOSED_GOP);
         let rate = rate::rate(backend, setup.codec, setup.rate);
         rate::apply(&rate, &mut ctx);
-        // SAFETY: fields of a context not yet opened; it takes its own frames reference.
-        unsafe {
-            let c = ctx.as_mut_ptr();
-            (*c).color_primaries = ffi::AVColorPrimaries::BT709;
-            (*c).color_trc = ffi::AVColorTransferCharacteristic::BT709;
-            (*c).thread_count = threads(backend, setup.codec);
-            if let Some(frames) = frames {
-                (*c).hw_frames_ctx = ffi::av_buffer_ref(frames);
-            }
-        }
         let mut options = Dictionary::new();
         for (k, v) in &rate.options {
             options.set(k, v);
@@ -69,7 +83,7 @@ impl Plain {
         if forces_idr_by_option(backend, setup.codec) {
             options.set("forced-idr", "1");
         }
-        let encoder = ctx.open_with(options).map_err(err)?;
+        let encoder = ctx.open_with(options).map_err(|e| EncodeError(format!("{name}: {e}")))?;
         Ok(Plain { name, encoder })
     }
 

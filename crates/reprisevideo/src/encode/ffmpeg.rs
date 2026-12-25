@@ -2,12 +2,11 @@
 //! access unit out for each frame in, or both AVC444 views of it.
 
 use super::avc444::{self, AuxLayout};
-use super::colour;
 use super::h264merge::Merge;
 use super::hwmap::{self, Converter, Devices};
 use super::probe::Backend;
 use super::split::Views;
-use super::{Codec, EncodeError, Encoded, Encoder, rate};
+use super::{Codec, EncodeError, Encoded, Encoder, plain, rate};
 use crate::stream::{Frame, FrameBuffer, Rect};
 use ::ffmpeg::{Dictionary, ffi, frame};
 use repriseconf::remote::Quality;
@@ -209,44 +208,22 @@ impl Ffmpeg {
         merged: bool,
     ) -> Result<::ffmpeg::encoder::video::Encoder, EncodeError> {
         let name = self.backend.encoder(Codec::H264);
-        let codec = ::ffmpeg::encoder::find_by_name(name)
-            .ok_or_else(|| EncodeError(format!("FFmpeg has no {name}")))?;
-        let mut ctx = ::ffmpeg::codec::Context::new_with_codec(codec)
-            .encoder()
-            .video()
-            .map_err(|e| EncodeError(format!("{name}: {e}")))?;
-        ctx.set_width(coded.0);
-        ctx.set_height(coded.1);
-        ctx.set_format(pixel);
+        // As many threads as the encoder wants; x264 slices a frame across them.
+        let mut ctx = plain::context(name, coded, pixel, frames, 0)?;
         ctx.set_time_base((1, self.frame_rate as i32));
         ctx.set_frame_rate(Some((self.frame_rate as i32, 1)));
         // Our own IDR comes first: with AVC444 a picture is up to two frames.
         ctx.set_gop(if avc444 { 2 * IDR_INTERVAL + 1 } else { IDR_INTERVAL });
-        ctx.set_max_b_frames(0);
-        ctx.set_colorspace(::ffmpeg::color::Space::BT709);
-        ctx.set_color_range(colour::RANGE);
-        // SAFETY: fields of a context not yet opened; it takes its own frames reference.
-        unsafe {
-            let c = ctx.as_mut_ptr();
-            (*c).color_primaries = ffi::AVColorPrimaries::BT709;
-            (*c).color_trc = ffi::AVColorTransferCharacteristic::BT709;
-            // As many threads as the encoder wants; x264 slices a frame across them.
-            (*c).thread_count = 0;
-            if avc444 {
-                (*c).refs = if merged { 1 } else { AVC444_REFS };
-            }
-            if let Some(frames) = frames {
-                (*c).hw_frames_ctx = ffi::av_buffer_ref(frames);
-            }
+        if avc444 {
+            // SAFETY: a field of a context not yet opened.
+            unsafe { (*ctx.as_mut_ptr()).refs = if merged { 1 } else { AVC444_REFS } };
         }
         ctx.open_with(options(self.backend, self.quality, avc444, merged))
             .map_err(|e| EncodeError(format!("{name}: {e}")))
     }
 
     fn code(&mut self, frame: &Frame, keyframe: bool, avc444: bool) -> Result<Encoded, Failed> {
-        let fourcc = match &frame.buffer {
-            FrameBuffer::Dmabuf { fourcc, .. } | FrameBuffer::Shm { fourcc, .. } => *fourcc,
-        };
+        let fourcc = frame.buffer.fourcc();
         let target = self.target.unwrap_or(frame.size);
         let (size, target) = match avc444 {
             true => (frame.size, target),
@@ -507,9 +484,7 @@ impl Ffmpeg {
 
     /// `None` unless the open encoders code `frame` with a view each.
     fn refresh_aux(&mut self, frame: &Frame, avc444: bool) -> Option<Result<Encoded, Failed>> {
-        let fourcc = match &frame.buffer {
-            FrameBuffer::Dmabuf { fourcc, .. } | FrameBuffer::Shm { fourcc, .. } => *fourcc,
-        };
+        let fourcc = frame.buffer.fourcc();
         let target = self.target.unwrap_or(frame.size);
         let quality = self.quality;
         let open = (self.open.as_mut())
@@ -617,6 +592,7 @@ fn scaled(damage: &[Rect], size: (u32, u32), target: (u32, u32)) -> Vec<Rect> {
 pub(crate) mod tests {
     use super::*;
     use crate::encode::avc444;
+    use crate::encode::colour;
     use crate::encode::gl::Gl;
     use crate::encode::probe::RENDER_NODE;
     use crate::stream::XRGB8888;
