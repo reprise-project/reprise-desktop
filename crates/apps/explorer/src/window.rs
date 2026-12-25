@@ -168,15 +168,15 @@ fn nav_pane_layout(frame: Rect) -> explorerbar::Layout {
     explorerbar::nav_layout(&eb, frame)
 }
 
-pub fn rebar(settings: &Settings, cm: &ControlMetrics) -> rebar::Rebar {
-    let mut bands = vec![rebar::Band { height: menubar::bar_h(cm) + 2 }];
+pub fn rebar(settings: &Settings, cm: &ControlMetrics) -> Vec<i32> {
+    let mut bands = vec![menubar::bar_h(cm) + 2];
     if settings.toolbars {
-        bands.push(rebar::Band { height: toolbar::height(true, cm) });
+        bands.push(toolbar::height(true, cm));
     }
     if settings.address_bar {
-        bands.push(rebar::Band { height: addressbar::height(cm.text) });
+        bands.push(addressbar::height(cm.text));
     }
-    rebar::Rebar { bands }
+    bands
 }
 
 pub fn layout(

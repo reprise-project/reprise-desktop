@@ -8,14 +8,6 @@ use crate::raster::{Canvas, Rect};
 
 pub const BAND_LINE: i32 = 2;
 
-pub struct Band {
-    pub height: i32,
-}
-
-pub struct Rebar {
-    pub bands: Vec<Band>,
-}
-
 fn line_above(i: usize, m: &RebarMetrics) -> i32 {
     if i > 0 || m.first_line { BAND_LINE } else { 0 }
 }
@@ -24,28 +16,29 @@ fn above(i: usize, m: &RebarMetrics) -> i32 {
     line_above(i, m) + m.band_top
 }
 
-pub fn layout(rb: &Rebar, r: Rect, m: &RebarMetrics) -> Vec<Rect> {
+/// `bands` are their heights, from the top down, here and in [`height`] and [`draw`].
+pub fn layout(bands: &[i32], r: Rect, m: &RebarMetrics) -> Vec<Rect> {
     let mut y = r.y;
-    rb.bands
+    bands
         .iter()
         .enumerate()
-        .map(|(i, band)| {
+        .map(|(i, &h)| {
             y += above(i, m);
-            let rect = Rect::new(r.x, y, r.width, band.height);
-            y += band.height;
+            let rect = Rect::new(r.x, y, r.width, h);
+            y += h;
             rect
         })
         .collect()
 }
 
-pub fn height(rb: &Rebar, m: &RebarMetrics) -> i32 {
-    rb.bands.iter().enumerate().map(|(i, b)| above(i, m) + b.height).sum()
+pub fn height(bands: &[i32], m: &RebarMetrics) -> i32 {
+    bands.iter().enumerate().map(|(i, h)| above(i, m) + h).sum()
 }
 
-pub fn draw(c: &mut Canvas, p: &Paint, rb: &Rebar, r: Rect) {
+pub fn draw(c: &mut Canvas, p: &Paint, bands: &[i32], r: Rect) {
     let s = p.s;
     let m = p.look.controls_at_100().rebar;
-    let lines: Vec<i32> = layout(rb, r, &m)
+    let lines: Vec<i32> = layout(bands, r, &m)
         .iter()
         .enumerate()
         .filter(|&(i, _)| line_above(i, &m) > 0)
@@ -78,19 +71,10 @@ mod tests {
     const BLUE_HEIGHTS: [i32; 3] = [22, 38, 22];
     const BLUE_HEIGHT: i32 = 86;
 
-    fn bands(heights: [i32; 3]) -> Rebar {
-        Rebar { bands: heights.iter().map(|&height| Band { height }).collect() }
-    }
-
-    fn explorer() -> Rebar {
-        bands(HEIGHTS)
-    }
-
     #[test]
     fn layout_puts_the_three_bands_where_explorer_has_them() {
-        let rb = explorer();
         let m = RebarMetrics::CLASSIC;
-        let rects = layout(&rb, Rect::new(0, 1, 792, HEIGHT), &m);
+        let rects = layout(&HEIGHTS, Rect::new(0, 1, 792, HEIGHT), &m);
         assert_eq!(rects.len(), 3);
         for (i, band) in rects.iter().enumerate() {
             assert_eq!(band.y, CONTENT[i], "band {i} content y");
@@ -98,12 +82,11 @@ mod tests {
             assert_eq!(band.y - BAND_LINE, LINES[i], "band {i} line y");
             assert_eq!(band.width, 792, "a band spans the client");
         }
-        assert_eq!(height(&rb, &m), HEIGHT);
+        assert_eq!(height(&HEIGHTS, &m), HEIGHT);
     }
 
     #[test]
     fn a_band_top_lowers_every_bands_content() {
-        let rb = bands(BLUE_HEIGHTS);
         for (v, content, h) in [
             (Variant::Blue, BLUE_CONTENT, BLUE_HEIGHT),
             (Variant::Slate, [2, 28, 70], 92),
@@ -114,14 +97,14 @@ mod tests {
             (Variant::Carbon, [2, 28, 70], 92),
         ] {
             let m = interfaces::blue_theme(v).look.controls_at_100().rebar;
-            let rects = layout(&rb, Rect::new(0, 0, 792, h), &m);
+            let rects = layout(&BLUE_HEIGHTS, Rect::new(0, 0, 792, h), &m);
             let ys: Vec<i32> = rects.iter().map(|r| r.y).collect();
             assert_eq!(ys, content, "{v:?}");
-            assert_eq!(height(&rb, &m), h, "{v:?}");
+            assert_eq!(height(&BLUE_HEIGHTS, &m), h, "{v:?}");
         }
         let theme = interfaces::blue_theme(Variant::Slate);
         let mut c = Canvas::new(792, 92);
-        draw(&mut c, &theme.paint(), &rb, Rect::new(0, 0, 792, 92));
+        draw(&mut c, &theme.paint(), &BLUE_HEIGHTS, Rect::new(0, 0, 792, 92));
         for y in [24, 66] {
             assert_eq!(c.get(400, y), 0xFFD6D5D9, "Slate's line at {y}");
             assert_eq!(c.get(400, y + 1), 0xFFF5F5F5, "Slate's line at {y}");
@@ -151,7 +134,7 @@ mod tests {
             BLUE_HEIGHT as u32,
             |c, p| {
                 let r = Rect::new(0, 0, 200, BLUE_HEIGHT);
-                draw(c, p, &bands(BLUE_HEIGHTS), r);
+                draw(c, p, &BLUE_HEIGHTS, r);
             }
         ));
     }

@@ -501,13 +501,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let tb_rects = toolbar::layout(&tb, text, px, tb_r, &cm);
     toolbar::draw(&mut c, text, &p, &tb, tb_r, &tb_rects, px);
 
-    let rebar = rebar::Rebar {
-        bands: vec![
-            rebar::Band { height: 22 },
-            rebar::Band { height: toolbar::height(true, &cm) },
-            rebar::Band { height: 22 },
-        ],
-    };
+    let rebar = [22, toolbar::height(true, &cm), 22];
     let rebar_r = Rect::new(240, 1095, 560, rebar::height(&rebar, &cm.rebar));
     rebar::draw(&mut c, &p, &rebar, rebar_r);
     let bands = rebar::layout(&rebar, rebar_r, &cm.rebar);

@@ -230,8 +230,7 @@ impl Terminal {
             }
             None => {
                 // A style's toolbar leaves its background to the rebar behind it.
-                let band = rebar::Rebar { bands: vec![rebar::Band { height: lay.toolbar.height }] };
-                rebar::draw(c, &paint, &band, lay.toolbar);
+                rebar::draw(c, &paint, &[lay.toolbar.height], lay.toolbar);
                 let held = bar.more_held;
                 toolbar::draw_fit(c, &ctx.text, &paint, bar, lay.toolbar, &lay.fit, held, None, px);
                 c.fill_rect(strip, paint.cs.button_face);

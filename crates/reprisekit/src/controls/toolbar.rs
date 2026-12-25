@@ -1092,13 +1092,7 @@ mod tests {
         let theme = Theme::default();
         let cs = &theme.colors;
         let text = renderer();
-        let rb = crate::controls::rebar::Rebar {
-            bands: vec![
-                crate::controls::rebar::Band { height: 22 },
-                crate::controls::rebar::Band { height: BIG_HEIGHT },
-                crate::controls::rebar::Band { height: 22 },
-            ],
-        };
+        let rb = [22, BIG_HEIGHT, 22];
         let r = Rect::new(
             0,
             1,
