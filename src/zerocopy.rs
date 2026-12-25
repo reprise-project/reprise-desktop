@@ -30,6 +30,7 @@ use smithay::backend::renderer::{
     utils::{Buffer, CommitCounter, with_renderer_surface_state},
 };
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic};
+use smithay::reexports::rustix::fs::{SealFlags, fcntl_get_seals, fstat, fstatfs};
 use smithay::reexports::wayland_server::{
     Resource, Weak,
     backend::{ClientId, ObjectId},
@@ -91,15 +92,15 @@ pub struct Span {
 /// `seals` is the pool file's `F_GET_SEALS` (`None` when it has none: not a memfd), `file` its size
 /// and `pool` the size the client gave the pool.
 pub fn plan(
-    seals: Option<i32>,
+    seals: Option<SealFlags>,
     file: u64,
     pool: usize,
     data: BufferData,
     page: u64,
 ) -> Result<Span, Refusal> {
     let seals = seals.ok_or(Refusal::NotSealed)?;
-    if seals & libc::F_SEAL_SHRINK == 0
-        || seals & (libc::F_SEAL_WRITE | libc::F_SEAL_FUTURE_WRITE) != 0
+    if !seals.contains(SealFlags::SHRINK)
+        || seals.intersects(SealFlags::WRITE | SealFlags::FUTURE_WRITE)
     {
         return Err(Refusal::NotSealed);
     }
@@ -385,7 +386,7 @@ impl Wrapper {
             if hugetlb(fd) {
                 return Err(Refusal::Hugetlb);
             }
-            let span = plan(seals(fd), file_size(fd), pool, data, self.page)?;
+            let span = plan(fcntl_get_seals(fd).ok(), file_size(fd), pool, data, self.page)?;
             if !self.pins.borrow().fits(&client, span.len) {
                 return Err(Refusal::Budget);
             }
@@ -425,25 +426,11 @@ impl Wrapper {
 
 /// Whether `fd`'s file lives in huge pages, which udmabuf pins through paths of their own.
 fn hugetlb(fd: BorrowedFd<'_>) -> bool {
-    // SAFETY: an all-zero `statfs` is valid; fstatfs fills it in.
-    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `st` is a valid, writable `statfs` for the call.
-    let ok = unsafe { libc::fstatfs(fd.as_raw_fd(), &mut st) } == 0;
-    ok && st.f_type == libc::HUGETLBFS_MAGIC
-}
-
-fn seals(fd: BorrowedFd<'_>) -> Option<i32> {
-    // SAFETY: F_GET_SEALS takes no argument and only reads the fd's seals.
-    let seals = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GET_SEALS) };
-    (seals >= 0).then_some(seals)
+    fstatfs(fd).is_ok_and(|s| s.f_type == libc::HUGETLBFS_MAGIC)
 }
 
 fn file_size(fd: BorrowedFd<'_>) -> u64 {
-    // SAFETY: an all-zero `stat` is valid; fstat fills it in.
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    // SAFETY: `st` is a valid, writable `stat` for the call.
-    let ok = unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } == 0;
-    if ok { st.st_size.max(0) as u64 } else { 0 }
+    fstat(fd).map_or(0, |s| s.st_size.max(0) as u64)
 }
 
 /// A dma-buf of `span`'s pages of `memfd`; the kernel pins them until it is gone.
@@ -707,7 +694,7 @@ mod tests {
     use super::*;
 
     const PAGE: u64 = 4096;
-    const SEALED: Option<i32> = Some(libc::F_SEAL_SHRINK | libc::F_SEAL_GROW);
+    const SEALED: Option<SealFlags> = Some(SealFlags::SHRINK.union(SealFlags::GROW));
 
     fn data(offset: i32, w: i32, h: i32, stride: i32, format: wl_shm::Format) -> BufferData {
         BufferData { offset, width: w, height: h, stride, format }
@@ -738,7 +725,7 @@ mod tests {
 
     #[test]
     fn a_pool_without_a_shrink_seal_is_copied() {
-        for seals in [None, Some(0), Some(libc::F_SEAL_GROW)] {
+        for seals in [None, Some(SealFlags::empty()), Some(SealFlags::GROW)] {
             let got = plan(seals, 1 << 20, 1 << 20, argb(0, 4, 4), PAGE);
             assert_eq!(got, Err(Refusal::NotSealed), "seals {seals:?}");
         }
@@ -746,8 +733,8 @@ mod tests {
 
     #[test]
     fn a_pool_sealed_against_writes_is_copied() {
-        for extra in [libc::F_SEAL_WRITE, libc::F_SEAL_FUTURE_WRITE] {
-            let seals = Some(libc::F_SEAL_SHRINK | extra);
+        for extra in [SealFlags::WRITE, SealFlags::FUTURE_WRITE] {
+            let seals = Some(SealFlags::SHRINK | extra);
             let got = plan(seals, 1 << 20, 1 << 20, argb(0, 4, 4), PAGE);
             assert_eq!(got, Err(Refusal::NotSealed), "seal {extra:#x}");
         }
