@@ -119,6 +119,12 @@ pub async fn files(conn: &Connection) -> zbus::Result<Vec<UnitFile>> {
     Ok((rows.into_iter()).map(|(path, state)| UnitFile { path, state }).collect())
 }
 
+/// The state of `name`'s unit file as in [`UnitFile::state`]. [`files`] names the template of a
+/// service made from one (`getty@tty1.service`), whose state is not the service's.
+pub async fn file_state(conn: &Connection, name: &str) -> zbus::Result<String> {
+    call(conn, "GetUnitFileState", &(name,)).await?.body().deserialize()
+}
+
 /// What a manager signal asks a list of its services to read again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reread {
@@ -390,6 +396,12 @@ mod tests {
             assert_eq!(patterns, ["*.service"]);
             vec![("/usr/lib/systemd/user/pipewire.service".into(), "disabled".into())]
         }
+        fn get_unit_file_state(&self, name: String) -> zbus::fdo::Result<String> {
+            match name.as_str() {
+                "getty@tty1.service" => Ok("enabled".into()),
+                _ => Err(zbus::fdo::Error::FileNotFound(name)),
+            }
+        }
         fn start_unit(
             &self,
             name: String,
@@ -484,6 +496,7 @@ mod tests {
                     state: "disabled".into(),
                 }]
             );
+            assert_eq!(file_state(conn, "getty@tty1.service").await.unwrap(), "enabled");
         });
     }
 

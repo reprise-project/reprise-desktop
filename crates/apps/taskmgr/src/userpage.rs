@@ -101,6 +101,7 @@ impl TaskMgr {
     /// Withdraws a Log Off question on a session no longer listed.
     pub(crate) fn take_users(&mut self, rows: Vec<Row>, may: May) {
         self.users.may = may;
+        self.users.list.view.note = None;
         let keep = self.selected_session().map(|r| r.session.id.clone());
         self.asks.withdraw(|a| match a {
             Ask::LogOff(job) => !rows.iter().any(|r| r.session.id == job.id),
@@ -177,6 +178,7 @@ impl TaskMgr {
             match m {
                 Msg::Changed => reread = true,
                 Msg::Listed { rows, may } => self.take_users(rows, may),
+                Msg::Unread => self.users.list.view.note = Some(tr!("sessions-unread")),
                 Msg::Done(job, r) => {
                     self.users.busy.remove(&job.id);
                     if let Err(Some(told)) = r {

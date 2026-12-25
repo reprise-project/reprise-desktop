@@ -162,10 +162,12 @@ fn from_autostart(name: &str) -> bool {
 
 /// The loaded services and, as stopped, each file not loaded, which `describe` reads. Templates,
 /// aliases, units whose file is missing and the autostart generator's units are left out.
+/// `instance` gives the state of a service made from a template, which has no file of its own.
 pub fn rows(
     m: Manager,
     loaded: &[Loaded],
     files: &[UnitFile],
+    mut instance: impl FnMut(&str) -> String,
     mut describe: impl FnMut(&str) -> String,
 ) -> Vec<Service> {
     let file_name = |f: &UnitFile| Path::new(&f.path).file_name()?.to_str().map(String::from);
@@ -181,7 +183,11 @@ pub fn rows(
             description: u.description.clone(),
             manager: m,
             status: Status::of(&u.active, &u.sub),
-            startup: Startup::of(states.get(&u.name).copied().unwrap_or_default()),
+            startup: match states.get(&u.name) {
+                Some(state) => Startup::of(state),
+                None if u.name.contains('@') => Startup::of(&instance(&u.name)),
+                None => Startup::OnDemand,
+            },
         })
         .collect();
     for f in files.iter().filter(|f| f.state != "alias") {
@@ -248,6 +254,8 @@ pub enum Msg {
         system: bool,
         manage_system: bool,
     },
+    /// A read failed and no earlier one gave rows.
+    Unread,
     Done(Job, Result<(), Failed>),
     Log {
         manager: Manager,
@@ -281,7 +289,7 @@ pub struct Read {
     pub files: bool,
 }
 
-/// Posts [`Msg::Listed`] on each [`Read`]; reads asked while one runs are taken together.
+/// Posts what each [`Read`] changes ([`news`]); reads asked while one runs are taken together.
 pub fn spawn(post: Post) -> Sender<Read> {
     let (tx, rx) = channel::<Read>();
     std::thread::spawn(move || reader(&rx, &post));
@@ -291,6 +299,8 @@ pub fn spawn(post: Post) -> Sender<Read> {
 fn reader(rx: &Receiver<Read>, post: &Post) {
     let mut files: HashMap<Manager, Vec<UnitFile>> = HashMap::new();
     let mut described: HashMap<String, String> = HashMap::new();
+    let mut instances: HashMap<(Manager, String), String> = HashMap::new();
+    let mut kept = HashMap::new();
     let mut manage_system = true;
     while let Ok(first) = rx.recv() {
         let ask =
@@ -298,28 +308,59 @@ fn reader(rx: &Receiver<Read>, post: &Post) {
         let managers = [Manager::User].into_iter().chain(ask.system.then_some(Manager::System));
         if ask.files {
             described.clear();
+            instances.clear();
         }
-        let mut rows = Vec::new();
+        let mut got = Vec::new();
         for m in managers {
             let mut describe = |p: &str| {
                 (described.entry(p.to_string())).or_insert_with(|| describe_file(p)).clone()
             };
-            match read(m, ask.files, &mut files, &mut describe) {
-                Ok(r) => rows.extend(r),
-                Err(e) => log::info!("{m:?} services: {e}"),
-            }
+            got.push((m, read(m, ask.files, &mut files, &mut instances, &mut describe)));
         }
         if ask.system && ask.files {
             manage_system = reprisebus::sessions::may(reprisebus::services::MANAGE_UNITS);
         }
-        post.send(Msg::Listed { rows, system: ask.system, manage_system });
+        if let Some(m) = news(&mut kept, got, ask, manage_system) {
+            post.send(m);
+        }
     }
+}
+
+/// What to post after `got`: None when it changes nothing, unless `ask` read the files, as for a
+/// page just opened. A manager that could not be read keeps its last rows, `kept`.
+fn news(
+    kept: &mut HashMap<Manager, Vec<Service>>,
+    got: Vec<(Manager, Result<Vec<Service>, String>)>,
+    ask: Read,
+    manage_system: bool,
+) -> Option<Msg> {
+    let (mut changed, mut failed) = (ask.files, false);
+    let mut rows = Vec::new();
+    for (m, read) in got {
+        match read {
+            Ok(r) if kept.get(&m) == Some(&r) => {}
+            Ok(r) => {
+                kept.insert(m, r);
+                changed = true;
+            }
+            Err(e) => {
+                log::info!("{m:?} services: {e}");
+                failed = true;
+            }
+        }
+        rows.extend(kept.get(&m).into_iter().flatten().cloned());
+    }
+    changed.then(|| match failed && rows.is_empty() {
+        true => Msg::Unread,
+        false => Msg::Listed { rows, system: ask.system, manage_system },
+    })
 }
 
 fn read(
     m: Manager,
     fresh: bool,
     files: &mut HashMap<Manager, Vec<UnitFile>>,
+    instances: &mut HashMap<(Manager, String), String>,
     describe: &mut impl FnMut(&str) -> String,
 ) -> Result<Vec<Service>, String> {
     use reprisebus::services as bus;
@@ -329,7 +370,11 @@ fn read(
         let read = reprisebus::wait(bus::files(&conn)).map_err(|e| e.to_string())?;
         files.insert(m, read);
     }
-    Ok(rows(m, &loaded, &files[&m], describe))
+    let instance = |name: &str| {
+        let ask = || reprisebus::wait(bus::file_state(&conn, name)).unwrap_or_default();
+        instances.entry((m, name.to_string())).or_insert_with(ask).clone()
+    };
+    Ok(rows(m, &loaded, &files[&m], instance, describe))
 }
 
 /// Posts a [`Msg::Reread`] for each change to the user manager's services.

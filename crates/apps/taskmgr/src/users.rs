@@ -160,6 +160,7 @@ pub enum Msg {
         rows: Vec<Row>,
         may: May,
     },
+    Unread,
     /// logind signalled a change to its sessions ([`follow`]).
     Changed,
     /// A job ended; what to tell of a failure, None for a dismissed prompt.
@@ -181,7 +182,7 @@ impl Post {
     }
 }
 
-/// Posts [`Msg::Listed`] each time it is asked; reads asked while one runs are taken together.
+/// Posts [`Msg::Listed`] or [`Msg::Unread`] each time it is asked; reads asked while one runs are taken together.
 pub fn spawn(post: Post, own: Option<String>) -> Sender<()> {
     let (tx, rx) = channel::<()>();
     std::thread::spawn(move || reader(&rx, &post, own.as_deref()));
@@ -191,10 +192,14 @@ pub fn spawn(post: Post, own: Option<String>) -> Sender<()> {
 fn reader(rx: &Receiver<()>, post: &Post, own: Option<&str>) {
     while rx.recv().is_ok() {
         rx.try_iter().for_each(drop);
-        let sessions = reprisebus::sessions::read().unwrap_or_else(|e| {
-            log::info!("logind sessions: {e}");
-            Vec::new()
-        });
+        let sessions = match reprisebus::sessions::read() {
+            Ok(sessions) => sessions,
+            Err(e) => {
+                log::info!("logind sessions: {e}");
+                post.send(Msg::Unread);
+                continue;
+            }
+        };
         let remote = own.and_then(|_| reprisebus::remote::status());
         let rows = rows(sessions, reprisefs::sysinfo::full_name, own, remote.as_ref());
         let may = May {
