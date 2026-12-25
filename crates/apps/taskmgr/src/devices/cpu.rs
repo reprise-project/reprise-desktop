@@ -202,10 +202,7 @@ impl Meter {
             governor: read_trim(&freq.join("scaling_governor")),
             energy_preference: read_trim(&freq.join("energy_performance_preference")),
             watts,
-            uptime_secs: std::fs::read_to_string(root.join("proc/uptime"))
-                .ok()
-                .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
-                .map(|s| s as u64),
+            uptime_secs: crate::sample::uptime(&root.join("proc")),
         }
     }
 }

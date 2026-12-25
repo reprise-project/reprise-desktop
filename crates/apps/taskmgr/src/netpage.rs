@@ -12,12 +12,13 @@ use reprisekit::controls::menu::MenuItem;
 use reprisekit::tr;
 use serde::{Deserialize, Serialize};
 
+use crate::apptree::role_name;
 use crate::columns::Kind::{Figure, Id, Text};
 use crate::columns::{Cols, Shown, Spec, rate_text};
 use crate::resolve::{self, Hosts};
 use crate::sample::ProcRow;
 use crate::sockets::{Conn, Key, Net, Proto, State};
-use crate::{Act, Page, TaskMgr, kb_text};
+use crate::{Act, Page, TaskMgr, count_text, kb_text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Col {
@@ -111,7 +112,7 @@ impl Row {
                 .map(|us| tr!("net-rtt", ms = us as f64 / 1000.0))
                 .unwrap_or_default(),
             Col::Retransmits | Col::SendQueue | Col::RecvQueue => {
-                self.stat(col).map(count).unwrap_or_default()
+                self.stat(col).map(|n| count_text(n.into())).unwrap_or_default()
             }
         }
     }
@@ -167,10 +168,6 @@ impl Row {
     fn group(&self) -> (u8, Option<Key>) {
         (self.name_key().0, self.conn.owner)
     }
-}
-
-fn count(n: u32) -> String {
-    tr!("count", n = n)
 }
 
 /// UDP has none.
@@ -274,13 +271,7 @@ impl TaskMgr {
         let owners: HashSet<Key> = net.conns.iter().filter_map(|c| c.owner).collect();
         let names: HashMap<Key, String> = (self.snap.procs.iter())
             .filter(|p| owners.contains(&(p.pid, p.start)))
-            .map(|p| {
-                let name = match &p.role {
-                    Some(role) => tr!("process-role", name = p.name.as_str(), role = role.text()),
-                    None => p.name.clone(),
-                };
-                ((p.pid, p.start), name)
-            })
+            .map(|p| ((p.pid, p.start), role_name(p)))
             .collect();
         let name_of = |k: Key| names.get(&k).cloned();
         let mut hosts: HashMap<IpAddr, String> = HashMap::new();
