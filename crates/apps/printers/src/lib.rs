@@ -39,9 +39,8 @@ use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::{DlgMode, Fields as FileFields, FileDlg};
 use reprisekit::controls::hosted::Hosted;
 
-use reprisekit::controls::{listview, propsheet, wizard};
-use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
+use reprisekit::controls::{listview, wizard};
+use reprisekit::raster::Canvas;
 use reprisekit::theme::Theme;
 use reprisekit::tr;
 
@@ -96,9 +95,6 @@ struct PrintersApp {
     browse: Option<(Host, FileDlg)>,
     confirm: Asks<Ask>,
     note: NoticeBox,
-    warn_icon: Option<Canvas>,
-    info_icon: Option<Canvas>,
-    question_icon: Option<Canvas>,
     /// The folder's rows' icon, at [`listview::icon_px`] for the text size.
     row_icon: Option<Canvas>,
     icon32: Option<Canvas>,
@@ -107,8 +103,6 @@ struct PrintersApp {
     /// before the first fetch.
     icons_at: (i32, i32, &'static str),
     refit: bool,
-    /// The folder's least width under the shell layout, at the last draw.
-    shell_min_w: Option<i32>,
     hidden: bool,
     watching: bool,
     /// The printer whose queue each balloon sent opens, by its tag.
@@ -119,9 +113,6 @@ struct PrintersApp {
     renaming: HashSet<String>,
     /// A renamed printer whose Ports tab opens once cupsd has it, to type its password again.
     ports_after: Option<String>,
-    text: Option<Rc<TextRenderer>>,
-    /// `Ctx::forms` at the last event, for `children` and `initial_size`, which have no `Ctx`.
-    forms: Theme,
     /// The drag over the main window carries files and no box covers it.
     drag_files: bool,
     /// Drops waiting for their data, by what each landed on.
@@ -136,16 +127,7 @@ struct PrintersApp {
 
 impl PrintersApp {
     fn new(hidden: bool) -> PrintersApp {
-        PrintersApp {
-            hidden,
-            user: cups::Client::new().user,
-            forms: repriseapp::start_forms(),
-            ..PrintersApp::default()
-        }
-    }
-
-    fn fonts(&mut self) {
-        self.text = Some(repriseapp::start_text());
+        PrintersApp { hidden, user: cups::Client::new().user, ..PrintersApp::default() }
     }
 
     fn send(&self, cmd: Cmd) {
@@ -182,14 +164,14 @@ impl PrintersApp {
 
     /// A notice about `printer` covers its Properties sheet, else its queue, else the folder.
     fn notify(&mut self, printer: Option<&str>, title: &str, body: String) {
-        let icon = self.warn_icon.clone();
+        let icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
         let over = self.notice_over(printer);
         self.note.show_over(over, title, body, icon);
     }
 
     /// [`Self::notify`] for word that something went right: the information icon, no sound.
     fn inform(&mut self, printer: &str, title: &str, body: String) {
-        let icon = self.info_icon.clone();
+        let icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
         let over = self.notice_over(Some(printer));
         self.note.inform_over(over, title, body, icon);
     }
@@ -388,7 +370,10 @@ impl PrintersApp {
                     self.inform(&p, &tr!("balloon-test-page-title"), body);
                 }
                 Msg::DropRefused { title, body } => {
-                    let (over, icon) = (self.notice_over(None), self.warn_icon.clone());
+                    let (over, icon) = (
+                        self.notice_over(None),
+                        Some(repriseapp::box_icon(repriseapp::WARNING_ICON)),
+                    );
                     self.note.list_over(over, &title, body, icon);
                     drop_box = self.note.win();
                 }
@@ -579,7 +564,7 @@ impl PrintersApp {
         let b = MsgBox::ask(
             tr!("delete-title"),
             tr!("delete-text", printer = printer.as_str()),
-            self.question_icon.clone(),
+            Some(repriseapp::box_icon(repriseapp::QUESTION_ICON)),
         )
         .yes_no(0)
         .shielded(self.admin_prompts.any);
@@ -614,9 +599,6 @@ impl PrintersApp {
             self.folder.folder_icon = ctx.icons.get(printer, big);
             self.folder.scanner_pane_icon = ctx.icons.get("scanner", big);
             self.icon32 = ctx.icons.get(printer, 32);
-            self.warn_icon = Some(repriseapp::box_icon(repriseapp::WARNING_ICON));
-            self.info_icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
-            self.question_icon = Some(repriseapp::box_icon(repriseapp::QUESTION_ICON));
             self.doc_icon = ctx
                 .icons
                 .get("text-x-generic", 16)
@@ -652,7 +634,7 @@ impl PrintersApp {
                 if let Some(d) = self.folder.scanner(&name) {
                     let title = tr!("properties-title", name = self.folder.scanner_label(d));
                     let body = folder::scanner_details(d).join("\n");
-                    let icon = self.info_icon.clone();
+                    let icon = Some(repriseapp::box_icon(repriseapp::INFO_ICON));
                     self.note.inform_over(MAIN, &title, body, icon);
                 }
                 Reply::redraw_all()
@@ -952,7 +934,7 @@ impl PrintersApp {
     }
 
     fn confirm_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
-        match self.confirm.event(win, &ev, &ctx.text, &self.forms) {
+        match self.confirm.event(win, &ev, &ctx.text, &ctx.forms()) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),
             Answer::Closed(ask, button) => {
@@ -992,8 +974,8 @@ impl App for PrintersApp {
         "reprise.printers".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.forms.text.size(folder::CLIENT)
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        ctx.form_units().size(folder::CLIENT)
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
@@ -1002,19 +984,19 @@ impl App for PrintersApp {
             out.push(Child {
                 id,
                 title: q.title(&self.snapshot),
-                size: self.forms.text.size(queue::CLIENT),
+                size: ctx.form_units().size(queue::CLIENT),
                 fixed: false,
                 modal: false,
             });
         }
         for (id, p) in self.props.iter() {
-            out.push(Child::sheet(id, p.window_title(), self.forms.text.size(props::CLIENT)));
+            out.push(Child::sheet(id, p.window_title(), ctx.form_units().size(props::CLIENT)));
         }
         if self.wizard.is_some() {
             out.push(Child::sheet(
                 WIZARD,
                 tr!("wizard-window-title"),
-                self.forms.text.size(wizard::CLIENT),
+                ctx.form_units().size(wizard::CLIENT),
             ));
         }
         if let Some((_, d)) = &self.browse {
@@ -1026,7 +1008,6 @@ impl App for PrintersApp {
     }
 
     fn start(&mut self, waker: repriseapp::Waker) -> repriseapp::Start {
-        self.fonts();
         let first = tray::shown(&self.snapshot, &self.user);
         match tray::start(waker.clone(), first).or_exit(self.hidden) {
             Ok(up) => (self.tray, self.msgs) = up.unzip(),
@@ -1041,8 +1022,6 @@ impl App for PrintersApp {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.text = Some(ctx.text.clone());
-        self.forms = ctx.forms();
         if matches!(ev, Event::Wake) {
             return self.wake();
         }
@@ -1062,7 +1041,7 @@ impl App for PrintersApp {
             WIZARD => self.wizard_event(ev, ctx),
             BROWSE => self.browse_event(ev, ctx),
             w if self.confirm.owns(w) => self.confirm_event(w, ev, ctx),
-            w if self.note.owns(w) => self.note.event(w, &ev, &ctx.text, &self.forms),
+            w if self.note.owns(w) => self.note.event(w, &ev, &ctx.text, &ctx.forms()),
             _ => self.main_event(ev, ctx),
         };
         self.withdraw_orphans();
@@ -1070,10 +1049,6 @@ impl App for PrintersApp {
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
-        self.text = Some(ctx.text.clone());
-        let forms = ctx.forms();
-        let px = forms.fonts.size_px;
-        let paint = forms.paint();
         match win {
             _ if let Some(q) = self.queues.get_mut(win) => {
                 if std::mem::take(&mut q.refit) {
@@ -1081,30 +1056,20 @@ impl App for PrintersApp {
                 }
                 q.draw(c, ctx);
             }
-            _ if let Some(p) = self.props.get(win) => {
-                c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-                propsheet::draw(c, &ctx.text, &paint, &p.sheet, true, px);
-            }
+            _ if let Some(p) = self.props.get(win) => oneshot::draw_sheet(c, &p.sheet, ctx),
             WIZARD => {
                 if let Some(w) = &mut self.wizard {
                     follow_wizard(w, ctx);
-                    w.draw(c, &paint, &ctx.text, px);
+                    let forms = ctx.forms();
+                    w.draw(c, &forms.paint(), &ctx.text, forms.fonts.size_px);
                 }
             }
-            BROWSE => {
-                if let Some((_, d)) = &self.browse {
-                    let (w, h) = d.client();
-                    let paint = forms.paint();
-                    d.draw(c, &ctx.text, &paint, Rect::new(0, 0, w, h), forms.fonts.size_px);
-                }
-            }
-            w if self.confirm.owns(w) => self.confirm.draw(c, &forms, &ctx.text),
-            w if self.note.owns(w) => self.note.draw(c, &forms, &ctx.text),
+            w if self.confirm.owns(w) => self.confirm.draw(c, &ctx.forms(), &ctx.text),
+            w if self.note.owns(w) => self.note.draw(c, &ctx.forms(), &ctx.text),
             _ => {
                 if self.folder.follow_look(&self.snapshot, ctx) {
                     self.refit = true;
                 }
-                self.shell_min_w = folder::Folder::min_width(ctx);
                 if std::mem::take(&mut self.refit) {
                     self.folder.fit_columns(ctx);
                 }
@@ -1148,10 +1113,10 @@ impl repriseapp::Extended for PrintersApp {
 
     /// The Browse dialog resizes, down to its opening size; under the shell layout the folder
     /// keeps its nav row whole.
-    fn min_size(&self, win: WinId, _ctx: &Ctx) -> Option<(i32, i32)> {
+    fn min_size(&self, win: WinId, ctx: &Ctx) -> Option<(i32, i32)> {
         match &self.browse {
             Some((_, d)) if win == BROWSE => Some(d.min_client()),
-            _ if win == MAIN => self.shell_min_w.map(|w| (w, 1)),
+            _ if win == MAIN => folder::Folder::min_width(ctx).map(|w| (w, 1)),
             _ => None,
         }
     }
@@ -1162,8 +1127,7 @@ impl repriseapp::Extended for PrintersApp {
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
-        let forms = ctx.forms();
-        let px = forms.fonts.size_px;
+        let px = ctx.form_units().px(ctx.base_px());
         match win {
             _ if let Some(q) = self.queues.get(win) => q.access(tree, ctx),
             _ if let Some(p) = self.props.get(win) => {
@@ -1175,14 +1139,8 @@ impl repriseapp::Extended for PrintersApp {
                     w.access(tree, &ctx.text, px);
                 }
             }
-            BROWSE => {
-                if let Some((_, d)) = &self.browse {
-                    let (w, h) = d.client();
-                    d.access(tree, Rect::new(0, 0, w, h), &ctx.text, ctx.forms().fonts.size_px);
-                }
-            }
-            w if self.confirm.owns(w) => self.confirm.access(tree, &ctx.text, &forms),
-            w if self.note.owns(w) => self.note.access(tree, &ctx.text, &forms),
+            w if self.confirm.owns(w) => self.confirm.access(tree, &ctx.text, &ctx.forms()),
+            w if self.note.owns(w) => self.note.access(tree, &ctx.text, &ctx.forms()),
             _ => self.folder.access(tree, ctx),
         }
     }
@@ -1641,7 +1599,6 @@ mod tests {
             kind: "virtual device".into(),
         };
         let snapshot = app.snapshot.clone();
-        app.text = Some(ctx.text.clone());
         app.folder.set_scanners(vec![d], &snapshot);
         app.folder_outcome(folder::Outcome::Scanner("gone:1".into()));
         assert_eq!(app.note.win(), None, "a scanner no longer listed opens nothing");
@@ -1744,7 +1701,8 @@ mod tests {
         let mut app = two_printers();
         let shielded = |app: &PrintersApp, printer: &str| {
             let p = app.props.get(app.props.of(printer).expect("sheet")).expect("sheet");
-            (p.sheet.pages.iter()).all(|pg| pg.item(propsheet::APPLY).expect("Apply").shield)
+            (p.sheet.pages.iter())
+                .all(|pg| pg.item(reprisekit::controls::propsheet::APPLY).expect("Apply").shield)
         };
         app.open_props("Laser", props::GENERAL);
         assert!(!shielded(&app, "Laser"), "no shield until the worker says");
@@ -1906,7 +1864,6 @@ mod tests {
         let mut app = two_printers();
         app.open_queue("Laser");
         app.event(MAIN, Event::Blink, &mut test_ctx(folder::CLIENT));
-        app.warn_icon = Some(Canvas::new(32, 32));
         let (tx, rx) = std::sync::mpsc::channel();
         tx.send(Msg::DropRefused {
             title: "Could not print drop".into(),
@@ -1951,14 +1908,12 @@ mod tests {
     #[test]
     fn a_test_page_sent_shows_the_information_icon_and_a_failure_the_warning_one() {
         let mut app = two_printers();
-        app.warn_icon = Some(Canvas::new(32, 32));
-        app.info_icon = Some(Canvas::new(16, 16));
-        let icon_w = |app: &PrintersApp| {
+        let icon = |app: &PrintersApp| {
             let shown = app.note.shown().expect("the box is up");
-            shown.fields.icon.as_ref().map(|c| c.width)
+            shown.fields.icon.clone()
         };
         worker_says(&mut app, [Msg::TestPage("Laser".into())]);
-        assert_eq!(icon_w(&app), Some(16), "the information icon");
+        assert_eq!(icon(&app), Some(repriseapp::box_icon(repriseapp::INFO_ICON)));
         app.note.close();
         let failed = Msg::Failed {
             title: "Pause Printer".into(),
@@ -1966,7 +1921,7 @@ mod tests {
             printer: Some("Laser".into()),
         };
         worker_says(&mut app, [failed]);
-        assert_eq!(icon_w(&app), Some(32), "the warning icon");
+        assert_eq!(icon(&app), Some(repriseapp::box_icon(repriseapp::WARNING_ICON)));
     }
 
     #[test]
