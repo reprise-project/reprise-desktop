@@ -115,12 +115,20 @@ fn a_login_waiting_on_a_reopen_that_gives_up_is_refused() {
 }
 
 #[test]
-fn an_intake_open_for_a_uid_without_a_session_marks_nothing() {
-    let mut run = remote_run(enabled());
-    run.anna_in_background(7, 2);
-    run.removed("c2", Some("g1"));
-    assert_eq!(run.on(Input::IntakeOpen { uid: ANNA }), []);
-    run.anna_in_background(8, 3);
+fn intake_events_of_a_uid_without_a_session_do_nothing() {
+    for event in [
+        Input::IntakeOpen { uid: ANNA },
+        Input::IntakeLost { uid: ANNA },
+        Input::Viewers { uid: ANNA, count: 1 },
+    ] {
+        let mut run = remote_run(enabled());
+        run.anna_in_background(7, 2);
+        run.on(Input::IntakeOpen { uid: ANNA });
+        run.removed("c2", Some("g1"));
+        let row = format!("{event:?}");
+        assert_eq!(run.on(event), [], "{row}");
+        run.anna_in_background(8, 3);
+    }
 }
 
 #[test]
@@ -178,22 +186,6 @@ fn a_link_closing_as_its_unviewed_session_ends_logs_and_arms_nothing() {
         .fire(Timer::Disconnected { id: "c2".into(), generation: 1 });
     assert_eq!(quiet(ended), [Effect::TerminateSession("c2".into())]);
     assert_eq!(run.on(Input::IntakeLost { uid: ANNA }), []);
-}
-
-#[test]
-fn a_lost_link_of_a_uid_with_no_session_is_not_reopened() {
-    let mut run = remote_run(enabled());
-    run.anna_in_background(7, 2);
-    run.on(Input::IntakeOpen { uid: ANNA });
-    run.removed("c2", Some("g1"));
-    assert_eq!(run.on(Input::IntakeLost { uid: ANNA }), []);
-}
-
-#[test]
-fn viewers_for_a_uid_with_no_session_are_ignored() {
-    let mut run = remote_run(enabled());
-    assert_eq!(run.viewers(ANNA, 1), []);
-    run.anna_in_background(7, 2);
 }
 
 #[test]

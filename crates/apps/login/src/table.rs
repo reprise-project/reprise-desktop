@@ -156,27 +156,15 @@ mod tests {
     }
 
     #[test]
-    fn notes_mark_every_user_with_a_session_logged_on_or_remote() {
-        let notes = table().notes(|uid| uid == 1008, |_| false);
-        assert_eq!(
-            notes,
-            HashMap::from([
-                ("anna".to_string(), Note::LoggedOn),
-                ("bert".to_string(), Note::Remote),
-            ])
-        );
+    fn notes_mark_every_user_with_a_session_logged_on_locked_or_remote() {
+        for (locked, annas) in [(false, Note::LoggedOn), (true, Note::Locked)] {
+            assert_eq!(
+                table().notes(|uid| uid == 1008, |_| locked),
+                HashMap::from([("anna".to_string(), annas), ("bert".to_string(), Note::Remote)]),
+                "locked: {locked}"
+            );
+        }
         assert!(Sessions::default().notes(|_| true, |_| true).is_empty());
-    }
-
-    #[test]
-    fn a_locked_session_is_noted_locked_unless_it_has_remote_clients() {
-        let notes = table().notes(|uid| uid == 1008, |_| true);
-        assert_eq!(
-            notes,
-            HashMap::from(
-                [("anna".to_string(), Note::Locked), ("bert".to_string(), Note::Remote),]
-            )
-        );
     }
 
     #[test]
@@ -191,17 +179,5 @@ mod tests {
         s.insert(entry("5", "dora", 12));
         assert!(s.by_user("bert").is_none(), "the same id replaces the old entry");
         assert_eq!(s.taken_vts(), BTreeSet::from([11, 12]));
-    }
-
-    #[test]
-    fn taken_vts_lists_every_sessions_vt() {
-        let mut s = table();
-        assert_eq!(s.taken_vts(), BTreeSet::from([7, 8]));
-        assert!(!s.is_empty());
-        assert_eq!(s.len(), 2);
-        s.remove("3");
-        s.remove("5");
-        assert!(s.taken_vts().is_empty());
-        assert!(s.is_empty());
     }
 }

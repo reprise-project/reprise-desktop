@@ -60,7 +60,6 @@ mod tests {
     use std::time::Duration;
 
     const WAIT: Duration = Duration::from_secs(5);
-    const QUIET: Duration = Duration::from_millis(300);
 
     fn watched() -> (tempfile::TempDir, mpsc::Receiver<()>) {
         let dir = tempfile::tempdir().unwrap();
@@ -77,7 +76,12 @@ mod tests {
         std::fs::write(dir.path().join("group+"), "x").unwrap();
         std::fs::rename(dir.path().join("group+"), dir.path().join("group")).unwrap();
         assert_eq!(rx.recv_timeout(WAIT), Ok(()));
-        assert!(rx.recv_timeout(QUIET).is_err(), "hosts, group- and group+ wake nothing");
+        dir.close().unwrap();
+        assert_eq!(
+            rx.recv_timeout(WAIT),
+            Err(mpsc::RecvTimeoutError::Disconnected),
+            "hosts, group- and group+ wake nothing"
+        );
     }
 
     #[test]

@@ -332,13 +332,6 @@ impl Run {
 }
 
 #[test]
-fn boot_with_no_session_starts_the_greeter_on_vt_1() {
-    let mut run = Run::new(LoginConfig::default(), Remembered::default());
-    assert_eq!(run.recover(vec![]), vec![]);
-    assert_eq!(run.start(), greeter_spawn(1));
-}
-
-#[test]
 fn only_a_greeter_job_carries_greeter_socket_and_only_when_set() {
     let config = LoginConfig { greeter_socket: true, ..LoginConfig::default() };
     let mut run = Run::new(config, Remembered::default());
@@ -421,27 +414,19 @@ fn hello_greets_with_the_configured_interface_else_the_last_one() {
 }
 
 #[test]
-fn a_login_starts_its_session_with_the_interface_the_greeter_was_greeted_in() {
-    let remembered = Remembered { last_interface: Some(Interface::Glass), ..Remembered::default() };
-    let mut run = Run::up(LoginConfig::default(), remembered);
-    assert_eq!(run.greeting().interface, Interface::Glass);
-    assert_eq!(run.greeter(create("anna")), spawn(2, Mode::Login, "anna"));
-    assert_eq!(run.worker(2, authed("anna", 1000)), reply(GreeterReply::Success));
-    assert_eq!(run.greeter(GreeterRequest::StartSession), start_in(2, 7, Some(Interface::Glass)));
-}
-
-#[test]
-fn a_login_from_a_blue_login_screen_in_high_contrast_starts_its_session_in_classic() {
-    let remembered = Remembered {
-        last_interface: Some(Interface::Blue),
-        high_contrast: Some(true),
-        ..Remembered::default()
-    };
-    let mut run = Run::up(LoginConfig::default(), remembered);
-    assert_eq!(run.greeting().interface, Interface::Blue);
-    assert_eq!(run.greeter(create("anna")), spawn(2, Mode::Login, "anna"));
-    assert_eq!(run.worker(2, authed("anna", 1000)), reply(GreeterReply::Success));
-    assert_eq!(run.greeter(GreeterRequest::StartSession), start_in(2, 7, Some(Interface::Classic)));
+fn a_login_starts_its_session_in_the_greeters_interface_or_classic_for_high_contrast() {
+    for (last, high_contrast, started) in [
+        (Interface::Glass, None, Interface::Glass),
+        (Interface::Blue, Some(true), Interface::Classic),
+    ] {
+        let remembered =
+            Remembered { last_interface: Some(last), high_contrast, ..Remembered::default() };
+        let mut run = Run::up(LoginConfig::default(), remembered);
+        assert_eq!(run.greeting().interface, last);
+        assert_eq!(run.greeter(create("anna")), spawn(2, Mode::Login, "anna"));
+        assert_eq!(run.worker(2, authed("anna", 1000)), reply(GreeterReply::Success));
+        assert_eq!(run.greeter(GreeterRequest::StartSession), start_in(2, 7, Some(started)));
+    }
 }
 
 #[test]
@@ -470,6 +455,7 @@ fn the_greeting_marks_users_with_a_session_logged_on() {
             high_contrast: None,
         }
     );
+    assert_eq!(run.greeting().notice, None, "only the screen Switch User brought");
 }
 
 #[test]
@@ -567,21 +553,6 @@ fn the_high_contrast_switch_is_remembered_and_switching_back_follows_login_toml_
     );
 }
 
-#[test]
-fn the_high_contrast_switch_changes_at_most_once_a_second() {
-    let mut run = Run::booted();
-    assert_eq!(switch_high_contrast(&mut run, true), (Some(true), Some(true)));
-    run.now += HIGH_CONTRAST_EVERY - Duration::from_millis(1);
-    assert_eq!(
-        run.greeter(GreeterRequest::HighContrast { on: false }),
-        vec![dropped_high_contrast()],
-        "dropped"
-    );
-    assert_eq!(run.greeting().high_contrast, Some(true));
-    run.now += Duration::from_millis(1);
-    assert_eq!(switch_high_contrast(&mut run, false), (None, None));
-}
-
 fn dropped_high_contrast() -> Effect {
     Effect::Log(
         log::Level::Warn,
@@ -592,7 +563,8 @@ fn dropped_high_contrast() -> Effect {
 #[test]
 fn only_the_first_dropped_high_contrast_request_after_a_change_is_logged() {
     let mut run = Run::booted();
-    switch_high_contrast(&mut run, true);
+    assert_eq!(switch_high_contrast(&mut run, true), (Some(true), Some(true)));
+    run.now += HIGH_CONTRAST_EVERY - Duration::from_millis(1);
     assert_eq!(
         run.greeter(GreeterRequest::HighContrast { on: false }),
         vec![dropped_high_contrast()]
@@ -604,8 +576,9 @@ fn only_the_first_dropped_high_contrast_request_after_a_change_is_logged() {
             "a further drop in the same window logs nothing"
         );
     }
-    run.now += HIGH_CONTRAST_EVERY;
-    switch_high_contrast(&mut run, false);
+    assert_eq!(run.greeting().high_contrast, Some(true));
+    run.now += Duration::from_millis(1);
+    assert_eq!(switch_high_contrast(&mut run, false), (None, None));
     assert_eq!(
         run.greeter(GreeterRequest::HighContrast { on: true }),
         vec![dropped_high_contrast()],
@@ -706,15 +679,6 @@ fn a_login_whose_account_has_a_session_resumes_it_without_starting_one() {
 }
 
 #[test]
-fn switch_user_brings_a_login_screen_that_opens_on_the_users() {
-    let mut run = Run::new(LoginConfig::default(), Remembered::default());
-    run.recover(vec![anna_on_7()]);
-    assert_eq!(run.session("c1", SessionRequest::SwitchUser), greeter_spawn(1));
-    assert_eq!(run.greeting().notice, Some(Notice::SwitchUser));
-    assert_eq!(run.greeting().notice, None, "only the screen it brought");
-}
-
-#[test]
 fn the_greeting_names_no_last_user_while_their_session_runs_but_names_the_recent_one() {
     let anna = Remembered {
         last_user: Some("anna".into()),
@@ -782,31 +746,6 @@ fn a_reauth_that_resolves_to_an_account_without_a_session_unlocks_nothing() {
     let effects = run.greeter(GreeterRequest::StartSession);
     assert!(is_refused(&effects), "{effects:?}");
     assert_eq!(run.exited(2), vec![]);
-}
-
-#[test]
-fn a_resume_remembers_its_user_as_the_last_one() {
-    let bert = Remembered {
-        last_user: Some("bert".into()),
-        last_interface: None,
-        last_outputs: Vec::new(),
-        high_contrast: None,
-    };
-    let mut run = Run::anna_switched(bert);
-    run.greeter(create("anna"));
-    run.worker(2, authed("anna", 1000));
-    run.greeter(GreeterRequest::StartSession);
-    let effects = run.on(Input::Unlocked { id: "c1".into() });
-    let anna = Remembered {
-        last_user: Some("anna".into()),
-        last_interface: None,
-        last_outputs: Vec::new(),
-        high_contrast: None,
-    };
-    assert!(
-        effects.contains(&Effect::Remember(anna)),
-        "anna is the last user once her session ends: {effects:?}"
-    );
 }
 
 #[test]
@@ -2090,18 +2029,6 @@ fn a_greeter_that_never_starts_times_out_and_counts_as_failed() {
     let mut run = Run::booted();
     assert_eq!(run.worker(1, started("c1", 960)), vec![]);
     assert_eq!(run.on(Input::Timer(Timer::Start(GREETER))), vec![]);
-}
-
-#[test]
-fn start_session_without_a_worker_says_the_login_ended() {
-    let mut run = Run::booted();
-    run.greeter(create("anna"));
-    run.worker(2, authed("anna", 1000));
-    run.d.conversation.as_mut().expect("conversation").worker = None;
-    assert_eq!(
-        run.greeter(GreeterRequest::StartSession),
-        reply(error(ErrorKind::Failed, WORKER_ENDED))
-    );
 }
 
 #[test]

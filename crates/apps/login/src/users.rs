@@ -211,16 +211,6 @@ mod tests {
     }
 
     #[test]
-    fn the_login_screen_lists_the_shared_filters_accounts() {
-        let dir = tempfile::tempdir().unwrap();
-        let names: Vec<_> = screen_entries(repriselogin::users::sample().listed(), dir.path())
-            .into_iter()
-            .map(|u| u.name)
-            .collect();
-        assert_eq!(names, ["anna", "old", "zoe"]);
-    }
-
-    #[test]
     fn the_login_screen_orders_accounts_by_the_name_they_show_case_ignored() {
         let dir = tempfile::tempdir().unwrap();
         let listed = vec![

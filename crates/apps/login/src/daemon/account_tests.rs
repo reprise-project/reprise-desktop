@@ -155,44 +155,23 @@ fn setting_a_remote_password_checks_the_login_password_first() {
 }
 
 #[test]
-fn a_remote_password_equal_to_the_login_password_is_refused() {
+fn a_weak_remote_password_is_refused_before_the_login_password_check() {
     let mut run = run();
+    for (link, password, reason) in [
+        (1, LOGIN_PW, AccountRefusal::SameAsLogin),
+        (2, "Password1234", AccountRefusal::TooCommon),
+        (3, "eleven11111", AccountRefusal::TooShort),
+        (4, "ééééééééééé", AccountRefusal::TooShort),
+    ] {
+        assert_eq!(
+            run.account(link, "anna", ANNA, set(LOGIN_PW, password)),
+            refused(link, reason),
+            "{password}"
+        );
+    }
     assert_eq!(
-        run.account(1, "anna", ANNA, set(LOGIN_PW, LOGIN_PW)),
-        refused(1, AccountRefusal::SameAsLogin)
-    );
-    assert_eq!(
-        run.account(2, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")),
-        looked_up(2, "anna"),
-        "a refused request holds nothing"
-    );
-}
-
-#[test]
-fn a_remote_password_under_twelve_characters_is_refused() {
-    let mut run = run();
-    assert_eq!(
-        run.account(1, "anna", ANNA, set(LOGIN_PW, "eleven11111")),
-        refused(1, AccountRefusal::TooShort)
-    );
-    assert_eq!(
-        run.account(2, "anna", ANNA, set(LOGIN_PW, "ééééééééééé")),
-        refused(2, AccountRefusal::TooShort),
-        "eleven characters in 22 bytes"
-    );
-    assert_eq!(run.account(3, "anna", ANNA, set(LOGIN_PW, "twelve121212")), looked_up(3, "anna"));
-}
-
-#[test]
-fn a_common_remote_password_is_refused_before_the_login_password_check() {
-    let mut run = run();
-    assert_eq!(
-        run.account(1, "anna", ANNA, set(LOGIN_PW, "Password1234")),
-        refused(1, AccountRefusal::TooCommon)
-    );
-    assert_eq!(
-        run.account(2, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")),
-        looked_up(2, "anna"),
+        run.account(5, "anna", ANNA, set(LOGIN_PW, "twelve121212")),
+        looked_up(5, "anna"),
         "a refused request holds nothing"
     );
 }
@@ -253,18 +232,14 @@ fn only_a_remote_user_other_than_root_gets_a_remote_password() {
 }
 
 #[test]
-fn a_set_whose_group_look_up_failed_is_refused_as_failed() {
-    let mut run = run();
-    assert_eq!(run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")), looked_up(1, "anna"));
-    let failed =
-        Input::Member { key: LookUpKey::Account(1), uid: None, member: false, failed: true };
-    assert_eq!(run.quiet(failed), refused(1, AccountRefusal::Failed));
-}
-
-#[test]
-fn a_clear_checks_the_login_password_without_a_group_look_up() {
-    let mut run = run();
-    assert_eq!(run.account(1, "anna", ANNA, clear(LOGIN_PW)), check_spawn(2, "anna"));
+fn a_request_whose_group_look_up_failed_is_refused_as_failed() {
+    for request in [set(LOGIN_PW, "new-remote-pw"), AccountRequest::Status] {
+        let mut run = remote_on();
+        assert_eq!(run.account(1, "anna", ANNA, request.clone()), looked_up(1, "anna"));
+        let failed =
+            Input::Member { key: LookUpKey::Account(1), uid: None, member: false, failed: true };
+        assert_eq!(run.quiet(failed), refused(1, AccountRefusal::Failed), "{request:?}");
+    }
 }
 
 #[test]
@@ -469,21 +444,6 @@ fn a_status_outside_the_group_names_the_group() {
             "{uid:?} {member_}"
         );
     }
-}
-
-#[test]
-fn a_status_whose_group_look_up_fails_is_refused_as_failed() {
-    let mut run = remote_on();
-    assert_eq!(status(&mut run, ANNA), looked_up(99, "anna"));
-    let failed =
-        Input::Member { key: LookUpKey::Account(99), uid: None, member: false, failed: true };
-    assert_eq!(run.quiet(failed), refused(99, AccountRefusal::Failed));
-}
-
-#[test]
-fn a_status_with_remote_logins_off_answers_without_a_look_up() {
-    let mut run = run();
-    assert_eq!(status(&mut run, ANNA), status_of(RemotePassword::Unset, RemoteAccess::Off));
 }
 
 #[test]

@@ -1298,6 +1298,8 @@ mod tests {
         let e = apply(&units, &drop_in, start).await.unwrap_err();
         assert!(e.contains(FRONT_SOCKET), "the socket is named: {e}");
         assert!(!units.0.borrow().active.contains(FRONT_UNIT));
+        assert!(units.0.borrow().enabled);
+        assert_eq!(boot_ports(&drop_in), [3390], "a boot binds no other port");
         units.0.borrow_mut().port_held = false;
         units.0.borrow_mut().jobs.clear();
         apply(&units, &drop_in, start).await.unwrap();
@@ -1309,6 +1311,7 @@ mod tests {
         );
         assert!(fake.enabled);
         assert_eq!(fake.active.len(), 2, "{:?}", fake.active);
+        assert_eq!(boot_ports(&drop_in), [3390]);
     }
 
     /// The ports systemd binds for the socket at boot: the shipped unit's, then the drop-in's.
@@ -1324,21 +1327,6 @@ mod tests {
             }
         }
         ports
-    }
-
-    #[tokio::test]
-    async fn a_socket_that_failed_to_take_its_port_binds_no_other_at_boot() {
-        let dir = tempfile::tempdir().unwrap();
-        let drop_in = dir.path().join("port.conf");
-        let units = FakeUnits::default();
-        units.0.borrow_mut().port_held = true;
-        let start = FrontUnit::Start { port: 3390 };
-        apply(&units, &drop_in, start).await.unwrap_err();
-        assert!(units.0.borrow().enabled);
-        assert_eq!(boot_ports(&drop_in), [3390]);
-        units.0.borrow_mut().port_held = false;
-        apply(&units, &drop_in, start).await.unwrap();
-        assert_eq!(boot_ports(&drop_in), [3390]);
     }
 
     #[tokio::test]
@@ -1383,8 +1371,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_start_at_boot_leaves_the_socket_holding_its_port() {
-        for unknown in [false, true] {
+    async fn a_start_leaves_a_socket_holding_its_port_alone() {
+        for (unknown, front) in [(false, false), (true, false), (false, true)] {
             let dir = tempfile::tempdir().unwrap();
             let drop_in = dir.path().join("port.conf");
             write_port(&drop_in, 3389).unwrap();
@@ -1393,6 +1381,9 @@ mod tests {
                 let mut fake = units.0.borrow_mut();
                 fake.enabled = true;
                 fake.active.insert(FRONT_SOCKET);
+                if front {
+                    fake.active.insert(FRONT_UNIT);
+                }
                 fake.listening_unknown = unknown;
             }
             let on = FrontUnit::Start { port: 3389 };
@@ -1400,7 +1391,7 @@ mod tests {
             assert_eq!(
                 units.0.borrow().jobs,
                 [(UnitJob::Start, FRONT_SOCKET), (UnitJob::Start, FRONT_UNIT)],
-                "listening unknown: {unknown}"
+                "listening unknown: {unknown}, front up: {front}"
             );
         }
     }
@@ -1434,21 +1425,6 @@ mod tests {
         assert_eq!(listening_inodes(table, 3389), [4711]);
         assert_eq!(listening_inodes(table, 22), [17]);
         assert_eq!(listening_inodes(table, 3390), [] as [u64; 0]);
-    }
-
-    #[tokio::test]
-    async fn a_start_while_the_front_runs_leaves_its_socket_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let drop_in = dir.path().join("port.conf");
-        let units = FakeUnits::default();
-        let on = FrontUnit::Start { port: 3389 };
-        apply(&units, &drop_in, on).await.unwrap();
-        units.0.borrow_mut().jobs.clear();
-        apply(&units, &drop_in, on).await.unwrap();
-        assert_eq!(
-            units.0.borrow().jobs,
-            [(UnitJob::Start, FRONT_SOCKET), (UnitJob::Start, FRONT_UNIT)]
-        );
     }
 
     #[tokio::test]
@@ -1559,15 +1535,6 @@ mod tests {
     }
 
     #[test]
-    fn a_session_that_went_away_is_told_from_other_failures() {
-        assert!(session_gone(&error_reply(NO_SUCH_SESSION)));
-        assert!(session_gone(&error_reply("org.freedesktop.DBus.Error.UnknownObject")));
-        assert!(!session_gone(&error_reply("org.freedesktop.DBus.Error.AccessDenied")));
-        assert!(!session_gone(&error_reply("org.freedesktop.login1.NoSuchUser")));
-        assert!(!session_gone(&zbus::Error::InvalidReply));
-    }
-
-    #[test]
     fn a_session_is_ended_only_when_gone_or_closing() {
         assert_eq!(ended_by(Ok(true)), Ended::Yes);
         assert_eq!(ended_by(Ok(false)), Ended::No);
@@ -1584,6 +1551,7 @@ mod tests {
             ended_by(Err(error_reply("org.freedesktop.DBus.Error.AccessDenied"))),
             Ended::Unknown
         );
+        assert_eq!(ended_by(Err(error_reply("org.freedesktop.login1.NoSuchUser"))), Ended::Unknown);
         assert_eq!(ended_by(Err(zbus::Error::InvalidReply)), Ended::Unknown);
     }
 

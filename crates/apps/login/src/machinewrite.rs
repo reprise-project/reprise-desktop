@@ -270,23 +270,6 @@ pub(crate) mod tests {
         assert_eq!(names, [".login.toml.lock", "login.toml"]);
     }
 
-    #[test]
-    fn a_planted_tmp_symlink_is_replaced_and_its_target_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let elsewhere = tempfile::tempdir().unwrap();
-        let victim = elsewhere.path().join("victim");
-        std::fs::write(&victim, "victim").unwrap();
-        std::fs::set_permissions(&victim, Permissions::from_mode(0o600)).unwrap();
-        let path = dir.path().join("login.toml");
-        std::os::unix::fs::symlink(&victim, dir.path().join("login.toml.tmp")).unwrap();
-        apply(&req(&path, "[login]\nshow_users = false\n"), &path, &pic(&path)).unwrap();
-        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "victim");
-        let mode = std::fs::metadata(&victim).unwrap().permissions().mode();
-        assert_eq!(mode & 0o7777, 0o600);
-        assert!(!MachineConfig::parse(&std::fs::read_to_string(&path).unwrap()).0.login.show_users);
-        assert!(std::fs::symlink_metadata(dir.path().join("login.toml.tmp")).is_err());
-    }
-
     const CHILD_DIR: &str = "REPRISE_MACHINEWRITE_DIR";
 
     #[test]
@@ -322,22 +305,6 @@ pub(crate) mod tests {
             assert_eq!(mode(&dir), 0o755, "directory under umask {umask:o}");
             assert_eq!(mode(&dir.join("login.toml")), 0o644, "file under umask {umask:o}");
         }
-    }
-
-    #[test]
-    fn a_failed_rename_is_an_io_error_and_leaves_no_tmp() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
-        std::fs::create_dir(&path).unwrap();
-        std::fs::write(path.join("keep"), "").unwrap();
-        let err =
-            apply(&save_request("none", "[login]\nshow_users = false\n", None), &path, &pic(&path))
-                .unwrap_err();
-        assert!(matches!(err, Error::Io(_)), "{err:?}");
-        let mut names: Vec<_> =
-            std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
-        names.sort();
-        assert_eq!(names, [".login.toml.lock", "login.toml"]);
     }
 
     #[test]

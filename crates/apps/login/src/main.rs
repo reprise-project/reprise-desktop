@@ -1790,29 +1790,6 @@ mod tests {
     }
 
     #[test]
-    fn only_a_removal_the_daemon_acts_on_reads_the_world() {
-        use repriselogin::machine::MachineConfig;
-        let removed = |id: &str| Input::SessionRemoved { id: id.into(), seat_active: Ok(None) };
-        let anna = LogindSession {
-            id: "c1".into(),
-            user: "anna".into(),
-            uid: 1000,
-            vt: 7,
-            seat: "seat0".into(),
-            class: "user".into(),
-            service: Mode::Login.service().into(),
-            closing: false,
-        };
-        let mut daemon = Daemon::new(MachineConfig::default(), Remembered::default());
-        daemon.recover(vec![anna], Some("c1"));
-        assert!(reads_world(&removed("c1"), &daemon));
-        assert!(
-            !reads_world(&removed("c9"), &daemon),
-            "a session the daemon never knew, with no start in flight"
-        );
-    }
-
-    #[test]
     fn sessions_holding_work_and_those_logind_could_not_describe_count() {
         let session = |id: &str, class: &str, closing| LogindSession {
             id: id.into(),
@@ -1895,20 +1872,13 @@ mod tests {
             OrphanReport::Nothing,
             "logind lists c1 as another uid's"
         );
-    }
-
-    #[test]
-    fn a_session_logind_lists_but_cannot_describe_is_not_reported_removed() {
-        let listing = Listing {
-            found: vec![],
-            unread: vec![Unread {
-                id: "c1".into(),
-                uid: 1000,
-                user: "anna".into(),
-                seat: "seat0".into(),
-            }],
-        };
-        assert_eq!(orphan_report("c1", 1000, Some(&listing)), OrphanReport::Nothing);
+        let unread =
+            vec![Unread { id: "c1".into(), uid: 1000, user: "anna".into(), seat: "seat0".into() }];
+        assert_eq!(
+            orphan_report("c1", 1000, Some(&Listing { found: vec![], unread })),
+            OrphanReport::Nothing,
+            "logind lists c1 but cannot describe it"
+        );
     }
 
     #[tokio::test]
@@ -2054,6 +2024,12 @@ mod tests {
     }
 
     #[test]
+    fn systemd_reloads_the_daemon_with_the_signal_it_listens_for() {
+        let unit = include_str!("../../../../data/systemd/system/reprise-login.service");
+        assert!(unit.lines().any(|l| l == "ExecReload=/bin/kill -HUP $MAINPID"), "{unit}");
+    }
+
+    #[test]
     fn the_inputs_that_can_start_a_session_read_the_world_again() {
         use repriselogin::greeter::PowerAction;
         use repriselogin::machine::MachineConfig;
@@ -2088,6 +2064,8 @@ mod tests {
                 seat_active: Some(id.clone()),
             },
             Input::AccountsChanged,
+            Input::Forwarded { conn: 1, ok: true },
+            Input::Timer(Timer::Disconnected { id: id.clone(), generation: 1 }),
         ];
         for input in &fresh {
             assert!(reads_world(input, &daemon), "{input:?} reads the world");
@@ -2096,6 +2074,7 @@ mod tests {
             greeter(GreeterRequest::CancelSession),
             Input::Viewers { uid: 1000, count: 1 },
             Input::FrontLinked,
+            Input::SessionRemoved { id: "c9".into(), seat_active: Ok(None) },
             Input::Session {
                 id: id.clone(),
                 request: SessionRequest::SwitchUser,
@@ -2115,19 +2094,6 @@ mod tests {
         for input in &cached {
             assert!(!reads_world(input, &daemon), "{input:?} uses the cached world");
         }
-    }
-
-    #[test]
-    fn a_forwarded_hand_over_reads_the_world_fresh() {
-        let daemon = Daemon::new(Default::default(), Remembered::default());
-        assert!(reads_world(&Input::Forwarded { conn: 1, ok: true }, &daemon));
-    }
-
-    #[test]
-    fn a_disconnect_time_running_out_reads_the_world_fresh() {
-        let disconnected = Timer::Disconnected { id: "c2".into(), generation: 1 };
-        let daemon = Daemon::new(Default::default(), Remembered::default());
-        assert!(reads_world(&Input::Timer(disconnected), &daemon));
     }
 
     #[tokio::test]
@@ -2181,34 +2147,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_account_look_up_past_its_wait_counts_as_a_failed_no_member() {
+    async fn a_missing_account_is_no_member_and_an_erring_or_late_look_up_failed() {
+        type Answer = fn() -> io::Result<Option<(u32, bool)>>;
         let key = LookUpKey::Conn { conn: 3, generation: 0 };
-        let slow = || {
+        let late: Answer = || {
             std::thread::sleep(Duration::from_millis(300));
             Ok(Some((1001, true)))
         };
-        assert_eq!(
-            look_up(key, Duration::from_millis(20), slow).await,
-            Input::Member { key, uid: None, member: false, failed: true }
-        );
-        assert_eq!(
-            look_up(key, Duration::from_secs(5), || Ok(Some((1001, true)))).await,
-            Input::Member { key, uid: Some(1001), member: true, failed: false }
-        );
-    }
-
-    #[tokio::test]
-    async fn a_missing_account_is_no_member_and_an_erring_look_up_is_failed() {
-        let key = LookUpKey::Conn { conn: 3, generation: 0 };
-        assert_eq!(
-            look_up(key, Duration::from_secs(5), || Ok(None)).await,
-            Input::Member { key, uid: None, member: false, failed: false }
-        );
-        let erring = || Err(io::Error::other("sssd is down"));
-        assert_eq!(
-            look_up(key, Duration::from_secs(5), erring).await,
-            Input::Member { key, uid: None, member: false, failed: true }
-        );
+        for (answer, wait, uid, member, failed) in [
+            ((|| Ok(Some((1001, true)))) as Answer, 5000, Some(1001), true, false),
+            (|| Ok(None), 5000, None, false, false),
+            (|| Err(io::Error::other("sssd is down")), 5000, None, false, true),
+            (late, 20, None, false, true),
+        ] {
+            assert_eq!(
+                look_up(key, Duration::from_millis(wait), answer).await,
+                Input::Member { key, uid, member, failed }
+            );
+        }
     }
 
     #[test]
