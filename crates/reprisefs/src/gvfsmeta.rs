@@ -2,8 +2,9 @@
 //! database in `$XDG_DATA_HOME/gvfs-metadata`: one big-endian tree file per mount, plus the journal
 //! of writes not yet folded into it. Writes go through gvfsd-metadata on the session bus.
 //! Lookups run on a [`Worker`] for [`WAIT`], as the database lies under home. One past it finds
-//! nothing, and its folder goes to the [`Changes`] once the read lands.
+//! nothing, and the folder above goes to each [`crate::listing::Relist`] once the read lands.
 
+use crate::listing::relist;
 use crate::places::mount_points;
 use reprisebus::mutex::lock;
 use reprisexdg::worker::{WAIT, Worker};
@@ -70,7 +71,7 @@ pub fn unset(dir: &Path, keys: &[&'static str]) -> zbus::Result<()> {
 
 static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("gvfs metadata"));
 
-/// Folders whose lookup missed its wait, handed to the [`Changes`] once a read lands.
+/// Folders whose lookup missed its wait: the folder above is listed again once a read lands.
 static MISSED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 /// Folders past this many are dropped, as when a big tree is browsed through an outage.
@@ -103,20 +104,8 @@ fn looked_up<T: Send + 'static>(
 }
 
 fn flush_missed() {
-    let files = std::mem::take(&mut *lock(&MISSED));
-    changed(files);
-}
-
-fn changed(files: BTreeSet<PathBuf>) {
-    if files.is_empty() {
-        return;
-    }
-    let live: Vec<Arc<Listener>> =
-        (lock(&LISTENERS)).iter().filter_map(std::sync::Weak::upgrade).collect();
-    for l in live {
-        lock(&l.changed).extend(files.iter().cloned());
-        (l.wake)();
-    }
+    let missed = std::mem::take(&mut *lock(&MISSED));
+    relist(missed.iter().filter_map(|dir| Some(dir.parent()?.to_path_buf())).collect());
 }
 
 const METADATA: &str = "org.gtk.vfs.Metadata";
@@ -213,39 +202,17 @@ fn set_keys_in<'k>(
     (!set.is_empty()).then_some((tree, path, set))
 }
 
-/// The files whose metadata gvfsd-metadata changed. The first `Changes` starts a thread on the
-/// session bus that lives as long as the process; dropping one stops its wakes.
-pub struct Changes(Arc<Listener>);
-
-struct Listener {
-    changed: Mutex<BTreeSet<PathBuf>>,
-    wake: Box<dyn Fn() + Send + Sync>,
-}
-
-static LISTENERS: Mutex<Vec<std::sync::Weak<Listener>>> = Mutex::new(Vec::new());
-
-impl Changes {
-    /// `wake` runs on the bus thread, so it only wakes the host's loop.
-    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Changes {
-        static STARTED: std::sync::Once = std::sync::Once::new();
-        let l = Arc::new(Listener { changed: Mutex::default(), wake: Box::new(wake) });
-        let mut all = lock(&LISTENERS);
-        all.retain(|w| w.strong_count() > 0);
-        all.push(Arc::downgrade(&l));
-        drop(all);
-        STARTED.call_once(|| {
-            reprisebus::thread::start("gvfs-metadata", || {
-                if let Err(e) = listen() {
-                    log::info!("gvfs metadata changes: {e}");
-                }
-            });
+/// Hands the folder of each file whose metadata gvfsd-metadata changes to every
+/// [`crate::listing::Relist`], from a thread on the session bus that lives as long as the process.
+pub(crate) fn follow() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        reprisebus::thread::start("gvfs-metadata", || {
+            if let Err(e) = listen() {
+                log::info!("gvfs metadata changes: {e}");
+            }
         });
-        Changes(l)
-    }
-
-    pub fn take(&self) -> BTreeSet<PathBuf> {
-        std::mem::take(&mut lock(&self.0.changed))
-    }
+    });
 }
 
 fn listen() -> zbus::Result<()> {
@@ -262,10 +229,8 @@ fn listen() -> zbus::Result<()> {
         };
         let tree = PathBuf::from(tree);
         forget(&tree);
-        let Some(file) = file_of(&tree, &path, home().as_deref(), &drive_mount) else {
-            continue;
-        };
-        changed(BTreeSet::from([file]));
+        let file = file_of(&tree, &path, home().as_deref(), &drive_mount);
+        relist(file.iter().filter_map(|f| Some(f.parent()?.to_path_buf())).collect());
     }
     Ok(())
 }
@@ -893,16 +858,16 @@ mod tests {
             return;
         };
         let (woken, wakes) = std::sync::mpsc::channel();
-        let changes = Changes::new(move || {
+        let due = crate::listing::Relist::new(move || {
             let _ = woken.send(());
         });
-        let folder = t.path().to_path_buf();
-        let asked = folder.clone();
+        let (asked, above) =
+            (t.path().to_path_buf(), t.path().parent().expect("a temp dir").to_path_buf());
         assert_eq!(crate::testfs::within(move || look(&asked)), (None, None));
-        assert!(changes.take().is_empty(), "nothing landed yet");
+        assert!(due.take().is_empty(), "nothing landed yet");
         drop(stopped);
         let until = Instant::now() + Duration::from_secs(10);
-        while !changes.take().contains(&folder) {
+        while !due.take().contains(&above) {
             let left = until.saturating_duration_since(Instant::now());
             assert!(wakes.recv_timeout(left).is_ok(), "the folder is handed back");
         }

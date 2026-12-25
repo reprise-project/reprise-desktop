@@ -842,12 +842,11 @@ pub struct Explorer {
     /// The bookmarks: the pinned folders, for the task pane's Pinned group and the item menu, and
     /// Favorites; None in tests that read none.
     pub(crate) pins: Option<reprisefs::pins::Pins>,
-    /// Lists the place again once a link it listed unfollowed answers.
+    /// Lists the place again once a link it listed unfollowed answers, or gvfs metadata (a folder
+    /// icon Nautilus sets) changes in it.
     relist: reprisefs::listing::Relist,
     /// Told of another person's home folder that answers after Computer was listed.
     late_homes: Arc<reprisefs::opened::Late>,
-    /// Lists the folder again when gvfs metadata (a folder icon Nautilus sets) changes in it.
-    gvfs: reprisefs::gvfsmeta::Changes,
     pub hover: Option<Hover>,
     pub tip: Option<Tip>,
     pub folder_tip: Option<(PathBuf, Vec<String>)>,
@@ -1723,10 +1722,6 @@ impl Explorer {
             late_homes: {
                 let wake = ctx.wake.clone();
                 reprisefs::opened::Late::new(move || wake.wake())
-            },
-            gvfs: {
-                let wake = ctx.wake.clone();
-                reprisefs::gvfsmeta::Changes::new(move || wake.wake())
             },
             hover: None,
             tip: None,
