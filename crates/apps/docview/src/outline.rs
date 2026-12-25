@@ -11,7 +11,7 @@ use hayro::hayro_interpret::hayro_syntax::object::{
     Array, Dict, MaybeRef, Object, ObjectIdentifier, String as PdfString,
 };
 
-use crate::proto::{Entry, MAX_DEPTH, MAX_OUTLINE, MAX_TITLE};
+use crate::proto::{Entry, MAX_DEPTH, MAX_OUTLINE, MAX_TITLE, cut};
 
 const MAX_NAMES: usize = 200_000;
 
@@ -61,8 +61,9 @@ impl<'a> Walk<'a> {
                 return;
             }
             let title = item.get::<PdfString>(TITLE).map(|t| text(t.as_bytes()));
+            let title = cut(&title.unwrap_or_default(), MAX_TITLE).into();
             let page = self.page_of_entry(&item);
-            self.out.push(Entry { depth, title: cut(title.unwrap_or_default()), page });
+            self.out.push(Entry { depth, title, page });
             if depth < MAX_DEPTH
                 && let Some(child) = item.get::<Dict>(FIRST)
             {
@@ -206,17 +207,6 @@ fn pdf_doc(c: u8) -> char {
     }
 }
 
-fn cut(s: String) -> String {
-    let mut out = String::new();
-    for c in s.chars().map(|c| if c.is_control() { ' ' } else { c }) {
-        if out.len() + c.len_utf8() > MAX_TITLE {
-            break;
-        }
-        out.push(c);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,7 +253,5 @@ mod tests {
         assert_eq!(text(b"\xFE\xFF\x00A\x4E\x00"), "A\u{4E00}");
         assert_eq!(text(b"\xEF\xBB\xBFcaf\xC3\xA9"), "caf\u{E9}");
         assert_eq!(text(b"\x8Dq\x8E \xE9 \xA0"), "\u{201C}q\u{201D} \u{E9} \u{20AC}");
-        assert_eq!(cut("a\nb".into()), "a b");
-        assert_eq!(cut("\u{E9}".repeat(MAX_TITLE)).len(), MAX_TITLE);
     }
 }
