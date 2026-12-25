@@ -73,7 +73,8 @@ pub fn fields(s: &Settings) -> Vec<(Field, u32)> {
     std::iter::once(private).chain(peers).collect()
 }
 
-fn value<'a>(s: &'a Settings, field: &Field) -> &'a str {
+/// Empty when it has none.
+pub fn value<'a>(s: &'a Settings, field: &Field) -> &'a str {
     match field {
         Field::Private => s.text(SETTING, PRIVATE),
         Field::Preshared(public) => peers(s)

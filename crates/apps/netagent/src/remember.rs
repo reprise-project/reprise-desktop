@@ -169,41 +169,6 @@ pub fn key_flags(profile: &Profile, setting: &str, keys: &[String]) -> Vec<u32> 
     keys.iter().map(flags).collect()
 }
 
-/// From `vpn.data`; 0 when unset.
-pub fn vpn_flags(profile: &Profile, key: &str) -> u32 {
-    (profile.get("vpn"))
-        .and_then(|g| g.get("data"))
-        .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
-        .and_then(|data| data.get(&format!("{key}-flags"))?.parse().ok())
-        .unwrap_or(0)
-}
-
-/// In the order of `asked`; 0 when unset.
-pub fn flags(profile: &Profile, setting: &str, asked: &Asked) -> Vec<u32> {
-    let Some(group) = profile.get(setting) else {
-        return asked.keys().iter().map(|_| 0).collect();
-    };
-    let uint = |g: &HashMap<String, OwnedVariant>, key: &str| {
-        (g.get(key)).and_then(|f| u32::try_from(f).ok()).unwrap_or(0)
-    };
-    match asked {
-        Asked::One(secret) => vec![uint(group, secret.flags_key())],
-        Asked::Tls(secrets) => (secrets.iter()).map(|(m, _)| uint(group, m.flags_key())).collect(),
-        Asked::Vpn(a) => a.rows.iter().map(|r| vpn_flags(profile, &r.key)).collect(),
-        Asked::WireGuard(fields) => {
-            let list = peers(group).unwrap_or_default();
-            (fields.iter())
-                .map(|field| match field {
-                    Field::Private => uint(group, wireguard::PRIVATE_FLAGS),
-                    Field::Preshared(public) => (list.iter())
-                        .find(|p| public_key(p).as_deref() == Some(public))
-                        .map_or(0, |p| uint(p, "preshared-key-flags")),
-                })
-                .collect()
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,7 +259,6 @@ mod tests {
             assert_eq!(u32::try_from(&on[EAP][key]).unwrap(), NOT_SAVED, "{key}");
         }
         assert!(!on[EAP].contains_key("ca-cert-password"), "no secret");
-        assert_eq!(flags(&on, EAP, &asked), [NOT_SAVED, NOT_SAVED]);
     }
 
     #[test]
@@ -351,10 +315,11 @@ mod tests {
         ]);
         let had = HashMap::from([(wg.to_owned(), group)]);
         let asked = Asked::WireGuard(vec![Field::Private, Field::Preshared(PEER_A.into())]);
-        assert_eq!(flags(&had, wg, &asked), [NOT_SAVED, NOT_SAVED]);
         let on = updated(had, wg, &asked, AGENT_OWNED).unwrap();
-        assert_eq!(flags(&on, wg, &asked), [AGENT_OWNED, AGENT_OWNED]);
         let list = peers(&on[wg]).unwrap();
+        for flags in [&on[wg]["private-key-flags"], &list[0]["preshared-key-flags"]] {
+            assert_eq!(*flags, OwnedVariant::from(AGENT_OWNED));
+        }
         assert_eq!(list.len(), 2, "every peer goes back");
         assert_eq!(list[1], peer(PEER_B, 0), "the peer not asked is as read");
         assert!(list[0].contains_key("endpoint"));

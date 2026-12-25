@@ -96,15 +96,21 @@ fn a_network_name_is_one_short_line_of_plain_text() {
     assert!(long.ends_with("..."), "a cut name ends in an ellipsis");
 }
 
-#[test]
-fn an_expect_from_a_sandboxed_caller_is_refused() {
-    let bus = bus_with_no_services();
+/// Takes the test's own process for a sandboxed one while the folder stands.
+fn sandboxed() -> (vpn::testdir::TestDir, HostOnly) {
     let proc = vpn::testdir::TestDir::new();
     let root = proc.path().join(std::process::id().to_string()).join("root");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join(".flatpak-info"), "[Application]\nname=x\n").unwrap();
+    let judge = HostOnly::under(proc.path());
+    (proc, judge)
+}
+
+#[test]
+fn an_expect_from_a_sandboxed_caller_is_refused() {
+    let bus = bus_with_no_services();
+    let (_proc, judged) = sandboxed();
     zbus::block_on(async {
-        let judged = HostOnly::under(proc.path());
         let (agent, expected) = expectations_judged(&bus.1, "7", judged).await;
         lock(&expected).facts = Some(Facts::FRONT);
         let caller = connect(&bus.1).await;
@@ -1075,35 +1081,17 @@ fn a_sandboxed_programs_yes_hands_no_request_on() {
 }
 
 #[test]
-fn a_name_toggled_by_a_sandboxed_owner_never_makes_the_agent_exit() {
-    use zbus::fdo::RequestNameReply::{Exists, PrimaryOwner};
-    let released = || -> zbus::Result<Option<String>> {
-        Err(zbus::fdo::Error::NameHasNoOwner("released".into()).into())
-    };
-    let held = || Ok(Exists);
-    let none = Duration::ZERO;
-    assert_eq!(
-        taking("n", held, released, none),
-        Taken::Queue,
-        "let go before each read of its queue"
-    );
-    let mut replies = [Exists, Exists, PrimaryOwner].into_iter();
-    assert_eq!(
-        taking("n", || Ok(replies.next().unwrap()), released, none),
-        Taken::Owned,
-        "let go for good"
-    );
-    let mut owners = [released(), Ok(None)].into_iter();
-    assert_eq!(
-        taking("n", held, || owners.next().unwrap(), none),
-        Taken::Queue,
-        "taken back by the sandboxed program"
-    );
-    assert_eq!(
-        taking("n", held, || Ok(Some(":1.5".into())), none),
-        Taken::Exit,
-        "held by an agent outside a sandbox"
-    );
+fn a_name_held_in_a_sandbox_is_waited_for_and_one_held_outside_ends_the_agent() {
+    let bus = bus_with_no_services();
+    let (_proc, sandboxed) = sandboxed();
+    let (holder, ours) = zbus::block_on(async { (connect(&bus.1).await, connect(&bus.1).await) });
+    let name = "reprise.netagent.session7";
+    zbus::block_on(holder.request_name(name)).unwrap();
+    assert!(!take_name(&ours, name, &HostOnly::default()));
+    assert!(take_name(&ours, name, &sandboxed));
+    zbus::block_on(holder.release_name(name)).unwrap();
+    let owner = zbus::block_on(reprisebus::name_owner(&ours, name));
+    assert_eq!(owner.as_deref(), ours.unique_name().map(|n| n.as_str()));
 }
 
 #[test]
@@ -1125,15 +1113,20 @@ impl Silent {
     }
 }
 
-#[test]
-fn a_cancel_while_other_agents_are_asked_ends_the_request_and_no_box_opens() {
-    let w = world();
-    let silent = zbus::block_on(async {
+/// An agent of another session that never answers, so a request nobody here expects waits.
+fn silent_agent(w: &World) -> zbus::Connection {
+    zbus::block_on(async {
         let conn = connect(&w._bus.1).await;
         serve(&conn, reprisebus::netagent::PATH, Silent).await;
         conn.request_name("reprise.netagent.session9").await.unwrap();
         conn
-    });
+    })
+}
+
+#[test]
+fn a_cancel_while_other_agents_are_asked_ends_the_request_and_no_box_opens() {
+    let w = world();
+    let _silent = silent_agent(&w);
     let started = Instant::now();
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
     std::thread::sleep(Duration::from_millis(300));
@@ -1144,7 +1137,19 @@ fn a_cancel_while_other_agents_are_asked_ends_the_request_and_no_box_opens() {
     assert!(started.elapsed() < ASK_OTHERS * 3, "a silent agent holds it up a second at most");
     assert!(matches!(w.msgs.try_recv(), Ok(Msg::Cancel(_))), "the cancel reached the model");
     assert!(w.msgs.try_recv().is_err(), "and no box after it");
-    drop(silent);
+}
+
+#[test]
+fn a_newer_requests_box_ends_the_older_one_that_still_asks_other_agents() {
+    let w = world();
+    let _silent = silent_agent(&w);
+    let older = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
+    std::thread::sleep(Duration::from_millis(300));
+    lock(&w.expected).expect("u-1", Instant::now());
+    let _newer = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
+    assert!(next_get(&w).expected, "the newer one's box");
+    assert_eq!(reply(&older), error("AgentCanceled"));
+    assert!(w.msgs.try_recv().is_err(), "and no second box");
 }
 
 /// Lists one active connection; its first read fails.
@@ -1275,8 +1280,11 @@ fn called(w: &World, method: &str) -> bool {
 #[test]
 fn a_key_in_the_keyring_answers_an_autoconnect_without_a_box() {
     let w = world_with(Some(State::with(&[stored_psk("hunter22")], false)));
-    let rx = get_secrets(&w, &w.nm, owned(None), rules::ALLOW_INTERACTION);
-    assert_eq!(psk_of(reply(&rx)), "hunter22");
+    // A profile that starts on two devices at once asks twice for one key.
+    let both = [0, 1].map(|_| get_secrets(&w, &w.nm, owned(None), rules::ALLOW_INTERACTION));
+    for rx in both {
+        assert_eq!(psk_of(reply(&rx)), "hunter22");
+    }
     assert!(w.msgs.try_recv().is_err(), "no box");
 }
 
