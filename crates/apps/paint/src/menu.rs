@@ -200,7 +200,7 @@ impl Paint {
             }
             (title::FILE, row::SCAN) => return self.confirm(Then::Scan),
             (title::FILE, row::BACKGROUND) => return self.set_background(),
-            (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(ctx),
+            (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(),
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
             (title::FILE, r) if r == self.menu_files.exit_row() => return self.confirm(Then::Quit),

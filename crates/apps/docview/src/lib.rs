@@ -566,7 +566,7 @@ impl App for Viewer {
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
         let mut kids = Vec::new();
         kids.extend(self.error.child(ctx));
-        kids.extend(self.printing.children());
+        kids.extend(self.printing.children(ctx));
         if self.find.is_some() {
             kids.push(Child::sheet(
                 FIND,

@@ -798,7 +798,7 @@ impl App for Viewer {
         let mut kids = Vec::new();
         kids.extend(self.delete.child(ctx));
         kids.extend(self.error.child(ctx));
-        kids.extend(self.printing.children());
+        kids.extend(self.printing.children(ctx));
         for (id, dlg, title) in [
             (OPEN, self.open.as_ref(), tr!("title-open")),
             (save::SAVE_AS, self.file_dlg(save::SAVE_AS), reprisekit::kit_tr!("save-as")),

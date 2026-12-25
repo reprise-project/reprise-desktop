@@ -448,7 +448,7 @@ impl App for Paint {
                 });
             }
         }
-        kids.extend(self.printing.children());
+        kids.extend(self.printing.children(ctx));
         kids.extend(self.zip_save.child(ctx));
         let asked = self.prompt.child(ctx);
         // A modal box would keep the close box from Paint, which refuses the other input itself.

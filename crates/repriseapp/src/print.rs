@@ -27,11 +27,8 @@ use reprisekit::controls::printprefs::{self, Kind, Prefs};
 use reprisekit::controls::printpreview::{self, Action, Preview};
 use reprisekit::kit_tr;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::TextRenderer;
-use reprisekit::theme::Theme;
 use reprisekit::tr;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
@@ -190,9 +187,6 @@ pub struct Printing {
     /// The program's name, the title of the error boxes.
     title: String,
     job_title: String,
-    warn_icon: Option<Canvas>,
-    /// The icon scale `warn_icon` was fetched at.
-    icons_scale: i32,
     msgs: Option<(Poster<Msg>, Receiver<Msg>)>,
     asks: u64,
     /// Jobs being drawn or sent, and Save as PDFs being asked or written.
@@ -208,9 +202,6 @@ pub struct Printing {
     last_pdf: Option<PathBuf>,
     /// The main window's xdg-foreign handle, for Save as PDF's dialog.
     main_handle: Option<String>,
-    /// Of the last event or draw, for [`Printing::children`].
-    forms: Theme,
-    text: Rc<TextRenderer>,
     kind: pagesetup::Kind,
     /// Device px per logical px of the preview's last draw.
     preview_scale: i32,
@@ -224,8 +215,6 @@ impl Printing {
             errors: NoticeBox::new(WinId::named("printerror")),
             title: title.into(),
             job_title: String::new(),
-            warn_icon: None,
-            icons_scale: 0,
             msgs: None,
             asks: 0,
             sending: Vec::new(),
@@ -235,8 +224,6 @@ impl Printing {
             folder: None,
             last_pdf: None,
             main_handle: None,
-            forms: crate::start_forms(),
-            text: crate::start_text(),
             kind: pagesetup::Kind::Picture,
             preview_scale: 1,
         }
@@ -248,8 +235,7 @@ impl Printing {
         self
     }
 
-    pub fn page_setup(&mut self, ctx: &Ctx) {
-        self.follow_forms(ctx);
+    pub fn page_setup(&mut self) {
         self.open = Some(Open::Setup(pagesetup::form(&self.setup, self.kind)));
     }
 
@@ -273,7 +259,6 @@ impl Printing {
         ctx: &Ctx,
         lay: impl FnOnce() -> Arc<Laid> + Send + 'static,
     ) {
-        self.follow_forms(ctx);
         self.asks += 1;
         let ask = self.asks;
         self.job_title = title.into();
@@ -313,14 +298,13 @@ impl Printing {
 
     /// Opened on sheet `page` (from 0), or the last when there are fewer.
     pub fn preview_at(&mut self, doc: Doc, title: &str, page: u32, ctx: &Ctx) {
-        self.follow_forms(ctx);
         self.asks += 1;
         let ask = self.asks;
         self.job_title = title.into();
         let (pages, wanted) = std::sync::mpsc::channel();
         let mut preview = Box::new(Preview::new(self.setup.size()));
         preview.page = page;
-        let size = printpreview::open_size(preview.paper, self.forms.text, ctx.output_size);
+        let size = printpreview::open_size(preview.paper, ctx.form_units(), ctx.output_size);
         self.open = Some(Open::Preview { preview, ask, laid: None, pages, size });
         let poster = self.poster(ctx);
         let setup = self.setup.clone();
@@ -380,8 +364,8 @@ impl Printing {
         }
     }
 
-    pub fn children(&self) -> Vec<Child> {
-        let units = self.forms.text;
+    pub fn children(&self, ctx: &Ctx) -> Vec<Child> {
+        let units = ctx.form_units();
         let mut kids: Vec<Child> = match &self.open {
             Some(Open::Setup(_)) => vec![Child::modal(
                 PAGE_SETUP,
@@ -408,26 +392,8 @@ impl Printing {
             }
             None => Vec::new(),
         };
-        kids.extend(
-            self.errors
-                .win()
-                .zip(self.errors.up())
-                .map(|(w, (b, _))| b.child(w, &self.text, &self.forms)),
-        );
+        kids.extend(self.errors.child(ctx));
         kids
-    }
-
-    fn follow_forms(&mut self, ctx: &Ctx) {
-        self.main_handle.clone_from(&ctx.main_handle);
-        self.forms = ctx.forms();
-        self.text = ctx.text.clone();
-    }
-
-    fn follow(&mut self, ctx: &mut Ctx) {
-        self.follow_forms(ctx);
-        if ctx.icon_scale_moved(&mut self.icons_scale) {
-            self.warn_icon = Some(crate::box_icon(crate::WARNING_ICON));
-        }
     }
 
     fn close(&mut self) {
@@ -436,14 +402,14 @@ impl Printing {
     }
 
     fn refuse(&mut self, over: WinId, text: String) {
-        let icon = self.warn_icon.clone();
+        let icon = Some(crate::box_icon(crate::WARNING_ICON));
         self.errors.show_over(over, &self.title, text, icon);
     }
 
     pub fn event(&mut self, win: WinId, ev: &Event, ctx: &mut Ctx) -> Step {
-        self.follow(ctx);
+        self.main_handle.clone_from(&ctx.main_handle);
         if self.errors.owns(win) {
-            return Step::reply(self.errors.event(win, ev, &self.text, &self.forms));
+            return Step::reply(self.errors.event(win, ev, &ctx.text, &ctx.forms()));
         }
         if win == PREFS && matches!(ev, Event::CloseRequest) {
             return self.prefs_closed(None);
@@ -552,7 +518,6 @@ impl Printing {
                 }
                 _ => None,
             },
-            Event::Resized => Some(Action::Redraw),
             _ => None,
         };
         let action = action.unwrap_or_else(|| buttons(preview, ev, ctx, false));
@@ -770,15 +735,11 @@ impl Printing {
                 },
                 Msg::Sent(Ok(missed)) if missed == Missed::default() => false,
                 Msg::Sent(Ok(missed)) => {
-                    let icon = self.warn_icon.clone();
-                    let text = missed_text(&missed);
-                    self.errors.show(&self.title, text, icon);
+                    self.refuse(crate::MAIN, missed_text(&missed));
                     true
                 }
                 Msg::Sent(Err(e)) => {
-                    let icon = self.warn_icon.clone();
-                    let text = tr!("print-failed", why = e.text());
-                    self.errors.show(&self.title, text, icon);
+                    self.refuse(crate::MAIN, tr!("print-failed", why = e.text()));
                     true
                 }
                 Msg::PdfSaved(dir) => {
@@ -786,9 +747,7 @@ impl Printing {
                     false
                 }
                 Msg::PdfFailed(why) => {
-                    let icon = self.warn_icon.clone();
-                    let text = why.text();
-                    self.errors.show(&self.title, text, icon);
+                    self.refuse(crate::MAIN, why.text());
                     true
                 }
             };
@@ -1102,6 +1061,9 @@ mod tests {
     use super::*;
     use crate::Mods;
     use reprisekit::controls::printpreview::Zoom;
+    use reprisekit::text::TextRenderer;
+    use reprisekit::theme::Theme;
+    use std::rc::Rc;
 
     fn ctx() -> Ctx {
         Ctx::new(
@@ -1285,11 +1247,11 @@ mod tests {
             panic!("a reply");
         };
         assert_eq!(reply.handoffs, 1, "a token for a file dialog");
-        assert_eq!(p.children().len(), 1, "the dialog waits for the printers");
+        assert_eq!(p.children(&ctx).len(), 1, "the dialog waits for the printers");
         let ask = p.asks;
         let listed = Listed { queues: Ok(queues(&[], None)), laid };
         assert!(p.listed(ask, Box::new(listed)));
-        assert!(p.children().is_empty(), "Print went ahead");
+        assert!(p.children(&ctx).is_empty(), "Print went ahead");
         assert!(p.to_pdf.is_some(), "Save as PDF waits for its token");
     }
 
@@ -1321,7 +1283,7 @@ mod tests {
             panic!("a reply");
         };
         assert_eq!(reply.handoffs, 0, "no file dialog to hand a token to");
-        assert!(p.children().is_empty(), "Print went ahead");
+        assert!(p.children(&ctx).is_empty(), "Print went ahead");
         assert!(p.to_pdf.is_none(), "the job went to the printer");
         assert!(!p.idle(), "the job's answer is still to come");
         let end = Instant::now() + Duration::from_secs(10);
@@ -1525,11 +1487,11 @@ mod tests {
         let two_sided = vec![(Kind::Sides, "two-sided-long-edge".to_string())];
 
         click_in(&mut p, PRINT, printdlg::PREFS, &mut ctx);
-        assert_eq!(p.children()[1].id, PREFS);
+        assert_eq!(p.children(&ctx)[1].id, PREFS);
         assert_eq!(p.parent(PREFS), Some(PRINT));
         p.dialog_mut(PREFS).expect("the sheet").set_combo(SIDES, 1);
         click_in(&mut p, PREFS, form::OK, &mut ctx);
-        assert_eq!(p.children().len(), 1, "OK closes the sheet alone");
+        assert_eq!(p.children(&ctx).len(), 1, "OK closes the sheet alone");
         assert_eq!(prefs(&p).changes(), two_sided);
 
         click_in(&mut p, PRINT, printdlg::PREFS, &mut ctx);
@@ -1569,7 +1531,7 @@ mod tests {
             panic!("a reply");
         };
         assert_eq!(reply.spawn, [vec![std::ffi::OsString::from("reprise-printers")]]);
-        assert!(p.children().is_empty(), "the Print dialog closed");
+        assert!(p.children(&ctx).is_empty(), "the Print dialog closed");
     }
 
     #[test]
@@ -1588,6 +1550,6 @@ mod tests {
         click(&mut p, printpreview::ZOOM_IN, &mut ctx);
         assert_eq!(preview(&p).zoom, Zoom::Actual, "Zoom In zooms in");
         click(&mut p, form::CLOSE, &mut ctx);
-        assert!(p.children().is_empty(), "Close closes the preview");
+        assert!(p.children(&ctx).is_empty(), "Close closes the preview");
     }
 }

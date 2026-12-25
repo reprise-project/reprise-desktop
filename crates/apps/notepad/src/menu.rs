@@ -167,7 +167,7 @@ impl Notepad {
                 }
             }
             (title::FILE, row::SAVE_AS) => self.saveas_dialog(),
-            (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(ctx),
+            (title::FILE, row::PAGE_SETUP) => self.printing.page_setup(),
             (title::FILE, row::PREVIEW) => self.open_preview(ctx),
             (title::FILE, row::PRINT) => self.open_print(ctx),
             (title::FILE, r) if r == self.menu_files.exit_row() => {

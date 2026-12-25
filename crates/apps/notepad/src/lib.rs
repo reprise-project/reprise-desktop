@@ -437,7 +437,7 @@ impl App for Notepad {
                 self.saveas.as_ref().map_or(CLIENT, FileDlg::client),
             ));
         }
-        kids.extend(self.printing.children());
+        kids.extend(self.printing.children(ctx));
         kids.extend(self.zip_save.child(ctx));
         kids.extend(self.asks.child(ctx));
         kids

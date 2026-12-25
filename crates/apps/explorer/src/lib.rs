@@ -4628,9 +4628,9 @@ impl App for Lazy {
         }
     }
 
-    fn children(&self, _ctx: &Ctx) -> Vec<Child> {
+    fn children(&self, ctx: &Ctx) -> Vec<Child> {
         match &self.inner {
-            Some(ex) => ex.children(),
+            Some(ex) => ex.printing.children(ctx).into_iter().chain(ex.children()).collect(),
             None => Vec::new(),
         }
     }
