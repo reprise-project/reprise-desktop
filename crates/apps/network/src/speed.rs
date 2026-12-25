@@ -29,9 +29,7 @@ pub fn start(iface: String, wake: impl Fn() + Send + 'static) -> Ticker {
             std::thread::sleep(Duration::from_secs(1));
         }
     };
-    if let Err(e) = std::thread::Builder::new().name("net-speed".into()).spawn(run) {
-        log::warn!("network speed: no thread: {e}");
-    }
+    reprisebus::thread::start("net-speed", run);
     Ticker { stop, rx }
 }
 

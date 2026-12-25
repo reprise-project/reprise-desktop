@@ -376,7 +376,7 @@ impl PutJob {
         let (after_swap, no_exchange) = (ops::AFTER_SWAP.get(), ops::NO_EXCHANGE.get());
         #[cfg(test)]
         let flush_fault = progress::FLUSH_FAULT.get();
-        let spawned = std::thread::Builder::new().name("reprisefs-put".into()).spawn(move || {
+        reprisebus::thread::start("reprisefs-put", move || {
             #[cfg(test)]
             crate::trash::CROSS_MOUNTS.set(cross_mounts);
             #[cfg(test)]
@@ -801,9 +801,6 @@ impl PutJob {
             tell_changed();
             finish();
         });
-        if let Err(e) = spawned {
-            log::error!("reprisefs: cannot spawn the put thread: {e}");
-        }
         PutJob { events, meter, finished: false, settled, landed: Vec::new(), order, filled }
     }
 

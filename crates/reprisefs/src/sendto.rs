@@ -231,7 +231,7 @@ pub fn send_to_phone(id: String, paths: &[PathBuf]) {
     let name =
         (lock(&PHONES).iter()).find(|d| d.id == id).map_or_else(|| id.clone(), |d| d.name.clone());
     let urls: Vec<String> = paths.iter().map(|p| crate::thumbnails::file_uri(p)).collect();
-    let sent = std::thread::Builder::new().name("reprise-send-phone".into()).spawn(move || {
+    reprisebus::thread::start("reprise-send-phone", move || {
         let result = reprisebus::session()
             .and_then(|conn| reprisebus::wait(kdeconnect::share(&conn, &id, &urls)));
         if let Err(e) = &result {
@@ -242,9 +242,6 @@ pub fn send_to_phone(id: String, paths: &[PathBuf]) {
             log::warn!("send to phone {id}: balloon: {e}");
         }
     });
-    if let Err(e) = sent {
-        log::warn!("send to phone: {e}");
-    }
 }
 
 /// From xdg-utils. It attaches files only, no folders.

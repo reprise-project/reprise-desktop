@@ -567,12 +567,7 @@ pub fn unmount(path: &Path, force: bool) -> Result<(), Problem> {
 /// `post` gets every mounted share at once and after each burst of mounts and unmounts, until it
 /// says false; the last list again when gvfs does not answer. Never starts gvfs.
 pub fn follow(post: impl FnMut(Snapshot) -> bool + Send + 'static) {
-    if let Err(e) = std::thread::Builder::new()
-        .name("gvfs-mounts".into())
-        .spawn(move || zbus::block_on(run(post)))
-    {
-        log::warn!("could not start the gvfs mounts thread: {e}");
-    }
+    reprisebus::thread::start("gvfs-mounts", move || zbus::block_on(run(post)));
 }
 
 async fn run(mut post: impl FnMut(Snapshot) -> bool) {

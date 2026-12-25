@@ -1085,19 +1085,15 @@ fn block_stop_signals() -> libc::sigset_t {
 }
 
 fn signals(set: libc::sigset_t, tx: mpsc::Sender<Event>, stopping: Arc<AtomicBool>) {
-    let spawned =
-        std::thread::Builder::new().name("reprise-record-signals".into()).spawn(move || {
-            let mut signal = 0;
-            // SAFETY: `set` is blocked in every thread; `signal` is a valid out-param.
-            if unsafe { libc::sigwait(&set, &mut signal) } == 0 {
-                log::info!("stopping on signal {signal}");
-            }
-            stopping.store(true, Ordering::Relaxed);
-            let _ = tx.send(Event::Stop);
-        });
-    if let Err(e) = spawned {
-        log::warn!("no signal thread: {e}");
-    }
+    reprisebus::thread::start("reprise-record-signals", move || {
+        let mut signal = 0;
+        // SAFETY: `set` is blocked in every thread; `signal` is a valid out-param.
+        if unsafe { libc::sigwait(&set, &mut signal) } == 0 {
+            log::info!("stopping on signal {signal}");
+        }
+        stopping.store(true, Ordering::Relaxed);
+        let _ = tx.send(Event::Stop);
+    });
 }
 
 #[cfg(test)]

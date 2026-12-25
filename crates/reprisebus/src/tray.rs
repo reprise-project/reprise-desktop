@@ -452,9 +452,7 @@ pub fn watch_responding(mut changed: impl FnMut(Vec<Hung>) + Send + 'static) {
             std::thread::sleep(pause);
         }
     };
-    if let Err(e) = std::thread::Builder::new().name("responding".into()).spawn(run) {
-        log::warn!("not responding thread: {e}");
-    }
+    crate::thread::start("responding", run);
 }
 
 fn follow_responding(changed: &mut impl FnMut(Vec<Hung>)) -> zbus::Result<()> {

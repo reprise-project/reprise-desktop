@@ -179,12 +179,7 @@ pub fn connect(addr: Address, start: Start, post: impl FnMut(Step) + Send + 'sta
     let slot = Arc::new(Mutex::new(Slot::default()));
     let (stop, stopped) = async_channel::bounded(1);
     let (held, to_talk) = (slot.clone(), tx.clone());
-    let spawned = std::thread::Builder::new()
-        .name("gio-mount".into())
-        .spawn(move || run(addr, start, post, rx, tx, held, stopped));
-    if let Err(e) = spawned {
-        log::warn!("could not start a gio mount thread: {e}");
-    }
+    reprisebus::thread::start("gio-mount", move || run(addr, start, post, rx, tx, held, stopped));
     Connecting { to_talk, slot, stop }
 }
 

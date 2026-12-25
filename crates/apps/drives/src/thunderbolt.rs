@@ -20,15 +20,10 @@ type Poster = repriseapp::Poster<Msg>;
 pub fn watch(waker: repriseapp::Waker) -> (Receiver<Msg>, Poster) {
     let (poster, rx) = Poster::channel(waker);
     let p = poster.clone();
-    let started = std::thread::Builder::new().name("reprise-drives-bolt".into()).spawn(move || {
-        match reprisebus::system() {
-            Ok(conn) => reprisebus::wait(bolt::follow(&conn, |f| p.post(Msg::Found(f)))),
-            Err(e) => log::info!("no system bus ({e}); no Thunderbolt devices"),
-        }
+    reprisebus::thread::start("reprise-drives-bolt", move || match reprisebus::system() {
+        Ok(conn) => reprisebus::wait(bolt::follow(&conn, |f| p.post(Msg::Found(f)))),
+        Err(e) => log::info!("no system bus ({e}); no Thunderbolt devices"),
     });
-    if let Err(e) = started {
-        log::warn!("could not follow Thunderbolt devices: {e}");
-    }
     (rx, poster)
 }
 

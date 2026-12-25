@@ -109,7 +109,7 @@ fn display(
 /// the machine unasked.
 fn hold_power_keys() {
     static HELD: OnceLock<OwnedFd> = OnceLock::new();
-    let spawned = std::thread::Builder::new().name("greeter-keys".into()).spawn(|| {
+    reprisebus::thread::start("greeter-keys", || {
         let taken = zbus::block_on(async {
             let conn = zbus::Connection::system().await?;
             let reply = conn
@@ -135,9 +135,6 @@ fn hold_power_keys() {
             Err(e) => log::info!("greeter: logind keeps the power keys: {e}"),
         }
     });
-    if let Err(e) = spawned {
-        log::warn!("greeter: no thread for the power keys: {e}");
-    }
 }
 
 /// The defaults plus what the greeting carries. No idle lock: the login screen is what a lock would

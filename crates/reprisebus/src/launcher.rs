@@ -25,15 +25,13 @@ pub fn update(app_id: &str, progress: Option<(f64, bool)>) {
         }
     }
     let (tx, rx) = mpsc::channel::<Job>();
-    let spawned = std::thread::Builder::new().name("launcher-entry".into()).spawn(move || {
+    if !crate::thread::start("launcher-entry", move || {
         for (app, p) in rx {
             if let Err(e) = send(&app, p) {
                 log::info!("launcher entry for {app}: {e}");
             }
         }
-    });
-    if let Err(e) = spawned {
-        log::warn!("launcher entry: no thread: {e}");
+    }) {
         return;
     }
     let _ = tx.send(job);

@@ -69,11 +69,9 @@ pub fn watch(waker: repriseapp::Waker) -> (Receiver<NmMsg>, NmHandle) {
     let (tx, rx) = channel();
     let (done_tx, done_rx) = channel();
     let (cmd_tx, cmd_rx) = async_channel::unbounded::<Cmd>();
-    if let Err(e) = std::thread::Builder::new()
-        .name("reprise-network-nm".into())
-        .spawn(move || zbus::block_on(run(tx, waker, cmd_rx, done_tx)))
-    {
-        log::warn!("could not start the NetworkManager thread: {e}");
+    if !reprisebus::thread::start("reprise-network-nm", move || {
+        zbus::block_on(run(tx, waker, cmd_rx, done_tx))
+    }) {
         cmd_tx.close();
     }
     (rx, NmHandle { cmds: cmd_tx, done: done_rx })
@@ -265,15 +263,11 @@ async fn run(
 
 /// Bluetooth's switch counts towards airplane mode, and NetworkManager does not report it.
 fn follow_switches(wakes: async_channel::Sender<Wake>) {
-    let spawned =
-        std::thread::Builder::new().name("reprise-network-rfkill".into()).spawn(move || {
-            if let Err(e) = reprisebus::rfkill::follow(|| wakes.send_blocking(Wake::Bus).is_ok()) {
-                log::info!("radio switches are not followed: {e}");
-            }
-        });
-    if let Err(e) = spawned {
-        log::warn!("could not start the rfkill thread: {e}");
-    }
+    reprisebus::thread::start("reprise-network-rfkill", move || {
+        if let Err(e) = reprisebus::rfkill::follow(|| wakes.send_blocking(Wake::Bus).is_ok()) {
+            log::info!("radio switches are not followed: {e}");
+        }
+    });
 }
 
 /// Runs the commands in order beside the connection, so the loop keeps reading while a call waits

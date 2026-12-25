@@ -122,7 +122,7 @@ pub(crate) fn claim(place: &Place, raise: bool) -> bool {
     let window = WINDOW.get_or_init(|| Window { link: Mutex::default(), names });
     lock(&window.link).shows = Some(place.clone());
     let place = place.clone();
-    let spawned = std::thread::Builder::new().name("shown".into()).spawn(move || {
+    reprisebus::thread::start("shown", move || {
         let (shown, named) = claimed.unwrap_or_else(|| {
             let named = name(&place);
             (claim_shown(named.as_deref(), false, HANDOFF_WAIT), named)
@@ -157,9 +157,6 @@ pub(crate) fn claim(place: &Place, raise: bool) -> bool {
             showing.show(named.as_deref());
         }
     });
-    if let Err(e) = spawned {
-        log::warn!("no thread to follow the window's place on the bus: {e}");
-    }
     true
 }
 

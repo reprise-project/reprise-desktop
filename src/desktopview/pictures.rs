@@ -323,12 +323,7 @@ impl Helper {
 }
 
 fn reap(mut child: Child) {
-    let spawned = std::thread::Builder::new()
-        .name("desktop-pictures-reap".into())
-        .spawn(move || child.wait());
-    if let Err(e) = spawned {
-        log::warn!("desktop pictures: no thread to reap the helper: {e}");
-    }
+    reprisebus::thread::start("desktop-pictures-reap", move || child.wait());
 }
 
 /// The helper's stdout: a read waiting past `until` fails with `TimedOut`.

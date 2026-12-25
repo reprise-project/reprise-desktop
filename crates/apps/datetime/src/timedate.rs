@@ -117,12 +117,9 @@ pub fn listed(all: Vec<String>, table: &str) -> Vec<String> {
 
 /// Until `zones` is dropped. The zone is read back from timedated, not taken from the signal.
 pub fn follow_zone(zones: Sender<String>, waker: repriseapp::Waker) {
-    let spawned = std::thread::Builder::new()
-        .name("reprise-datetime-zone".into())
-        .spawn(move || zbus::block_on(follow(zones, waker)));
-    if let Err(e) = spawned {
-        log::warn!("could not start the time zone thread: {e}");
-    }
+    reprisebus::thread::start("reprise-datetime-zone", move || {
+        zbus::block_on(follow(zones, waker))
+    });
 }
 
 async fn follow(zones: Sender<String>, waker: repriseapp::Waker) {

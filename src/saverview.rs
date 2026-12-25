@@ -503,13 +503,10 @@ fn request_photos(state: &mut State) {
         let current = o.current.clone();
         let (tx, folder, generation) = (tx.clone(), folder.clone(), run.generation);
         let album = run.album.0.clone();
-        let spawned = std::thread::Builder::new().name("saver-photo".into()).spawn(move || {
+        reprisebus::thread::start("saver-photo", move || {
             let round = decode_next(&album, folder.as_deref(), current.as_deref(), w, h);
             let _ = tx.send(Decoded { generation, out: i, round });
         });
-        if let Err(e) = spawned {
-            log::warn!("screen saver photos: no decode thread: {e}");
-        }
     }
 }
 

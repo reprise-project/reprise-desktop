@@ -583,7 +583,7 @@ async fn follow_seat(logind: Logind, events: Events) {
 
 /// On a thread: tokio's reactor cannot wait for the `poll` wake of a sysfs attribute.
 fn follow_console(events: Events) {
-    let spawned = std::thread::Builder::new().name("console".into()).spawn(move || {
+    reprisebus::thread::start("console", move || {
         vt::follow_active(|vt| {
             let input = match vt {
                 GREETER_VT => Input::ConsoleOnGreeterVt,
@@ -592,9 +592,6 @@ fn follow_console(events: Events) {
             events.send(Event::Input(input)).is_ok()
         });
     });
-    if let Err(e) = spawned {
-        log::warn!("no thread to follow the console's VT: {e}");
-    }
 }
 
 fn follow_accounts(events: Events) {

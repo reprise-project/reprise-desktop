@@ -513,14 +513,11 @@ impl App for Prompt {
             && let Some(run) = job.run.take()
         {
             let landed = job.landed.clone();
-            let spawned = std::thread::Builder::new().name("prompt-job".into()).spawn(move || {
+            reprisebus::thread::start("prompt-job", move || {
                 let done = run();
                 *landed.lock().unwrap_or_else(|e| e.into_inner()) = Some(done);
                 waker.wake();
             });
-            if let Err(e) = spawned {
-                log::warn!("prompt: no thread for its job: {e}");
-            }
         }
         repriseapp::Start::Continue
     }

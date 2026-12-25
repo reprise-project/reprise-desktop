@@ -1857,14 +1857,11 @@ pub fn sweep_at_unmounts(then: impl Fn() + Send + 'static) {
         then();
         left
     };
-    let swept = std::thread::Builder::new().name("archive-sweep".into()).spawn(|| {
+    reprisebus::thread::start("archive-sweep", || {
         if let Err(e) = store::at_each_unmount(sweep) {
             log::warn!("archive: copies off a locked drive stay until the next one: {e}");
         }
     });
-    if let Err(e) = swept {
-        log::warn!("archive: no sweep of copies off locked drives: {e}");
-    }
 }
 
 /// Whether `path` is a copy [`copy_out`] made in a [`scratch`] folder, which Recent files skips.

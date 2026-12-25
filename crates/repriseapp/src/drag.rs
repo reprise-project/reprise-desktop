@@ -440,13 +440,11 @@ impl Host {
         }
         // The job crosses a channel once the thread runs, so a failed spawn still holds `done`.
         let (job_tx, job) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
-        let spawned = std::thread::Builder::new().name("drop check".into()).spawn(move || {
+        if !reprisebus::thread::start("drop check", move || {
             if let Ok(run) = job.recv() {
                 run();
             }
-        });
-        if let Err(e) = spawned {
-            log::warn!("drop check thread: {e}");
+        }) {
             return done(self, T::default());
         }
         self.drop_checks += 1;

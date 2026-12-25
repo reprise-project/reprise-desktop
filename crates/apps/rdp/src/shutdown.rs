@@ -19,23 +19,19 @@ const RETRY: Duration = Duration::from_secs(2);
 
 /// Follow logind's shutdowns on a thread of its own for the process's life.
 pub fn follow(requests: UnboundedSender<Request>) {
-    let spawned =
-        std::thread::Builder::new().name("reprise-rdp-shutdown".into()).spawn(move || {
-            loop {
-                let why = match zbus::block_on(follow_on_system(&requests)) {
-                    Ok(()) => return,
-                    Err(e) => e.to_string(),
-                };
-                log::warn!(
-                    "a shutdown may drop the clients unwarned: {why}; trying again in {} s",
-                    RETRY.as_secs()
-                );
-                std::thread::sleep(RETRY);
-            }
-        });
-    if let Err(e) = spawned {
-        log::warn!("no shutdown thread: {e}");
-    }
+    reprisebus::thread::start("reprise-rdp-shutdown", move || {
+        loop {
+            let why = match zbus::block_on(follow_on_system(&requests)) {
+                Ok(()) => return,
+                Err(e) => e.to_string(),
+            };
+            log::warn!(
+                "a shutdown may drop the clients unwarned: {why}; trying again in {} s",
+                RETRY.as_secs()
+            );
+            std::thread::sleep(RETRY);
+        }
+    });
 }
 
 async fn follow_on_system(requests: &UnboundedSender<Request>) -> zbus::Result<()> {

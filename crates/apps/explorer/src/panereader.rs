@@ -147,7 +147,7 @@ impl Reader {
     pub(crate) fn spawn(parts: Parts, wake: Waker) -> Reader {
         let (ask, asked) = channel::<Request>();
         let (tell, answers) = channel();
-        let started = std::thread::Builder::new().name("preview-pane".into()).spawn(move || {
+        reprisebus::thread::start("preview-pane", move || {
             sweep_scratch();
             let mut marks = Marks::default();
             for req in asked {
@@ -161,9 +161,6 @@ impl Reader {
                 wake.wake();
             }
         });
-        if let Err(e) = started {
-            log::warn!("preview pane reader: {e}");
-        }
         Reader { ask, answers }
     }
 

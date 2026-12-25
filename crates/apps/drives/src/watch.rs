@@ -141,15 +141,10 @@ impl Calls {
     /// Mounts the phone or camera at `uri` through gvfs.
     pub fn mount_device(&self, uri: String) {
         let p = self.poster.clone();
-        if let Err(e) = std::thread::Builder::new()
-            .name("reprise-drives-mount-device".into())
-            .spawn(move || {
-                let result = reprisefs::portable::mount(&uri);
-                p.post(Msg::DeviceMounted { uri, result });
-            })
-        {
-            log::warn!("could not start a device mount: {e}");
-        }
+        reprisebus::thread::start("reprise-drives-mount-device", move || {
+            let result = reprisefs::portable::mount(&uri);
+            p.post(Msg::DeviceMounted { uri, result });
+        });
     }
 
     /// Safely removes the drive or disk image `target`. False when no answer will come.

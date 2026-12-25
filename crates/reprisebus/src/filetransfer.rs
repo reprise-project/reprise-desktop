@@ -155,7 +155,7 @@ pub fn shared() -> Option<FileTransfer> {
 
 pub fn connect() {
     if due(&link(), Instant::now()) {
-        spawn("file transfer connect", || {
+        crate::thread::start("file transfer connect", || {
             shared();
         });
     }
@@ -211,7 +211,7 @@ impl Transfers {
             return;
         };
         let sent = self.sent.clone();
-        spawn("file transfer send", move || {
+        crate::thread::start("file transfer send", move || {
             let _slot = slot;
             let key = match ft.send(&paths) {
                 Ok(key) => key,
@@ -243,7 +243,7 @@ impl Drop for Transfers {
         let Some(ft) = self.ft.take().filter(|_| !keys.is_empty()) else {
             return;
         };
-        spawn("file transfer stop", move || {
+        crate::thread::start("file transfer stop", move || {
             for key in keys {
                 // A traded transfer ended at its retrieval already.
                 if let Err(e) = ft.stop(&key) {
@@ -281,7 +281,7 @@ pub fn retrieve_key(bytes: &[u8], done: impl FnOnce(Option<Vec<PathBuf>>) + Send
         done(None);
         return;
     };
-    spawn("file transfer retrieve", move || {
+    crate::thread::start("file transfer retrieve", move || {
         let files = shared()
             .and_then(|ft| {
                 ft.retrieve(&key)
@@ -303,12 +303,6 @@ pub fn decode_key(bytes: &[u8]) -> Option<String> {
     let key = std::str::from_utf8(bytes).ok()?;
     let key = key.trim_end_matches(|c: char| c == '\0' || c.is_whitespace());
     (!key.is_empty() && !key.contains('\0')).then(|| key.to_string())
-}
-
-fn spawn(name: &str, run: impl FnOnce() + Send + 'static) {
-    if let Err(e) = std::thread::Builder::new().name(name.into()).spawn(run) {
-        log::warn!("{name} thread: {e}");
-    }
 }
 
 fn options_dict<'a>(

@@ -235,13 +235,10 @@ impl Waker {
 
     pub fn wake_after(&self, after: std::time::Duration) {
         let waker = self.clone();
-        let slept = std::thread::Builder::new().name("wake-after".into()).spawn(move || {
+        reprisebus::thread::start("wake-after", move || {
             std::thread::sleep(after);
             waker.wake();
         });
-        if let Err(e) = slept {
-            log::warn!("no thread to wake the loop later: {e}");
-        }
     }
 
     pub fn noop() -> Waker {

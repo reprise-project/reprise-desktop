@@ -80,21 +80,17 @@ impl PhoneApp {
     /// runs on a thread.
     fn open_settings(&self) {
         let token = self.tray.as_ref().and_then(|t| t.take_activation_token());
-        let spawned =
-            std::thread::Builder::new().name("reprise-phone-settings".into()).spawn(move || {
-                let mut cmd = std::process::Command::new(SETTINGS_ARGV);
-                reprisebus::instance::Handoff { token, by_key: false }.apply(&mut cmd);
-                if let Err(e) = reprisefs::scope::hold(&mut cmd, &SETTINGS_APP) {
-                    log::warn!("{SETTINGS_ARGV} runs unscoped: {e}");
-                }
-                match cmd.spawn() {
-                    Ok(mut child) => drop(child.wait()),
-                    Err(e) => log::warn!("could not start {SETTINGS_ARGV}: {e}"),
-                }
-            });
-        if let Err(e) = spawned {
-            log::warn!("could not start {SETTINGS_ARGV}: {e}");
-        }
+        reprisebus::thread::start("reprise-phone-settings", move || {
+            let mut cmd = std::process::Command::new(SETTINGS_ARGV);
+            reprisebus::instance::Handoff { token, by_key: false }.apply(&mut cmd);
+            if let Err(e) = reprisefs::scope::hold(&mut cmd, &SETTINGS_APP) {
+                log::warn!("{SETTINGS_ARGV} runs unscoped: {e}");
+            }
+            match cmd.spawn() {
+                Ok(mut child) => drop(child.wait()),
+                Err(e) => log::warn!("could not start {SETTINGS_ARGV}: {e}"),
+            }
+        });
     }
 
     fn wake(&mut self) -> Reply {
@@ -157,10 +153,7 @@ fn on_bus(
 }
 
 fn on_thread(what: &'static str, job: impl FnOnce() + Send + 'static) {
-    let spawned = std::thread::Builder::new().name(format!("reprise-phone-{what}")).spawn(job);
-    if let Err(e) = spawned {
-        log::warn!("could not start {what}: {e}");
-    }
+    reprisebus::thread::start(&format!("reprise-phone-{what}"), job);
 }
 
 impl App for PhoneApp {

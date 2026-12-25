@@ -84,7 +84,7 @@ pub fn follow<T: Clone + Default + PartialEq + Send + 'static>(
     waker: impl Fn() + Send + 'static,
     mut run: impl FnMut(&mut Feed<T>) -> Run + Send + 'static,
 ) {
-    let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
+    crate::thread::start(name, move || {
         let mut feed = Feed::new(tx, waker);
         let mut pause = RETRY_MIN;
         loop {
@@ -99,9 +99,6 @@ pub fn follow<T: Clone + Default + PartialEq + Send + 'static>(
             }
         }
     });
-    if let Err(e) = spawned {
-        log::warn!("could not start the {name} thread: {e}");
-    }
 }
 
 /// For a run none of `names` answered: [`Run::Owned`] once one gets an owner. A name owned already

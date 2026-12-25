@@ -277,14 +277,10 @@ impl PowerApp {
     fn wait_for_hold(&mut self, low: Option<u8>) {
         self.waiting = Some(Waiting { low, until: Instant::now() + HOLD_WAIT });
         if let Some(w) = self.waker.clone() {
-            let spawned =
-                std::thread::Builder::new().name("reprise-power-wait".into()).spawn(move || {
-                    std::thread::sleep(HOLD_WAIT);
-                    w.wake();
-                });
-            if let Err(e) = spawned {
-                log::warn!("could not start the hold wait: {e}");
-            }
+            reprisebus::thread::start("reprise-power-wait", move || {
+                std::thread::sleep(HOLD_WAIT);
+                w.wake();
+            });
         }
     }
 

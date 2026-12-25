@@ -97,12 +97,7 @@ impl Entries {
                 state.redraw_taskbars();
             }
         });
-        let spawned = std::thread::Builder::new()
-            .name("launcher-entry".into())
-            .spawn(move || zbus::block_on(watch(tx)));
-        if let Err(e) = spawned {
-            log::warn!("launcher entries: no thread: {e}");
-        }
+        reprisebus::thread::start("launcher-entry", move || zbus::block_on(watch(tx)));
         Entries::default()
     }
 

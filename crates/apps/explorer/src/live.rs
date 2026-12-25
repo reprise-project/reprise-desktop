@@ -830,16 +830,13 @@ impl Explorer {
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = ctx.wake.clone();
         let (dir, flag) = (path.clone(), stop.clone());
-        let spawned =
-            std::thread::Builder::new().name("reprise-explorer-tip".into()).spawn(move || {
-                if let Some(lines) = window::folder_tip_lines(&dir, show_hidden, &flag)
-                    && tx.send(lines).is_ok()
-                {
-                    wake.wake();
-                }
-            });
-        if let Err(e) = spawned {
-            log::warn!("explorer: cannot spawn a tip thread ({e})");
+        if !reprisebus::thread::start("reprise-explorer-tip", move || {
+            if let Some(lines) = window::folder_tip_lines(&dir, show_hidden, &flag)
+                && tx.send(lines).is_ok()
+            {
+                wake.wake();
+            }
+        }) {
             return;
         }
         self.tip_walk = Some(TipWalk { path, stop, rx: Some(rx) });

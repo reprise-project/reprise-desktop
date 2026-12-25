@@ -726,7 +726,7 @@ fn collect_with(
     let over = Arc::new(AtomicBool::new(false));
     let (hit, hits) = mpsc::channel::<PathBuf>();
     let (stop, query) = (over.clone(), q.clone());
-    let spawned = std::thread::Builder::new().name("search-check".into()).spawn(move || {
+    if !reprisebus::thread::start("search-check", move || {
         let mut out = std::io::BufReader::new(out);
         let mut line = Vec::new();
         while out.read_until(0, &mut line).is_ok() && !stop.load(Ordering::Relaxed) {
@@ -740,9 +740,7 @@ fn collect_with(
             }
             line.clear();
         }
-    });
-    if let Err(e) = spawned {
-        log::warn!("search: cannot start a thread: {e}");
+    }) {
         let _ = child.kill();
         let _ = child.wait();
         return Vec::new();
@@ -783,11 +781,7 @@ fn abandon(mut child: std::process::Child) {
     if let Ok(Some(_)) = child.try_wait() {
         return;
     }
-    let spawned =
-        std::thread::Builder::new().name("search-reap".into()).spawn(move || child.wait());
-    if let Err(e) = spawned {
-        log::warn!("search: cannot start a thread to reap the tool: {e}");
-    }
+    reprisebus::thread::start("search-reap", move || child.wait());
 }
 
 #[cfg(test)]

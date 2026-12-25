@@ -258,41 +258,36 @@ impl State {
         let (addr, terms) = (p.addr.clone(), bus::terms(query));
         let turns = self.turns.at_act();
         let back = self.fsjobs.sender();
-        let started =
-            std::thread::Builder::new().name("search-provider-open".into()).spawn(move || {
-                let Ok(conn) = reprisebus::session() else {
-                    return;
+        reprisebus::thread::start("search-provider-open", move || {
+            let Ok(conn) = reprisebus::session() else {
+                return;
+            };
+            reprisebus::wait(async {
+                // A failed lookup leaves the app-only grant, which follows the turns.
+                let owner = owner_pid(&conn, &addr).await;
+                match owner {
+                    Ok(Some(pid)) => crate::mapfocus::grant(pid, turns),
+                    Ok(None) => {}
+                    Err(ref e) => log::warn!("search provider {}: owner: {e}", addr.bus_name),
+                }
+                if let (Ok(owner), Some(back)) = (&owner, back) {
+                    let owner = *owner;
+                    let _ = back
+                        .send(Box::new(move |state: &mut State| state.raise_heard(stamp, owner)));
+                }
+                let opened = match &what {
+                    Open::Result(m) => bus::activate(&conn, &addr, &m.id, &terms, 0).await,
+                    Open::Search => bus::launch_search(&conn, &addr, &terms, 0).await,
                 };
-                reprisebus::wait(async {
-                    // A failed lookup leaves the app-only grant, which follows the turns.
-                    let owner = owner_pid(&conn, &addr).await;
-                    match owner {
-                        Ok(Some(pid)) => crate::mapfocus::grant(pid, turns),
-                        Ok(None) => {}
-                        Err(ref e) => log::warn!("search provider {}: owner: {e}", addr.bus_name),
-                    }
-                    if let (Ok(owner), Some(back)) = (&owner, back) {
-                        let owner = *owner;
-                        let _ = back.send(Box::new(move |state: &mut State| {
-                            state.raise_heard(stamp, owner)
-                        }));
-                    }
-                    let opened = match &what {
-                        Open::Result(m) => bus::activate(&conn, &addr, &m.id, &terms, 0).await,
-                        Open::Search => bus::launch_search(&conn, &addr, &terms, 0).await,
-                    };
-                    if let Err(e) = opened {
-                        log::warn!("search provider {}: {e}", addr.bus_name);
-                    } else if matches!(owner, Ok(None))
-                        && let Ok(Some(pid)) = owner_pid(&conn, &addr).await
-                    {
-                        crate::mapfocus::grant(pid, turns);
-                    }
-                })
-            });
-        if let Err(e) = started {
-            log::warn!("search provider: no thread: {e}");
-        }
+                if let Err(e) = opened {
+                    log::warn!("search provider {}: {e}", addr.bus_name);
+                } else if matches!(owner, Ok(None))
+                    && let Ok(Some(pid)) = owner_pid(&conn, &addr).await
+                {
+                    crate::mapfocus::grant(pid, turns);
+                }
+            })
+        });
     }
 
     /// The loop's part of [`State::open_provider`]. The search that shows a result puts its

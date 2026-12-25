@@ -112,11 +112,7 @@ impl Hooks {
 pub fn when_linked_folder_answers(hook: impl Fn(&Path) + Send + Sync + 'static) {
     let hook: Hook = Arc::new(hook);
     if let Some(path) = lock(&HOOKS).add(hook.clone()) {
-        let spawned =
-            std::thread::Builder::new().name("linked-apps".into()).spawn(move || hook(&path));
-        if let Err(e) = spawned {
-            log::warn!("apps: no thread to call a new hook: {e}");
-        }
+        reprisebus::thread::start("linked-apps", move || hook(&path));
     }
     poll_while_any(&lock(&HELD));
 }
@@ -178,7 +174,7 @@ where
     if full() {
         return last(entry);
     }
-    let Some(n) = start(&key, entry) else {
+    let Some(n) = start(entry) else {
         return last(entry);
     };
     let wait = match running {
@@ -259,8 +255,8 @@ fn last<T: Clone + 'static>(held: &Held) -> Option<T> {
     held.last.as_ref()?.downcast_ref::<T>().cloned()
 }
 
-/// Starts the next listing of `key` on a thread; its number, None without a thread.
-fn start(key: &Key, entry: &mut Held) -> Option<u64> {
+/// Starts the next listing of `entry` on a thread; its number, None without a thread.
+fn start(entry: &mut Held) -> Option<u64> {
     let relist = entry.relist.clone()?;
     let n = STARTED.fetch_add(1, Ordering::Relaxed) + 1;
     let running = BELOW.with_borrow(|b| b.as_ref().map(|b| b.running.clone()));
@@ -268,7 +264,7 @@ fn start(key: &Key, entry: &mut Held) -> Option<u64> {
     if let Some(r) = &running {
         r.fetch_add(1, Ordering::SeqCst);
     }
-    let spawned = std::thread::Builder::new().name("linked-apps".into()).spawn(move || {
+    if !reprisebus::thread::start("linked-apps", move || {
         relist(n);
         if let Some(r) = counted {
             // Under the lock, so a listing waiting for a free thread sees it.
@@ -277,9 +273,7 @@ fn start(key: &Key, entry: &mut Held) -> Option<u64> {
             drop(held);
             ENDED.notify_all();
         }
-    });
-    if let Err(e) = spawned {
-        log::warn!("apps: no thread to list {}: {e}", key.0.display());
+    }) {
         if let Some(r) = running {
             r.fetch_sub(1, Ordering::SeqCst);
         }
@@ -329,13 +323,13 @@ fn ended<T: PartialEq + Send + 'static>(key: &Key, n: u64, found: Option<T>) {
 
 /// Skips more polls the longer an answer stays the same.
 fn poll(held: &mut BTreeMap<Key, Held>, listed: impl Fn(&Path) -> bool) {
-    for (key, entry) in held.iter_mut().filter(|(key, _)| listed(&key.0)) {
+    for (_, entry) in held.iter_mut().filter(|(key, _)| listed(&key.0)) {
         if !entry.polled || entry.out.is_some() {
             continue;
         }
         if entry.skip > 0 {
             entry.skip -= 1;
-        } else if start(key, entry).is_some() {
+        } else if start(entry).is_some() {
             entry.skip = (1 << entry.quiet) - 1;
         }
     }
@@ -347,7 +341,7 @@ fn poll_while_any(held: &BTreeMap<Key, Held>) {
     if cfg!(test) || !starts(held, !lock(&HOOKS).hooks.is_empty(), &POLLING) {
         return;
     }
-    let spawned = std::thread::Builder::new().name("linked-apps-poll".into()).spawn(|| {
+    if !reprisebus::thread::start("linked-apps-poll", || {
         loop {
             std::thread::sleep(POLL);
             let mut held = lock(&HELD);
@@ -356,10 +350,8 @@ fn poll_while_any(held: &BTreeMap<Key, Held>) {
             }
             poll(&mut held, |_| true);
         }
-    });
-    if let Err(e) = spawned {
+    }) {
         POLLING.store(false, Ordering::SeqCst);
-        log::warn!("apps: linked folders are not listed again: {e}");
     }
 }
 

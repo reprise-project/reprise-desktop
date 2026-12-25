@@ -126,39 +126,22 @@ pub fn start(waker: repriseapp::Waker, check_now: bool) -> (Receiver<Msg>, Jobs)
     let first = if check_now { Duration::ZERO } else { FIRST_CHECK };
     let jobs = Jobs(jobs_tx);
     let rerun = jobs.clone();
-    if let Err(e) = std::thread::Builder::new()
-        .name("reprise-updates-jobs".into())
-        .spawn(move || run_jobs(jobs_rx, rerun, poster, first))
-    {
-        log::warn!("could not start the updates thread: {e}");
-    }
+    reprisebus::thread::start("reprise-updates-jobs", move || {
+        run_jobs(jobs_rx, rerun, poster, first)
+    });
     let watcher = jobs.clone();
-    if let Err(e) = std::thread::Builder::new()
-        .name("reprise-updates-watch".into())
-        .spawn(move || zbus::block_on(watch(watcher)))
-    {
-        log::warn!("could not start the updates watcher: {e}");
-    }
+    reprisebus::thread::start("reprise-updates-watch", move || zbus::block_on(watch(watcher)));
     if let Some(paths) = crate::restart::Paths::system() {
         let poster = restart_poster;
-        let spawned =
-            std::thread::Builder::new().name("reprise-updates-restart".into()).spawn(move || {
-                let posted = crate::restart::watch(&paths, |due| poster.post(Msg::RestartDue(due)));
-                if let Err(e) = posted {
-                    log::warn!("the restart watch stopped: {e}");
-                }
-            });
-        if let Err(e) = spawned {
-            log::warn!("could not start the restart watch: {e}");
-        }
+        reprisebus::thread::start("reprise-updates-restart", move || {
+            let posted = crate::restart::watch(&paths, |due| poster.post(Msg::RestartDue(due)));
+            if let Err(e) = posted {
+                log::warn!("the restart watch stopped: {e}");
+            }
+        });
     }
     let watcher = jobs.clone();
-    if let Err(e) = std::thread::Builder::new()
-        .name("reprise-updates-flatpak".into())
-        .spawn(move || watch_flatpak(watcher))
-    {
-        log::warn!("could not start the Flatpak watcher: {e}");
-    }
+    reprisebus::thread::start("reprise-updates-flatpak", move || watch_flatpak(watcher));
     (rx, jobs)
 }
 
