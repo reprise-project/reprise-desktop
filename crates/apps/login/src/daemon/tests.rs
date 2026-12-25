@@ -51,6 +51,15 @@ fn anna_on_7() -> LogindSession {
     logind("c1", "anna", 1000, 7, "user", "reprise-login")
 }
 
+/// A login screen whose worker ended with the service that started it.
+fn left_over_greeter() -> LogindSession {
+    logind("c5", GREETER_USER, 960, 1, "greeter", "reprise-login-greeter")
+}
+
+fn autologin(user: &str) -> LoginConfig {
+    LoginConfig { autologin_user: Some(user.into()), ..LoginConfig::default() }
+}
+
 pub(super) fn greeter_spawn(w: u32) -> Vec<Effect> {
     let mut effects = spawn(w, Mode::Greeter, GREETER_USER);
     effects.extend(start_on(w, 1));
@@ -139,12 +148,7 @@ fn resumed(vt: u16, user: &str) -> Vec<Effect> {
     vec![
         Effect::SwitchTo(vt),
         Effect::Reply(GreeterReply::Success),
-        Effect::Remember(Remembered {
-            last_user: Some(user.into()),
-            last_interface: None,
-            last_outputs: Vec::new(),
-            high_contrast: None,
-        }),
+        Effect::Remember(Remembered { last_user: Some(user.into()), ..Remembered::default() }),
     ]
 }
 
@@ -352,7 +356,7 @@ fn only_a_greeter_job_carries_greeter_socket_and_only_when_set() {
 
 #[test]
 fn boot_with_autologin_starts_that_user_on_vt_7_without_a_greeter() {
-    let config = LoginConfig { autologin_user: Some("anna".into()), ..LoginConfig::default() };
+    let config = autologin("anna");
     let mut run = Run::new(config.clone(), Remembered::default());
     assert_eq!(run.recover(vec![]), vec![]);
     assert_eq!(
@@ -384,8 +388,7 @@ fn boot_with_autologin_starts_that_user_on_vt_7_without_a_greeter() {
 
 #[test]
 fn autologin_of_an_account_the_screen_would_not_list_shows_the_greeter() {
-    let config = LoginConfig { autologin_user: Some("root".into()), ..LoginConfig::default() };
-    let mut run = Run::new(config, Remembered::default());
+    let mut run = Run::new(autologin("root"), Remembered::default());
     let effects = run.start();
     assert!(
         matches!(&effects[0], Effect::Log(log::Level::Info, text) if text.contains("root")),
@@ -396,12 +399,7 @@ fn autologin_of_an_account_the_screen_would_not_list_shows_the_greeter() {
 
 #[test]
 fn hello_greets_with_the_configured_interface_else_the_last_one() {
-    let remembered = Remembered {
-        last_user: None,
-        last_interface: Some(Interface::Blue),
-        last_outputs: Vec::new(),
-        high_contrast: None,
-    };
+    let remembered = Remembered { last_interface: Some(Interface::Blue), ..Remembered::default() };
     let mut run = Run::up(LoginConfig::default(), remembered.clone());
     assert_eq!(run.greeting().interface, Interface::Blue);
 
@@ -431,12 +429,7 @@ fn a_login_starts_its_session_in_the_greeters_interface_or_classic_for_high_cont
 
 #[test]
 fn the_greeting_marks_users_with_a_session_logged_on() {
-    let remembered = Remembered {
-        last_user: Some("bert".into()),
-        last_interface: None,
-        last_outputs: Vec::new(),
-        high_contrast: None,
-    };
+    let remembered = Remembered { last_user: Some("bert".into()), ..Remembered::default() };
     let mut run = Run::anna_switched(remembered);
     assert_eq!(
         run.greeting(),
@@ -648,9 +641,7 @@ fn a_login_for_a_new_user_starts_a_session_on_the_lowest_free_vt() {
             Effect::Reply(GreeterReply::Success),
             Effect::Remember(Remembered {
                 last_user: Some("anna".into()),
-                last_interface: None,
-                last_outputs: Vec::new(),
-                high_contrast: None,
+                ..Remembered::default()
             }),
         ]
     );
@@ -680,12 +671,7 @@ fn a_login_whose_account_has_a_session_resumes_it_without_starting_one() {
 
 #[test]
 fn the_greeting_names_no_last_user_while_their_session_runs_but_names_the_recent_one() {
-    let anna = Remembered {
-        last_user: Some("anna".into()),
-        last_interface: None,
-        last_outputs: Vec::new(),
-        high_contrast: None,
-    };
+    let anna = Remembered { last_user: Some("anna".into()), ..Remembered::default() };
     let mut run = Run::anna_switched(anna);
     let named = |g: Greeting| (g.last_user, g.recent_user);
     assert_eq!(named(run.greeting()), (None, Some("anna".into())), "anna switched away");
@@ -725,9 +711,7 @@ fn the_table_keeps_the_name_pam_resolved() {
             Effect::Reply(GreeterReply::Success),
             Effect::Remember(Remembered {
                 last_user: Some("anna".into()),
-                last_interface: None,
-                last_outputs: Vec::new(),
-                high_contrast: None,
+                ..Remembered::default()
             }),
         ]
     );
@@ -1345,8 +1329,7 @@ fn a_close_while_a_login_starts_brings_no_second_login_screen() {
 
 #[test]
 fn the_seat_is_not_idle_while_an_autologin_a_console_start_or_an_orphan_is_pending() {
-    let config = LoginConfig { autologin_user: Some("anna".into()), ..LoginConfig::default() };
-    let mut run = Run::new(config, Remembered::default());
+    let mut run = Run::new(autologin("anna"), Remembered::default());
     run.recover(vec![]);
     run.start();
     assert!(!run.d.seat_idle(), "autologin pending");
@@ -1359,7 +1342,7 @@ fn the_seat_is_not_idle_while_an_autologin_a_console_start_or_an_orphan_is_pendi
     assert!(!run.d.seat_idle(), "a console login starting");
 
     let mut run = Run::new(LoginConfig::default(), Remembered::default());
-    let orphan = logind("c5", GREETER_USER, 960, 1, "greeter", "reprise-login-greeter");
+    let orphan = left_over_greeter();
     run.d.recover(vec![orphan], Some("tty2-session"));
     assert_eq!(run.start(), vec![]);
     assert!(!run.d.seat_idle(), "an orphan pending");
@@ -1475,10 +1458,8 @@ fn hello_from_a_session_remembers_its_interface() {
     assert_eq!(
         run.session("c1", hello.clone()),
         vec![Effect::Remember(Remembered {
-            last_user: None,
             last_interface: Some(Interface::Glass),
-            last_outputs: Vec::new(),
-            high_contrast: None,
+            ..Remembered::default()
         })]
     );
     assert_eq!(run.session("c1", hello), vec![], "nothing changed");
@@ -1600,7 +1581,7 @@ fn recovery_rebuilds_the_table_and_terminates_an_orphaned_greeter() {
         anna_on_7(),
         logind("c3", "bert", 1001, 8, "user", "reprise-login-autologin"),
         logind("c4", "carl", 1002, 2, "user", "login"),
-        logind("c5", GREETER_USER, 960, 1, "greeter", "reprise-login-greeter"),
+        left_over_greeter(),
         logind("c6", "sddm", 961, 1, "greeter", "sddm-greeter"),
         LogindSession {
             seat: "seat1".into(),
@@ -1629,7 +1610,7 @@ fn recovery_rebuilds_the_table_and_terminates_an_orphaned_greeter() {
     );
 
     let mut run = Run::new(LoginConfig::default(), Remembered::default());
-    let orphan = logind("c5", GREETER_USER, 960, 1, "greeter", "reprise-login-greeter");
+    let orphan = left_over_greeter();
     run.recover(vec![anna_on_7(), orphan]);
     assert_eq!(run.start(), vec![]);
     assert_eq!(run.removed("c5", Some("c1")), vec![], "anna's session holds the seat");
@@ -1701,8 +1682,7 @@ fn a_session_removed_before_its_started_is_handled_as_ended() {
     assert_eq!(run.greeter(create("anna")), spawn(3, Mode::Login, "anna"));
     assert_eq!(run.exited(2), vec![Effect::Disallocate(7)]);
 
-    let config = LoginConfig { autologin_user: Some("anna".into()), ..LoginConfig::default() };
-    let mut run = Run::new(config, Remembered::default());
+    let mut run = Run::new(autologin("anna"), Remembered::default());
     run.start();
     assert_eq!(run.removed("c1", None), vec![]);
     assert_eq!(run.worker(1, started("c1", 1000)), greeter_spawn(2));
@@ -1769,9 +1749,7 @@ fn a_start_finishing_after_its_greeter_died_tells_the_next_greeter_nothing() {
         run.worker(2, started("c2", 1001)),
         vec![Effect::Remember(Remembered {
             last_user: Some("bert".into()),
-            last_interface: None,
-            last_outputs: Vec::new(),
-            high_contrast: None,
+            ..Remembered::default()
         })],
         "greeter 3 asked for no session"
     );
@@ -1851,8 +1829,7 @@ fn a_start_that_never_reports_started_times_out() {
 
 #[test]
 fn an_autologin_that_never_starts_times_out_to_the_login_screen() {
-    let config = LoginConfig { autologin_user: Some("anna".into()), ..LoginConfig::default() };
-    let mut run = Run::new(config, Remembered::default());
+    let mut run = Run::new(autologin("anna"), Remembered::default());
     run.start();
     let effects = run.on(Input::Timer(Timer::Start(WorkerId(1))));
     assert!(
@@ -1871,7 +1848,7 @@ fn an_autologin_that_never_starts_times_out_to_the_login_screen() {
 #[test]
 fn an_orphan_removed_while_an_unknown_session_holds_the_seat_still_brings_the_greeter() {
     let mut run = Run::new(LoginConfig::default(), Remembered::default());
-    let orphan = logind("c5", GREETER_USER, 960, 1, "greeter", "reprise-login-greeter");
+    let orphan = left_over_greeter();
     run.recover(vec![orphan]);
     assert_eq!(run.start(), vec![]);
     assert_eq!(
@@ -1883,9 +1860,8 @@ fn an_orphan_removed_while_an_unknown_session_holds_the_seat_still_brings_the_gr
 
 #[test]
 fn a_restart_over_the_login_screen_still_logs_the_autologin_user_in() {
-    let config = LoginConfig { autologin_user: Some("anna".into()), ..LoginConfig::default() };
-    let mut run = Run::new(config, Remembered::default());
-    let orphan = logind("c5", GREETER_USER, 960, 1, "greeter", "reprise-login-greeter");
+    let mut run = Run::new(autologin("anna"), Remembered::default());
+    let orphan = left_over_greeter();
     run.recover(vec![orphan]);
     assert_eq!(run.start(), vec![], "the old login screen goes first");
     let effects = run.removed("c5", None);
@@ -1907,7 +1883,7 @@ fn a_restart_with_sessions_and_no_session_on_screen_brings_the_login_screen() {
 
 #[test]
 fn the_greeter_waits_for_an_orphan_whatever_asks_for_it() {
-    let orphan = || logind("c5", GREETER_USER, 960, 1, "greeter", "reprise-login-greeter");
+    let orphan = || left_over_greeter();
     let mut run = Run::new(LoginConfig::default(), Remembered::default());
     run.recover(vec![anna_on_7(), orphan()]);
     assert_eq!(run.start(), vec![]);
@@ -2033,8 +2009,7 @@ fn a_greeter_that_never_starts_times_out_and_counts_as_failed() {
 
 #[test]
 fn greeter_requests_while_no_greeter_runs_are_ignored() {
-    let config = LoginConfig { autologin_user: Some("anna".into()), ..LoginConfig::default() };
-    let mut run = Run::new(config, Remembered::default());
+    let mut run = Run::new(autologin("anna"), Remembered::default());
     run.recover(vec![]);
     run.start();
     assert_eq!(run.greeter(create("bert")), vec![]);
@@ -2070,8 +2045,7 @@ fn an_account_resolving_to_uid_0_fails_like_a_wrong_password() {
 
 #[test]
 fn autologin_never_unlocks_a_session_its_user_already_has() {
-    let config = LoginConfig { autologin_user: Some("anna".into()), ..LoginConfig::default() };
-    let mut run = Run::new(config, Remembered::default());
+    let mut run = Run::new(autologin("anna"), Remembered::default());
     run.recover(vec![]);
     run.start();
     run.d.sessions.insert(SessionEntry {
@@ -2124,7 +2098,7 @@ fn the_auth_wait_ends_with_authentication() {
 #[test]
 fn an_orphan_that_does_not_end_is_retried_then_given_up_on() {
     let mut run = Run::new(LoginConfig::default(), Remembered::default());
-    let orphan = logind("c5", GREETER_USER, 960, 1, "greeter", "reprise-login-greeter");
+    let orphan = left_over_greeter();
     assert_eq!(run.recover(vec![orphan]), vec![Effect::TerminateSession("c5".into())]);
     assert_eq!(run.start(), vec![]);
     let failed = || Input::TerminateFailed { id: "c5".into(), seat_active: None };
@@ -2189,8 +2163,7 @@ fn the_console_moving_to_vt_1_with_no_login_screen_brings_one() {
 
 #[test]
 fn the_console_on_vt_1_while_autologin_starts_brings_no_login_screen() {
-    let config = LoginConfig { autologin_user: Some("anna".into()), ..LoginConfig::default() };
-    let mut run = Run::new(config, Remembered::default());
+    let mut run = Run::new(autologin("anna"), Remembered::default());
     run.recover(vec![]);
     run.start();
     assert_eq!(run.on(Input::ConsoleOnGreeterVt), vec![]);
@@ -2216,8 +2189,7 @@ fn a_login_first_ends_its_users_closing_sessions_the_table_does_not_hold() {
     expected.extend(start_on(2, 7));
     assert_eq!(run.greeter(GreeterRequest::StartSession), expected);
 
-    let config = LoginConfig { autologin_user: Some("anna".into()), ..LoginConfig::default() };
-    let mut run = Run::new(config, Remembered::default());
+    let mut run = Run::new(autologin("anna"), Remembered::default());
     run.world.login_sessions =
         vec![closing(logind("c9", "anna", 1000, 8, "user", "reprise-login-autologin"))];
     let started = run.start();
@@ -2241,8 +2213,7 @@ fn a_live_session_the_table_missed_is_adopted_and_never_stopped() {
     );
     assert_eq!(run.greeting().users[0].note, Some(Note::LoggedOn));
 
-    let config = LoginConfig { autologin_user: Some("anna".into()), ..LoginConfig::default() };
-    let mut run = Run::new(config, Remembered::default());
+    let mut run = Run::new(autologin("anna"), Remembered::default());
     run.world.login_sessions =
         vec![logind("c9", "anna", 1000, 8, "user", "reprise-login-autologin")];
     let started = run.start();

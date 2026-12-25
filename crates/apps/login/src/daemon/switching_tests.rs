@@ -30,12 +30,7 @@ fn hello(run: &mut Run, id: &str, interface: Interface, seat_active: &str) -> Ve
 }
 
 fn remember(interface: Interface) -> Vec<Effect> {
-    vec![Effect::Remember(Remembered {
-        last_user: None,
-        last_interface: Some(interface),
-        last_outputs: Vec::new(),
-        high_contrast: None,
-    })]
+    vec![Effect::Remember(Remembered { last_interface: Some(interface), ..Remembered::default() })]
 }
 
 fn with_end_after(min: u32) -> MachineRemote {

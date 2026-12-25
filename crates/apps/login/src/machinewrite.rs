@@ -230,6 +230,31 @@ pub(crate) mod tests {
         path.with_file_name("state").join("background")
     }
 
+    struct Saved {
+        dir: tempfile::TempDir,
+        path: PathBuf,
+    }
+
+    impl Saved {
+        fn new() -> Saved {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("login.toml");
+            Saved { dir, path }
+        }
+
+        fn save(&self, toml: &str) -> Result<(), Error> {
+            apply(&req(&self.path, toml), &self.path, &self.pic())
+        }
+
+        fn save_with(&self, toml: &str, picture: &[u8]) -> Result<(), Error> {
+            apply(&req_with(&self.path, toml, picture), &self.path, &self.pic())
+        }
+
+        fn pic(&self) -> PathBuf {
+            pic(&self.path)
+        }
+    }
+
     fn encoded(format: image::ImageFormat) -> Vec<u8> {
         let mut out = io::Cursor::new(Vec::new());
         image::RgbImage::from_pixel(4, 3, image::Rgb([10, 120, 200]))
@@ -252,20 +277,19 @@ pub(crate) mod tests {
 
     #[test]
     fn apply_writes_the_parsed_settings_atomically() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
-        std::fs::write(&path, "[login]\nshow_users = true\n").unwrap();
+        let f = Saved::new();
+        std::fs::write(&f.path, "[login]\nshow_users = true\n").unwrap();
         let input = "[login]\nshow_users = false\n[remote_desktop]\nenabled = true\nport = 3390\n";
-        apply(&req(&path, input), &path, &pic(&path)).unwrap();
-        let (config, warnings) = MachineConfig::parse(&std::fs::read_to_string(&path).unwrap());
+        f.save(input).unwrap();
+        let (config, warnings) = MachineConfig::parse(&std::fs::read_to_string(&f.path).unwrap());
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(config, MachineConfig::parse(input).0);
         assert!(!config.login.show_users);
         assert_eq!((config.remote.enabled, config.remote.port), (true, 3390));
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        let mode = std::fs::metadata(&f.path).unwrap().permissions().mode();
         assert_eq!(mode & 0o7777, 0o644);
         let mut names: Vec<_> =
-            std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+            std::fs::read_dir(f.dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         names.sort();
         assert_eq!(names, [".login.toml.lock", "login.toml"]);
     }
@@ -309,30 +333,21 @@ pub(crate) mod tests {
 
     #[test]
     fn apply_refuses_invalid_settings_and_keeps_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
+        let f = Saved::new();
         let before = "[remote_desktop]\nport = 3390\n";
-        std::fs::write(&path, before).unwrap();
-        let Err(Error::Invalid(warnings)) =
-            apply(&req(&path, "[remote_desktop]\nport = 0\n"), &path, &pic(&path))
-        else {
+        std::fs::write(&f.path, before).unwrap();
+        let Err(Error::Invalid(warnings)) = f.save("[remote_desktop]\nport = 0\n") else {
             panic!("port 0 is refused as invalid");
         };
         assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        assert_eq!(std::fs::read_to_string(&f.path).unwrap(), before);
     }
 
     #[test]
     fn unknown_tables_are_dropped_and_known_keys_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
-        apply(
-            &req(&path, "[other]\nkey = 1\n[remote_desktop]\ngroup = \"rdp\"\n"),
-            &path,
-            &pic(&path),
-        )
-        .unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
+        let f = Saved::new();
+        f.save("[other]\nkey = 1\n[remote_desktop]\ngroup = \"rdp\"\n").unwrap();
+        let text = std::fs::read_to_string(&f.path).unwrap();
         let table: toml::Table = text.parse().unwrap();
         let mut keys: Vec<_> = table.keys().map(String::as_str).collect();
         keys.sort();
@@ -346,32 +361,27 @@ pub(crate) mod tests {
 
     #[test]
     fn a_file_changed_since_it_was_read_is_left_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
-        std::fs::write(&path, "[remote_desktop]\nenabled = true\n").unwrap();
-        let stale = req(&path, "[remote_desktop]\nenabled = true\nport = 3390\n");
+        let f = Saved::new();
+        std::fs::write(&f.path, "[remote_desktop]\nenabled = true\n").unwrap();
+        let stale = req(&f.path, "[remote_desktop]\nenabled = true\nport = 3390\n");
         let turned_off = "[remote_desktop]\nenabled = false\n";
-        std::fs::write(&path, turned_off).unwrap();
-        assert!(matches!(apply(&stale, &path, &pic(&path)), Err(Error::Changed)));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), turned_off);
-        std::fs::remove_file(&path).unwrap();
-        assert!(
-            matches!(apply(&stale, &path, &pic(&path)), Err(Error::Changed)),
-            "a removed file is a change too"
-        );
-        assert!(!path.exists());
+        std::fs::write(&f.path, turned_off).unwrap();
+        assert!(matches!(apply(&stale, &f.path, &f.pic()), Err(Error::Changed)));
+        assert_eq!(std::fs::read_to_string(&f.path).unwrap(), turned_off);
+        std::fs::remove_file(&f.path).unwrap();
+        assert!(matches!(apply(&stale, &f.path, &f.pic()), Err(Error::Changed)));
+        assert!(!f.path.exists());
     }
 
     #[test]
     fn a_request_without_its_tag_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
-        let Err(Error::Invalid(w)) = apply(b"[login]\nshow_users = false\n", &path, &pic(&path))
+        let f = Saved::new();
+        let Err(Error::Invalid(w)) = apply(b"[login]\nshow_users = false\n", &f.path, &f.pic())
         else {
             panic!("the bare TOML of an older Settings is refused");
         };
         assert_eq!(w, ["the settings do not say which file they replace"]);
-        assert!(!path.exists());
+        assert!(!f.path.exists());
     }
 
     #[test]
@@ -429,49 +439,44 @@ pub(crate) mod tests {
     #[test]
     fn a_picture_is_copied_readable_by_all_and_the_settings_name_it() {
         for format in [image::ImageFormat::Png, image::ImageFormat::Jpeg, image::ImageFormat::Bmp] {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("login.toml");
+            let f = Saved::new();
             let picture = encoded(format);
-            apply(&req_with(&path, &shows_picture(), &picture), &path, &pic(&path)).unwrap();
-            let stored = std::fs::read(pic(&path)).unwrap();
+            f.save_with(&shows_picture(), &picture).unwrap();
+            let stored = std::fs::read(f.pic()).unwrap();
             assert_eq!(
                 image::guess_format(&stored).unwrap(),
                 image::ImageFormat::Png,
                 "{format:?}"
             );
             assert_eq!(pixels(&stored), pixels(&picture), "{format:?}");
-            assert_eq!(mode(&pic(&path)), 0o644, "{format:?}");
-            assert_eq!(mode(pic(&path).parent().unwrap()), 0o711, "{format:?}");
-            let (config, _) = MachineConfig::parse(&std::fs::read_to_string(&path).unwrap());
+            assert_eq!(mode(&f.pic()), 0o644, "{format:?}");
+            assert_eq!(mode(f.pic().parent().unwrap()), 0o711, "{format:?}");
+            let (config, _) = MachineConfig::parse(&std::fs::read_to_string(&f.path).unwrap());
             assert_eq!(config.login.background, Some(Background::Picture));
         }
     }
 
     #[test]
     fn a_picture_dir_shut_to_others_is_opened_for_passing_through_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
-        let state = pic(&path).parent().unwrap().to_owned();
+        let f = Saved::new();
+        let state = f.pic().parent().unwrap().to_owned();
         std::fs::create_dir(&state).unwrap();
         std::fs::set_permissions(&state, Permissions::from_mode(0o700)).unwrap();
         let png = encoded(image::ImageFormat::Png);
-        apply(&req_with(&path, &shows_picture(), &png), &path, &pic(&path)).unwrap();
+        f.save_with(&shows_picture(), &png).unwrap();
         assert_eq!(mode(&state), 0o711);
     }
 
     #[test]
     fn an_oversize_picture_is_refused_and_nothing_written() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
+        let f = Saved::new();
         let mut huge = encoded(image::ImageFormat::Png);
         huge.resize(MAX_PICTURE + 1, 0);
-        let Err(Error::Invalid(w)) =
-            apply(&req_with(&path, &shows_picture(), &huge), &path, &pic(&path))
-        else {
+        let Err(Error::Invalid(w)) = f.save_with(&shows_picture(), &huge) else {
             panic!("a picture past {MAX_PICTURE} bytes is refused");
         };
         assert_eq!(w, ["the picture is over 32 MB"]);
-        assert!(!path.exists() && !pic(&path).exists());
+        assert!(!f.path.exists() && !f.pic().exists());
     }
 
     #[test]
@@ -488,15 +493,12 @@ pub(crate) mod tests {
             (png[..png.len() - 20].to_vec(), "the picture is damaged or cut short"),
             (wide.into_inner(), "the picture is wider or taller than 16384 pixels"),
         ] {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("login.toml");
-            let Err(Error::Invalid(w)) =
-                apply(&req_with(&path, &shows_picture(), &bad), &path, &pic(&path))
-            else {
+            let f = Saved::new();
+            let Err(Error::Invalid(w)) = f.save_with(&shows_picture(), &bad) else {
                 panic!("{why}: refused");
             };
             assert_eq!(w, [why]);
-            assert!(!path.exists() && !pic(&path).exists());
+            assert!(!f.path.exists() && !f.pic().exists());
         }
     }
 
@@ -524,19 +526,16 @@ pub(crate) mod tests {
 
     #[test]
     fn a_picture_past_the_pixel_cap_is_refused_by_its_header() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
+        let f = Saved::new();
         for ((w, h), why) in [
             ((8000, 8000), "the picture is damaged or cut short"),
             ((8001, 8000), "the picture has more than 64 million pixels"),
         ] {
-            let Err(Error::Invalid(got)) =
-                apply(&req_with(&path, &shows_picture(), &png_header(w, h)), &path, &pic(&path))
-            else {
+            let Err(Error::Invalid(got)) = f.save_with(&shows_picture(), &png_header(w, h)) else {
                 panic!("{w}x{h}: refused");
             };
             assert_eq!(got, [why], "{w}x{h}");
-            assert!(!path.exists() && !pic(&path).exists());
+            assert!(!f.path.exists() && !f.pic().exists());
         }
     }
 
@@ -581,10 +580,9 @@ pub(crate) mod tests {
         let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut photo, 100);
         enc.set_exif_metadata(exif.to_vec()).unwrap();
         (enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8)).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
-        apply(&req_with(&path, &shows_picture(), &photo), &path, &pic(&path)).unwrap();
-        let stored = pixels(&std::fs::read(pic(&path)).unwrap());
+        let f = Saved::new();
+        f.save_with(&shows_picture(), &photo).unwrap();
+        let stored = pixels(&std::fs::read(f.pic()).unwrap());
         assert_eq!(stored.dimensions(), (4, 8));
         let [r, _, b] = stored.get_pixel(1, 1).0;
         assert!(r > 200 && b < 60, "red on top");
@@ -611,8 +609,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_stored_picture_keeps_none_of_the_photos_metadata() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
+        let f = Saved::new();
         let jpeg = encoded(image::ImageFormat::Jpeg);
         let exif = b"Exif\0\0MM\0*GPS 47.37N 8.54E serial 0451";
         let mut photo = jpeg[..2].to_vec();
@@ -620,55 +617,49 @@ pub(crate) mod tests {
         photo.extend(((exif.len() + 2) as u16).to_be_bytes());
         photo.extend(exif);
         photo.extend(&jpeg[2..]);
-        apply(&req_with(&path, &shows_picture(), &photo), &path, &pic(&path)).unwrap();
-        let stored = std::fs::read(pic(&path)).unwrap();
+        f.save_with(&shows_picture(), &photo).unwrap();
+        let stored = std::fs::read(f.pic()).unwrap();
         assert!(!stored.windows(12).any(|w| w == b"47.37N 8.54E"), "the EXIF block stays behind");
         assert_eq!(pixels(&stored), pixels(&jpeg));
     }
 
     #[test]
     fn a_picture_waits_for_the_settings_and_goes_with_them_when_they_fail() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
-        let blocked = dir.path().join("login.toml.tmp");
+        let f = Saved::new();
+        let blocked = f.dir.path().join("login.toml.tmp");
         std::fs::create_dir(&blocked).unwrap();
         std::fs::write(blocked.join("keep"), "").unwrap();
         let png = encoded(image::ImageFormat::Png);
-        let err = apply(&req_with(&path, &shows_picture(), &png), &path, &pic(&path)).unwrap_err();
+        let err = f.save_with(&shows_picture(), &png).unwrap_err();
         assert!(matches!(err, Error::Io(_)), "{err:?}");
-        assert!(!pic(&path).exists(), "no picture without its settings");
-        assert!(!pic(&path).with_file_name("background.tmp").exists());
+        assert!(!f.pic().exists(), "no picture without its settings");
+        assert!(!f.pic().with_file_name("background.tmp").exists());
     }
 
     #[test]
     fn settings_showing_no_picture_remove_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
+        let f = Saved::new();
         let png = encoded(image::ImageFormat::Png);
-        apply(&req_with(&path, &shows_picture(), &png), &path, &pic(&path)).unwrap();
-        apply(&req(&path, &shows_picture()), &path, &pic(&path)).unwrap();
-        assert!(pic(&path).exists(), "a save without a picture keeps the one there");
+        f.save_with(&shows_picture(), &png).unwrap();
+        f.save(&shows_picture()).unwrap();
+        assert!(f.pic().exists());
         let builtin = "[login]\nbackground = \"reprise:tarn/dusk\"\n";
-        apply(&req(&path, builtin), &path, &pic(&path)).unwrap();
-        assert!(!pic(&path).exists());
+        f.save(builtin).unwrap();
+        assert!(!f.pic().exists());
     }
 
     #[test]
     fn a_picture_the_settings_do_not_show_or_settings_without_one_are_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("login.toml");
+        let f = Saved::new();
         let png = encoded(image::ImageFormat::Png);
-        let Err(Error::Invalid(w)) =
-            apply(&req_with(&path, "[login]\nshow_users = false\n", &png), &path, &pic(&path))
-        else {
+        let Err(Error::Invalid(w)) = f.save_with("[login]\nshow_users = false\n", &png) else {
             panic!("a picture for settings that show none is refused");
         };
         assert_eq!(w, ["a picture came with settings that do not show it"]);
-        let Err(Error::Invalid(w)) = apply(&req(&path, &shows_picture()), &path, &pic(&path))
-        else {
+        let Err(Error::Invalid(w)) = f.save(&shows_picture()) else {
             panic!("settings naming a picture never sent are refused");
         };
         assert_eq!(w, ["there is no picture for the background; pick one"]);
-        assert!(!path.exists() && !pic(&path).exists());
+        assert!(!f.path.exists() && !f.pic().exists());
     }
 }
