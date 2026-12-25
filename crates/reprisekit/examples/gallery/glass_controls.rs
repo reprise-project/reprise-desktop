@@ -399,7 +399,7 @@ pub fn render_glass_menus(theme: &Theme) -> Canvas {
     desk.push(MenuItem::Separator);
     desk.push(MenuItem::item("Screen &resolution").icon(Some(icon.clone())));
     desk.push(MenuItem::item("Personali&ze").icon(Some(icon)));
-    let cx = MenuCtx { text: &text, theme, px: theme.fonts.size_px, within: c.bounds() };
+    let cx = MenuCtx { text: &text, theme, within: c.bounds() };
     let mut chain = PopupMenu::open(&desk, (540, 10), &cx, true);
     chain.key(&desk, MenuKey::Right, &cx);
     for _ in 0..5 {

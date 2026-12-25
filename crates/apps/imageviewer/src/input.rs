@@ -125,8 +125,7 @@ impl Viewer {
     fn bar_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Option<Reply> {
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt)?;
         let lay = self.bar_layout(ctx);
-        let px = ctx.theme.fonts.size_px;
-        match self.bar.key(bar_key, &lay, &ctx.text, &ctx.theme, px) {
+        match self.bar.key(bar_key, &lay, &ctx.text, &ctx.theme) {
             Action::Chosen { title, path } => Some(self.chosen(title, path[0], ctx)),
             Action::Redraw => Some(Reply::redraw()),
             Action::Ignored | Action::Passed => None,
@@ -151,8 +150,7 @@ impl Viewer {
             return Reply::none();
         }
         let lay = self.bar_layout(ctx);
-        let px = ctx.theme.fonts.size_px;
-        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme, px);
+        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme);
         Reply::redraw()
     }
 
@@ -166,12 +164,12 @@ impl Viewer {
         }
         let blay = self.bar_layout(ctx);
         let menus = self.menu_shown(ctx);
-        let (m, px) = (&ctx.theme, ctx.theme.fonts.size_px);
+        let m = &ctx.theme;
         let lay = self.view_layout(ctx);
         match p {
             PointerInput::Press { x, y, button: BTN_LEFT, time, .. } => {
                 if !self.full {
-                    let on_menus = menus.then(|| self.bar.press(x, y, &blay, &ctx.text, m, px));
+                    let on_menus = menus.then(|| self.bar.press(x, y, &blay, &ctx.text, m));
                     match on_menus.unwrap_or(Action::Ignored) {
                         Action::Chosen { title, path } => return self.chosen(title, path[0], ctx),
                         Action::Redraw => return Reply::redraw(),
@@ -251,7 +249,7 @@ impl Viewer {
             }
             PointerInput::Motion { x, y } => {
                 if menus && self.bar.open.is_some() {
-                    self.bar.motion(x, y, &blay, &ctx.text, m, px);
+                    self.bar.motion(x, y, &blay, &ctx.text, m);
                     return Reply::redraw();
                 }
                 if let Some(r) = self.crop_drag((x, y), &lay) {

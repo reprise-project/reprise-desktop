@@ -402,7 +402,7 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
         let client = Rect::new(10, 3940, 400, 170);
         c.fill_rect(client, cs.window);
         let lay = bar.layout(text, px, client, &theme.look.controls_at_100());
-        bar.open_title(0, &lay, text, theme, px, true);
+        bar.open_title(0, &lay, text, theme, true);
         bar.underline = true;
         bar.draw(&mut c, text, theme, &lay);
     }

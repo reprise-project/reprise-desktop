@@ -4354,8 +4354,7 @@ fn route(ex: &mut Explorer, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
                     return ex.commit_rename(ctx);
                 }
                 let lay = ex.bar_layout(ctx);
-                let m = ctx.theme.clone();
-                ex.bar.key(Key::Activate, &lay, &ctx.text, &m, ctx.theme.fonts.size_px);
+                ex.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme);
                 return Reply::redraw();
             }
             Reply::none()

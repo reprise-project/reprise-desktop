@@ -227,11 +227,10 @@ impl Calculator {
         }
         self.alt_arm.interrupt();
         let lay = self.bar_layout(ctx);
-        let px = ctx.theme.fonts.size_px;
         let access = k.utf8.as_deref().and_then(|s| s.chars().next());
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt);
         if let Some(bk) = bar_key {
-            match self.bar.key(bk, &lay, &ctx.text, &ctx.theme, px) {
+            match self.bar.key(bk, &lay, &ctx.text, &ctx.theme) {
                 Action::Chosen { title, path } => return self.command(title, path[0]),
                 Action::Redraw => return Reply::redraw(),
                 Action::Ignored | Action::Passed => {}
@@ -265,8 +264,7 @@ impl Calculator {
             return Reply::none();
         }
         let lay = self.bar_layout(ctx);
-        let px = ctx.theme.fonts.size_px;
-        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme, px);
+        self.bar.key(Key::Activate, &lay, &ctx.text, &ctx.theme);
         Reply::redraw()
     }
 
@@ -275,11 +273,10 @@ impl Calculator {
             self.alt_arm.interrupt();
         }
         let lay = self.bar_layout(ctx);
-        let px = ctx.theme.fonts.size_px;
         let mut title_lit = false;
         match *p {
             PointerInput::Press { x, y, .. } => {
-                match self.bar.press(x, y, &lay, &ctx.text, &ctx.theme, px) {
+                match self.bar.press(x, y, &lay, &ctx.text, &ctx.theme) {
                     Action::Chosen { title, path } => return self.command(title, path[0]),
                     Action::Redraw => return Reply::redraw(),
                     Action::Passed => {
@@ -289,7 +286,7 @@ impl Calculator {
                 }
             }
             PointerInput::Motion { x, y } if self.bar.open.is_some() => {
-                self.bar.motion(x, y, &lay, &ctx.text, &ctx.theme, px);
+                self.bar.motion(x, y, &lay, &ctx.text, &ctx.theme);
                 return Reply::redraw();
             }
             PointerInput::Motion { x, y } => title_lit = self.bar.hover(x, y, &lay),

@@ -545,12 +545,7 @@ impl Notes {
     }
 
     fn menu_ctx<'a>(&self, ctx: &'a Ctx) -> MenuCtx<'a> {
-        MenuCtx {
-            text: &ctx.text,
-            theme: &ctx.theme,
-            px: ctx.theme.fonts.size_px,
-            within: ctx.menu_within(),
-        }
+        MenuCtx { text: &ctx.text, theme: &ctx.theme, within: ctx.menu_within() }
     }
 
     fn client(ctx: &Ctx) -> Rect {

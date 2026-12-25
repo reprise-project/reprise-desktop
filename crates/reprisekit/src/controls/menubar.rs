@@ -374,9 +374,8 @@ impl Bar {
         lay: &Layout,
         text: &'a TextRenderer,
         theme: &'a crate::theme::Theme,
-        px: u32,
     ) -> crate::controls::menu::MenuCtx<'a> {
-        crate::controls::menu::MenuCtx { text, theme, px, within: lay.within }
+        crate::controls::menu::MenuCtx { text, theme, within: lay.within }
     }
 
     pub fn open_title(
@@ -385,10 +384,9 @@ impl Bar {
         lay: &Layout,
         text: &TextRenderer,
         m: &crate::theme::Theme,
-        px: u32,
         by_keyboard: bool,
     ) {
-        let cx = Bar::ctx(lay, text, m, px);
+        let cx = Bar::ctx(lay, text, m);
         let mut popup = crate::controls::menu::PopupMenu::open(
             &self.menus[i],
             lay.popup_origin(i),
@@ -408,14 +406,12 @@ impl Bar {
     }
 
     /// `key` into the bar. A rule for which key opens a menu goes into [`Bar::opens`] too.
-    #[allow(clippy::too_many_arguments)]
     pub fn key(
         &mut self,
         key: Key,
         lay: &Layout,
         text: &TextRenderer,
         m: &crate::theme::Theme,
-        px: u32,
     ) -> Action {
         use crate::controls::menu::MenuAction;
         let n = self.titles.len();
@@ -432,7 +428,7 @@ impl Bar {
             return Action::Redraw;
         };
         if let Some(open) = self.open {
-            let cx = Bar::ctx(lay, text, m, px);
+            let cx = Bar::ctx(lay, text, m);
             let tree = &self.menus[open];
             let popup = self.popup.as_mut().expect("a menu is open");
             match popup.key(tree, key, &cx) {
@@ -451,7 +447,7 @@ impl Bar {
                     MenuKey::Left | MenuKey::Right => {
                         let next =
                             if key == MenuKey::Left { (open + n - 1) % n } else { (open + 1) % n };
-                        self.open_title(next, lay, text, m, px, true);
+                        self.open_title(next, lay, text, m, true);
                         return Action::Redraw;
                     }
                     _ => return Action::Redraw,
@@ -464,7 +460,7 @@ impl Bar {
                 if alt || self.active.is_some() {
                     if let Some(i) = self.titles.iter().position(|t| t.access_key() == Some(c)) {
                         self.underline = true;
-                        self.open_title(i, lay, text, m, px, true);
+                        self.open_title(i, lay, text, m, true);
                         return Action::Redraw;
                     }
                     return if self.is_active() { Action::Redraw } else { Action::Ignored };
@@ -484,7 +480,7 @@ impl Bar {
             }
             MenuKey::Down | MenuKey::Up | MenuKey::Enter => {
                 if let Some(i) = self.active {
-                    self.open_title(i, lay, text, m, px, true);
+                    self.open_title(i, lay, text, m, true);
                 }
                 Action::Redraw
             }
@@ -499,14 +495,13 @@ impl Bar {
         lay: &Layout,
         text: &TextRenderer,
         m: &crate::theme::Theme,
-        px: u32,
     ) -> Action {
         use crate::controls::menu::MenuAction;
         self.pointer = Some((x, y));
         if let (Some(open), true) =
             (self.open, self.popup.as_ref().is_some_and(|p| p.contains(x, y)))
         {
-            let cx = Bar::ctx(lay, text, m, px);
+            let cx = Bar::ctx(lay, text, m);
             let tree = &self.menus[open];
             let popup = self.popup.as_mut().expect("checked above");
             return match popup.click(tree, x, y, &cx) {
@@ -521,7 +516,7 @@ impl Bar {
             if self.open == Some(i) {
                 self.close();
             } else {
-                self.open_title(i, lay, text, m, px, false);
+                self.open_title(i, lay, text, m, false);
             }
             return Action::Redraw;
         }
@@ -543,14 +538,13 @@ impl Bar {
         lay: &Layout,
         text: &TextRenderer,
         m: &crate::theme::Theme,
-        px: u32,
     ) -> Action {
         let moved = self.pointer.replace((x, y)).is_some_and(|p| p != (x, y));
         let Some(open) = self.open else {
             return Action::Ignored;
         };
         if self.popup.as_ref().is_some_and(|p| p.contains(x, y)) {
-            let cx = Bar::ctx(lay, text, m, px);
+            let cx = Bar::ctx(lay, text, m);
             let tree = &self.menus[open];
             let popup = self.popup.as_mut().expect("checked above");
             popup.motion(tree, x, y, &cx);
@@ -560,7 +554,7 @@ impl Bar {
             && let Some(i) = lay.hit(x, y)
             && self.open != Some(i)
         {
-            self.open_title(i, lay, text, m, px, false);
+            self.open_title(i, lay, text, m, false);
         }
         Action::Redraw
     }
@@ -757,7 +751,7 @@ mod bar_tests {
         let lay =
             Layout::compute(&text, px, Rect::new(0, 0, 300, 40), &b.titles, &MenuTitles::CLASSIC);
         let mut armed = bar();
-        armed.key(Key::Activate, &lay, &text, &theme, px);
+        armed.key(Key::Activate, &lay, &text, &theme);
         let keys = [
             letter('f', true),
             letter('E', true),
@@ -772,7 +766,7 @@ mod bar_tests {
         for start in [&b, &armed] {
             for key in keys {
                 let mut after = start.clone();
-                after.key(key, &lay, &text, &theme, px);
+                after.key(key, &lay, &text, &theme);
                 assert_eq!(
                     start.opens(key),
                     after.open.is_some(),
@@ -797,13 +791,13 @@ mod bar_tests {
             c.pixels
         };
         let titles = drawn(&b);
-        b.open_title(0, &lay, &text, &theme, px, false);
+        b.open_title(0, &lay, &text, &theme, false);
         assert_ne!(drawn(&b), titles, "an open menu draws in the window");
         b.host();
         let spots = b.spots();
         assert_eq!(spots.len(), 1);
         assert_eq!(spots[0].anchor, Anchor::Below(lay.frames[0]));
-        b.open_title(1, &lay, &text, &theme, px, false);
+        b.open_title(1, &lay, &text, &theme, false);
         assert_eq!(b.spots()[0].anchor, Anchor::Below(lay.frames[1]));
         assert_eq!(
             drawn(&b),
@@ -832,7 +826,7 @@ mod bar_tests {
         let lay =
             Layout::compute(&text, px, Rect::new(0, 0, 300, 40), &b.titles, &MenuTitles::CLASSIC)
                 .reaching(Rect::new(0, 0, 300, 200));
-        b.open_title(0, &lay, &text, &theme, px, false);
+        b.open_title(0, &lay, &text, &theme, false);
         b.host();
         let first = |b: &Bar| b.popup.as_ref().unwrap().levels()[0].layout.scroll.map(|s| s.first);
         assert_eq!(first(&b), Some(0));
@@ -857,7 +851,7 @@ mod bar_tests {
         )]);
         let titles = b.titles.clone();
         let width = |b: &mut Bar, lay: &Layout| {
-            b.open_title(0, lay, &text, &theme, px, false);
+            b.open_title(0, lay, &text, &theme, false);
             b.popup.as_ref().expect("open").rect().width
         };
         let at =
@@ -877,32 +871,32 @@ mod bar_tests {
         let mut b = bar();
         let lay =
             Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
-        assert_eq!(b.key(key(MenuKey::Down), &lay, &text, m, px), Action::Ignored);
-        assert_eq!(b.key(Key::Activate, &lay, &text, m, px), Action::Redraw);
+        assert_eq!(b.key(key(MenuKey::Down), &lay, &text, m), Action::Ignored);
+        assert_eq!(b.key(Key::Activate, &lay, &text, m), Action::Redraw);
         assert!(b.underline && b.active == Some(0) && b.open.is_none());
-        b.key(key(MenuKey::Right), &lay, &text, m, px);
+        b.key(key(MenuKey::Right), &lay, &text, m);
         assert_eq!(b.active, Some(1));
-        b.key(key(MenuKey::Down), &lay, &text, m, px);
+        b.key(key(MenuKey::Down), &lay, &text, m);
         assert_eq!((b.open, b.hovered()), (Some(1), Some(0)));
-        b.key(key(MenuKey::Left), &lay, &text, m, px);
+        b.key(key(MenuKey::Left), &lay, &text, m);
         assert_eq!((b.open, b.hovered()), (Some(0), Some(0)));
-        b.key(key(MenuKey::Down), &lay, &text, m, px);
+        b.key(key(MenuKey::Down), &lay, &text, m);
         assert_eq!(b.hovered(), Some(2), "skips the separator");
         assert_eq!(
-            b.key(key(MenuKey::Enter), &lay, &text, m, px),
+            b.key(key(MenuKey::Enter), &lay, &text, m),
             Action::Chosen { title: 0, path: vec![2] }
         );
         assert!(!b.is_active());
-        assert_eq!(b.key(letter('e', true), &lay, &text, m, px), Action::Redraw);
+        assert_eq!(b.key(letter('e', true), &lay, &text, m), Action::Redraw);
         assert_eq!(b.open, Some(1));
         assert_eq!(
-            b.key(letter('U', false), &lay, &text, m, px),
+            b.key(letter('U', false), &lay, &text, m),
             Action::Chosen { title: 1, path: vec![0] }
         );
-        b.key(letter('f', true), &lay, &text, m, px);
-        b.key(key(MenuKey::Escape), &lay, &text, m, px);
+        b.key(letter('f', true), &lay, &text, m);
+        b.key(key(MenuKey::Escape), &lay, &text, m);
         assert_eq!((b.open, b.active), (None, Some(0)));
-        b.key(key(MenuKey::Escape), &lay, &text, m, px);
+        b.key(key(MenuKey::Escape), &lay, &text, m);
         assert!(!b.is_active());
     }
 
@@ -914,26 +908,26 @@ mod bar_tests {
         let mut b = nested_bar();
         let lay =
             Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
-        b.key(letter('f', true), &lay, &text, m, px);
+        b.key(letter('f', true), &lay, &text, m);
         assert_eq!(b.hovered(), Some(0));
-        assert_eq!(b.key(key(MenuKey::Right), &lay, &text, m, px), Action::Redraw);
+        assert_eq!(b.key(key(MenuKey::Right), &lay, &text, m), Action::Redraw);
         assert_eq!(b.hovered(), Some(0), "the child's first row");
-        b.key(key(MenuKey::Down), &lay, &text, m, px);
+        b.key(key(MenuKey::Down), &lay, &text, m);
         assert_eq!(
-            b.key(key(MenuKey::Enter), &lay, &text, m, px),
+            b.key(key(MenuKey::Enter), &lay, &text, m),
             Action::Chosen { title: 0, path: vec![0, 1] }
         );
-        b.key(letter('f', true), &lay, &text, m, px);
-        b.key(key(MenuKey::Right), &lay, &text, m, px);
-        b.key(key(MenuKey::Escape), &lay, &text, m, px);
+        b.key(letter('f', true), &lay, &text, m);
+        b.key(key(MenuKey::Right), &lay, &text, m);
+        b.key(key(MenuKey::Escape), &lay, &text, m);
         assert_eq!(b.open, Some(0));
         assert_eq!(b.hovered(), Some(0));
-        b.key(key(MenuKey::Escape), &lay, &text, m, px);
+        b.key(key(MenuKey::Escape), &lay, &text, m);
         assert_eq!((b.open, b.active), (None, Some(0)));
-        b.key(letter('f', true), &lay, &text, m, px);
-        b.key(key(MenuKey::Down), &lay, &text, m, px);
+        b.key(letter('f', true), &lay, &text, m);
+        b.key(key(MenuKey::Down), &lay, &text, m);
         assert_eq!(b.hovered(), Some(2), "Exit");
-        b.key(key(MenuKey::Right), &lay, &text, m, px);
+        b.key(key(MenuKey::Right), &lay, &text, m);
         assert_eq!(b.open, Some(1));
     }
 
@@ -958,15 +952,15 @@ mod bar_tests {
         };
         let mut by_pointer = bar();
         let f = lay.frames[0];
-        by_pointer.press(f.x + 3, f.y + 3, &lay, &text, m, px);
+        by_pointer.press(f.x + 3, f.y + 3, &lay, &text, m);
         let (shown, keys) = drawn(&by_pointer);
         assert!(shown != keys, "opened with the pointer: no underlines");
-        by_pointer.key(key(MenuKey::Right), &lay, &text, m, px);
+        by_pointer.key(key(MenuKey::Right), &lay, &text, m);
         assert_eq!(by_pointer.open, Some(1));
         let (shown, keys) = drawn(&by_pointer);
         assert!(shown != keys, "arrowed on from the pointer: still none");
         let mut by_key = bar();
-        by_key.key(letter('f', true), &lay, &text, m, px);
+        by_key.key(letter('f', true), &lay, &text, m);
         assert_eq!(by_key.open, Some(0));
         let (shown, keys) = drawn(&by_key);
         assert!(shown == keys, "opened with Alt+F: underlined");
@@ -1040,12 +1034,12 @@ mod bar_tests {
         let mut b = bar();
         let (plain, keys) = (drawn(&b, &hidden), drawn(&b, &cued));
         assert!(plain != keys, "cues shown: the titles underline at rest");
-        b.key(Key::Activate, &lay, &text, &hidden, px);
+        b.key(Key::Activate, &lay, &text, &hidden);
         assert!(
             drawn(&b, &hidden) == drawn(&b, &cued),
             "Alt holds the bar: underlined with the cues hidden too"
         );
-        b.key(key(MenuKey::Escape), &lay, &text, &hidden, px);
+        b.key(key(MenuKey::Escape), &lay, &text, &hidden);
         assert!(drawn(&b, &hidden) == plain, "Esc with cues hidden: none");
         assert!(drawn(&b, &cued) == keys, "Esc with cues shown: still underlined");
     }
@@ -1059,24 +1053,24 @@ mod bar_tests {
         let lay =
             Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         let f = lay.frames[0];
-        assert_eq!(b.press(f.x + 3, f.y + 3, &lay, &text, m, px), Action::Redraw);
+        assert_eq!(b.press(f.x + 3, f.y + 3, &lay, &text, m), Action::Redraw);
         assert_eq!(b.open, Some(0));
         let popup = b.popup.clone().unwrap();
         let (px0, py0) = popup.levels()[0].origin;
         assert_eq!((px0, py0), lay.popup_origin(0));
         let exit_row = popup.levels()[0].layout.rows[2];
-        b.motion(px0 + exit_row.x + 5, py0 + exit_row.y + 5, &lay, &text, m, px);
+        b.motion(px0 + exit_row.x + 5, py0 + exit_row.y + 5, &lay, &text, m);
         assert_eq!(b.hovered(), Some(2));
         assert_eq!(
-            b.press(px0 + exit_row.x + 5, py0 + exit_row.y + 5, &lay, &text, m, px),
+            b.press(px0 + exit_row.x + 5, py0 + exit_row.y + 5, &lay, &text, m),
             Action::Chosen { title: 0, path: vec![2] }
         );
-        b.press(f.x + 3, f.y + 3, &lay, &text, m, px);
-        b.press(f.x + 3, f.y + 3, &lay, &text, m, px);
+        b.press(f.x + 3, f.y + 3, &lay, &text, m);
+        b.press(f.x + 3, f.y + 3, &lay, &text, m);
         assert!(b.open.is_none());
-        assert_eq!(b.press(150, 150, &lay, &text, m, px), Action::Ignored);
+        assert_eq!(b.press(150, 150, &lay, &text, m), Action::Ignored);
         let mut c = Canvas::new(300, 200);
-        b.press(f.x + 3, f.y + 3, &lay, &text, m, px);
+        b.press(f.x + 3, f.y + 3, &lay, &text, m);
         b.draw(&mut c, &text, &theme, &lay);
         assert_eq!(c.get(px0 + 1, py0 + 1), theme.colors.button_hilight.argb(), "popup edge");
     }
@@ -1089,16 +1083,16 @@ mod bar_tests {
         let mut b = bar();
         let lay =
             Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
-        b.key(letter('e', true), &lay, &text, m, px);
-        b.key(key(MenuKey::Escape), &lay, &text, m, px);
+        b.key(letter('e', true), &lay, &text, m);
+        b.key(key(MenuKey::Escape), &lay, &text, m);
         assert_eq!(b.active, Some(1), "Esc leaves Edit lit");
-        assert_eq!(b.press(150, 150, &lay, &text, m, px), Action::Passed);
+        assert_eq!(b.press(150, 150, &lay, &text, m), Action::Passed);
         assert!(!b.is_active());
-        assert_eq!(b.press(150, 150, &lay, &text, m, px), Action::Ignored);
+        assert_eq!(b.press(150, 150, &lay, &text, m), Action::Ignored);
 
-        b.key(letter('f', true), &lay, &text, m, px);
+        b.key(letter('f', true), &lay, &text, m);
         assert_eq!(
-            b.press(150, 150, &lay, &text, m, px),
+            b.press(150, 150, &lay, &text, m),
             Action::Redraw,
             "a press off an open menu only closes it"
         );
@@ -1114,19 +1108,19 @@ mod bar_tests {
         let lay =
             Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         let (f, e) = (lay.frames[0], lay.frames[1]);
-        b.press(f.x + 3, f.y + 3, &lay, &text, m, px);
-        b.motion(e.x + 3, e.y + 3, &lay, &text, m, px);
+        b.press(f.x + 3, f.y + 3, &lay, &text, m);
+        b.motion(e.x + 3, e.y + 3, &lay, &text, m);
         assert_eq!(b.open, Some(1), "a move onto a title opens it");
-        b.key(key(MenuKey::Left), &lay, &text, m, px);
-        b.motion(e.x + 3, e.y + 3, &lay, &text, m, px);
+        b.key(key(MenuKey::Left), &lay, &text, m);
+        b.motion(e.x + 3, e.y + 3, &lay, &text, m);
         assert_eq!(b.open, Some(0), "the pointer resting on Edit");
-        b.motion(e.x + 4, e.y + 3, &lay, &text, m, px);
+        b.motion(e.x + 4, e.y + 3, &lay, &text, m);
         assert_eq!(b.open, Some(1), "a move within Edit");
 
         b.close();
         b.hover(e.x + 4, e.y + 3, &lay);
-        b.key(letter('f', true), &lay, &text, m, px);
-        b.motion(e.x + 4, e.y + 3, &lay, &text, m, px);
+        b.key(letter('f', true), &lay, &text, m);
+        b.motion(e.x + 4, e.y + 3, &lay, &text, m);
         assert_eq!(b.open, Some(0), "File opened from the keyboard over a still Edit");
     }
 
@@ -1139,11 +1133,11 @@ mod bar_tests {
         let lay =
             Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         let f = lay.frames[0];
-        b.press(f.x + 3, f.y + 3, &lay, &text, m, px);
+        b.press(f.x + 3, f.y + 3, &lay, &text, m);
         let popup = b.popup.clone().unwrap();
         let (ox, oy) = popup.levels()[0].origin;
         let new_row = popup.levels()[0].layout.rows[0];
-        b.motion(ox + new_row.x + 5, oy + new_row.y + new_row.height / 2, &lay, &text, m, px);
+        b.motion(ox + new_row.x + 5, oy + new_row.y + new_row.height / 2, &lay, &text, m);
         let due = b.due().expect("the submenu waits out the hover delay");
         assert!(b.settle(due));
         let popup = b.popup.clone().unwrap();
@@ -1151,7 +1145,7 @@ mod bar_tests {
         let child = &popup.levels()[1];
         let row = child.layout.rows[0];
         assert_eq!(
-            b.press(child.origin.0 + row.x + 5, child.origin.1 + row.y + 5, &lay, &text, m, px),
+            b.press(child.origin.0 + row.x + 5, child.origin.1 + row.y + 5, &lay, &text, m),
             Action::Chosen { title: 0, path: vec![0, 0] }
         );
     }
@@ -1168,9 +1162,9 @@ mod bar_tests {
         let mut tree = Tree::window("T", (300, 200));
         assert_eq!(b.access(&lay, &mut tree, ROOT), None);
 
-        b.key(Key::Activate, &lay, &text, m, px);
-        b.key(key(MenuKey::Down), &lay, &text, m, px);
-        b.key(key(MenuKey::Right), &lay, &text, m, px);
+        b.key(Key::Activate, &lay, &text, m);
+        b.key(key(MenuKey::Down), &lay, &text, m);
+        b.key(key(MenuKey::Right), &lay, &text, m);
         let mut tree = Tree::window("T", (300, 200));
         let focus = b.access(&lay, &mut tree, ROOT).expect("the menus hold the focus");
         let row = tree.get(focus).unwrap();
@@ -1211,7 +1205,7 @@ mod bar_tests {
         assert!(b.leave());
         assert!(!b.leave());
         b.hover(f.x + 2, f.y + 2, &lay);
-        b.open_title(0, &lay, &text, &theme, px, false);
+        b.open_title(0, &lay, &text, &theme, false);
         assert_eq!(b.hot, None, "an open menu leaves no title hot");
         assert!(!b.hover(e.x + 2, e.y + 2, &lay), "nor does hovering while it is down");
     }

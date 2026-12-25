@@ -310,7 +310,7 @@ fn text_size_controls(theme: &Theme, text: &TextRenderer) -> Canvas {
         ("&View", vec![MenuItem::item("&Status Bar")]),
     ]);
     let lay = bar.layout(text, px, Rect::new(0, 0, w, h), &cm);
-    bar.open_title(0, &lay, text, theme, px, true);
+    bar.open_title(0, &lay, text, theme, true);
     bar.underline = true;
     bar.draw(&mut c, text, theme, &lay);
     c

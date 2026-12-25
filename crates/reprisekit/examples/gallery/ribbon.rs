@@ -156,7 +156,7 @@ fn lay(rb: &Ribbon, w: i32, theme: &Theme, text: &TextRenderer) -> Layout {
 
 /// The states shown, each with its width; `s` draws the icons.
 fn states(theme: &Theme, text: &TextRenderer, s: i32) -> Vec<(&'static str, Ribbon, i32)> {
-    let cx = MenuCtx { text, theme, px: theme.fonts.size_px, within: Rect::new(0, 0, 4000, 4000) };
+    let cx = MenuCtx { text, theme, within: Rect::new(0, 0, 4000, 4000) };
     let press = |rb: &mut Ribbon, l: &Layout, r: Rect| {
         let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
         let at = Click { x, y, time: 0, double_ms: 0 };

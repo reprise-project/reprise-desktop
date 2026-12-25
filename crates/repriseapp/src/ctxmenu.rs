@@ -91,10 +91,5 @@ pub fn item(label: &str, enabled: bool) -> MenuItem {
 }
 
 fn menu_ctx(ctx: &Ctx) -> MenuCtx<'_> {
-    MenuCtx {
-        text: &ctx.text,
-        theme: &ctx.theme,
-        px: ctx.theme.fonts.size_px,
-        within: ctx.menu_within(),
-    }
+    MenuCtx { text: &ctx.text, theme: &ctx.theme, within: ctx.menu_within() }
 }

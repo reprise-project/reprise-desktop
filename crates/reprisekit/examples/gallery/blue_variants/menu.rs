@@ -45,7 +45,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
 
     let mut open = bar();
     let lay = open.layout(text, px, open_client, &cm);
-    open.open_title(2, &lay, text, theme, px, true);
+    open.open_title(2, &lay, text, theme, true);
     open.underline = true;
     open.draw(c, text, theme, &lay);
 

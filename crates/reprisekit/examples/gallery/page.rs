@@ -202,7 +202,7 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
             tree.push(item.clone());
         }
     }
-    let cx = MenuCtx { text, theme, px, within: c.bounds() };
+    let cx = MenuCtx { text, theme, within: c.bounds() };
     let mut chain = PopupMenu::open(&tree, (370, 10), &cx, true);
     chain.key(&tree, MenuKey::Down, &cx);
     chain.key(&tree, MenuKey::Right, &cx);

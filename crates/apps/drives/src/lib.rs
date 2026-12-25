@@ -847,7 +847,6 @@ impl DrivesApp {
         let cx = MenuCtx {
             text: &ctx.text,
             theme: &ctx.theme,
-            px: ctx.theme.fonts.size_px,
             within: Rect::new(0, 0, ctx.size.0, ctx.size.1),
         };
         f.menu.get_or_insert_with(|| open_menu(&f.tree, ctx.anchor(), f.edge, &cx))
@@ -860,7 +859,6 @@ impl DrivesApp {
         let cx = MenuCtx {
             text: &ctx.text,
             theme: &ctx.theme,
-            px: ctx.theme.fonts.size_px,
             within: Rect::new(0, 0, ctx.size.0, ctx.size.1),
         };
         // A new output size moves the click point: the menu opens again from it.
@@ -1643,12 +1641,7 @@ mod tests {
     fn the_menu_opens_up_and_left_of_the_click() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
-        let cx = MenuCtx {
-            text: &text,
-            theme: &theme,
-            px: theme.fonts.size_px,
-            within: Rect::new(0, 0, 1920, 1080),
-        };
+        let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 1920, 1080) };
         let tree = MenuTree::flat(vec![
             MenuItem::entry("Safely remove Kingston DataTraveler - KINGSTON"),
             MenuItem::entry("Safely remove USB Mass Storage Device - VAULT"),
@@ -1677,12 +1670,7 @@ mod tests {
     fn a_one_row_menu_opens_up_from_a_bottom_bar() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
-        let cx = MenuCtx {
-            text: &text,
-            theme: &theme,
-            px: theme.fonts.size_px,
-            within: Rect::new(0, 0, 1920, 1080),
-        };
+        let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 1920, 1080) };
         let tree = MenuTree::flat(vec![MenuItem::entry("Safely remove TEST")]);
         let r = open_menu(&tree, (1849, 1050), Edge::Bottom, &cx).rect();
         assert_eq!((r.right(), r.bottom()), (1849, 1050));
@@ -1692,12 +1680,7 @@ mod tests {
     fn under_a_top_bar_the_menu_opens_down_and_left_of_the_click() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
-        let cx = MenuCtx {
-            text: &text,
-            theme: &theme,
-            px: theme.fonts.size_px,
-            within: Rect::new(0, 0, 1920, 1080),
-        };
+        let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 1920, 1080) };
         let tree =
             MenuTree::flat(vec![MenuItem::entry("Safely remove Kingston DataTraveler - KINGSTON")]);
         let r = open_menu(&tree, (1849, 30), Edge::Top, &cx).rect();
@@ -1708,12 +1691,7 @@ mod tests {
     fn beside_a_side_bar_the_menu_opens_away_from_it() {
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
-        let cx = MenuCtx {
-            text: &text,
-            theme: &theme,
-            px: theme.fonts.size_px,
-            within: Rect::new(0, 0, 1920, 1080),
-        };
+        let cx = MenuCtx { text: &text, theme: &theme, within: Rect::new(0, 0, 1920, 1080) };
         let tree = MenuTree::flat(vec![MenuItem::entry("Safely remove TEST")]);
         let r = open_menu(&tree, (60, 1060), Edge::Left, &cx).rect();
         assert_eq!((r.x, r.bottom()), (60, 1060));

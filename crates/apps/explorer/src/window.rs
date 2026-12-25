@@ -853,12 +853,7 @@ impl Chain for Popup {
 }
 
 fn popup_ctx(ctx: &Ctx) -> menu::MenuCtx<'_> {
-    menu::MenuCtx {
-        text: &ctx.text,
-        theme: &ctx.theme,
-        px: ctx.theme.fonts.size_px,
-        within: ctx.menu_within(),
-    }
+    menu::MenuCtx { text: &ctx.text, theme: &ctx.theme, within: ctx.menu_within() }
 }
 
 /// The count, size (blank for `None`) and zone panels.

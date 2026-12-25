@@ -163,12 +163,7 @@ impl Bench {
     }
 
     fn cx(&self) -> MenuCtx<'_> {
-        MenuCtx {
-            text: &self.text,
-            theme: &self.theme,
-            px: self.theme.fonts.size_px,
-            within: Rect::new(0, 0, 2000, 2000),
-        }
+        MenuCtx { text: &self.text, theme: &self.theme, within: Rect::new(0, 0, 2000, 2000) }
     }
 
     fn lay(&self, rb: &Ribbon, w: i32) -> Layout {
