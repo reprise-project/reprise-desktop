@@ -1,5 +1,5 @@
 use super::builtin::Builtin as Own;
-use super::customize::{live_icon, past_art, past_icon, refill_past, remember, repicture, reword};
+use super::customize::{live_icon, past_art, past_icon, remember, repicture, reword};
 use super::icons::icon_sizes;
 use super::icons::pixmap_to_source;
 use super::menu::{SubmenuRequest, menu_items, split_mnemonic};
@@ -74,52 +74,6 @@ fn a_remembered_icon_is_fetched_at_the_lists_grown_icon_size() {
 }
 
 #[test]
-fn a_remembered_row_takes_its_icon_file_when_it_lands() {
-    let file = "/srv/icons/tray.png";
-    let mut icons = IconCache::new(crate::icontheme::IconTheme::load("none", &[]));
-    let entry = |key: &str, icon: Vec<IconSource>| Entry {
-        key: key.into(),
-        name: key.into(),
-        detail: String::new(),
-        icon: icon.into(),
-        passive: false,
-        behaviour: Behaviour::Hide,
-    };
-    let past = past_icon(&mut icons, Some(file), 16);
-    assert!(past.is_empty());
-    let mut t = TrayCustomize::new(
-        traycustomize::Wording::Classic,
-        vec![entry("live", Vec::new())],
-        vec![entry("gone", past), entry("other", Vec::new()), entry("phone", Vec::new())],
-        None,
-        reprisekit::metrics::ControlMetrics::CLASSIC,
-    );
-    let kept = |icon: &str| Remembered {
-        behaviour: Behaviour::Hide,
-        name: String::new(),
-        icon: Some(icon.into()),
-        icon_trusted: true,
-        app_id: None,
-        art: None,
-    };
-    let choices = [
-        ("live".to_string(), kept(file)),
-        ("gone".to_string(), kept(file)),
-        ("other".to_string(), kept("/srv/icons/other.png")),
-        ("phone".to_string(), Remembered { art: Some(TrayArt::Phone.id()), ..kept(file) }),
-    ]
-    .into_iter()
-    .collect();
-    icons.put_file(file, 16, Some(Canvas::new(16, 16)));
-    let glass = Interface::Glass;
-    assert!(!refill_past(&mut t, &choices, &mut icons, "/srv/icons/else.png", glass));
-    assert!(refill_past(&mut t, &choices, &mut icons, file, glass));
-    let widths: Vec<Vec<u32>> =
-        (t.entries.iter()).map(|e| e.icon.iter().map(|s| s.width).collect()).collect();
-    assert_eq!(widths, [vec![], vec![16], vec![], vec![]], "a row Glass draws the art of keeps it");
-}
-
-#[test]
 fn a_remembered_reprise_item_shows_the_interfaces_own_picture() {
     let row = |art: &str| Remembered {
         behaviour: Behaviour::Hide,
@@ -145,7 +99,7 @@ fn a_remembered_reprise_item_shows_the_interfaces_own_picture() {
 }
 
 #[test]
-fn an_open_customize_list_repictures_its_rows_for_a_new_interface() {
+fn an_open_customize_list_repictures_its_rows_for_a_new_interface_and_a_landed_file() {
     let mut icons = IconCache::new(crate::icontheme::IconTheme::load("none", &[]));
     let entry = |key: &str| Entry {
         key: key.into(),
@@ -158,7 +112,7 @@ fn an_open_customize_list_repictures_its_rows_for_a_new_interface() {
     let mut t = TrayCustomize::new(
         traycustomize::Wording::Classic,
         vec![entry("live")],
-        vec![entry("phone")],
+        vec![entry("phone"), entry("gone")],
         None,
         reprisekit::metrics::ControlMetrics::CLASSIC,
     );
@@ -171,7 +125,9 @@ fn an_open_customize_list_repictures_its_rows_for_a_new_interface() {
         app_id: None,
         art: Some(TrayArt::Phone.id()),
     };
-    let choices = [("phone".to_string(), phone.clone())].into_iter().collect();
+    let kept = "/srv/icons/gone.png";
+    let gone = Remembered { icon: Some(kept.into()), art: None, ..phone.clone() };
+    let choices = [("phone".into(), phone.clone()), ("gone".into(), gone)].into_iter().collect();
     let list = shellview::list_icon_px(t.metrics.text);
     let live_icon: Arc<[IconSource]> = vec![IconSource::from(Canvas::new(16, 16))].into();
     let live = |key: &str, _| (key == "live").then(|| live_icon.clone());
@@ -180,10 +136,14 @@ fn an_open_customize_list_repictures_its_rows_for_a_new_interface() {
     let glass = past_art(Interface::Glass, &phone, list).expect("Glass draws the phone");
     assert_eq!(*t.entries[1].icon, glass[..], "Glass's picture");
     assert_eq!(t.entries[0].icon, live_icon, "a live row takes what it draws");
+    assert!(t.entries[2].icon.is_empty(), "its file is not read yet");
+    icons.put_file(kept, 16, Some(Canvas::new(16, 16)));
     repicture(&mut t, live, &choices, &mut icons, Interface::Classic);
     let classic = past_art(Interface::Classic, &phone, list).expect("Classic draws the phone");
     assert_ne!(classic, glass);
     assert_eq!(*t.entries[1].icon, classic[..], "Classic's picture");
+    let widths: Vec<u32> = t.entries[2].icon.iter().map(|s| s.width).collect();
+    assert_eq!(widths, [16], "the file that landed");
 }
 
 #[test]

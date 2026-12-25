@@ -286,63 +286,17 @@ pub(super) fn pick(state: &mut State, key: String, b: Behaviour) {
     crate::access::touch(state);
 }
 
-/// For open Customize and system icons' lists. `keys` are icon files or theme names.
-pub(crate) fn customize_icon_landed(state: &mut State, keys: &[&str]) {
-    let lists =
-        |l| (state.dialogs.views.iter()).any(|v| v.dialog.tray().is_some_and(|t| t.list == l));
-    let system =
-        lists(List::System).then(|| system_entries(state, Wording::of(&state.config.theme)));
-    let stand_in_landed = keys.contains(&crate::icon::STAND_IN);
-    let Some(tray) = state.tray.as_ref() else {
-        return;
-    };
-    let i = state.config.interface;
-    let items: Vec<&TrayItem> = tray.all().collect();
-    let mut refilled = Vec::new();
-    for (n, v) in state.dialogs.views.iter_mut().enumerate() {
-        let Some(t) = v.dialog.tray_mut() else {
-            continue;
-        };
-        let changed = match &system {
-            Some(system) if t.list == List::System => take_system(t, system),
-            _ if t.list == List::System => false,
-            _ if stand_in_landed => {
-                let stand_in = stand_in(&mut state.icons, shellview::list_icon_px(t.metrics.text));
-                let live = |key: &str, list| {
-                    (items.iter().find(|item| item.key == key))
-                        .map(|item| live_icon(i, item, list, &stand_in))
-                };
-                repicture(t, live, &tray.choices, &mut state.icons, i);
-                true
-            }
-            _ => (keys.iter())
-                .fold(false, |r, k| refill_past(t, &tray.choices, &mut state.icons, k, i) | r),
-        };
-        if changed {
-            refilled.push(n);
-        }
-    }
-    for n in refilled {
-        state.redraw_dialog(n);
-    }
-}
-
-/// `system` is [`system_entries`] as of now; true if any row changed.
-fn take_system(t: &mut TrayCustomize, system: &[Entry]) -> bool {
-    let mut changed = false;
+/// `system` is [`system_entries`] as of now.
+fn take_system(t: &mut TrayCustomize, system: &[Entry]) {
     for e in &mut t.entries {
-        if let Some(f) = system.iter().find(|f| f.key == e.key)
-            && (e.icon != f.icon || e.detail != f.detail)
-        {
+        if let Some(f) = system.iter().find(|f| f.key == e.key) {
             (e.icon, e.detail) = (f.icon.clone(), f.detail.clone());
-            changed = true;
         }
     }
-    changed
 }
 
-/// Open lists take the interface's words and pictures.
-pub(crate) fn customize_interface_changed(state: &mut State) {
+/// Open lists take the interface's words and pictures, and the icons that landed.
+pub(crate) fn customize_refresh(state: &mut State) {
     let w = Wording::of(&state.config.theme);
     let system_open = (state.dialogs.views.iter())
         .any(|v| v.dialog.tray().is_some_and(|t| t.list == List::System));
@@ -447,30 +401,6 @@ fn past_row_icon(
     past_art(i, r, list).unwrap_or_else(|| past_icon(icons, r.icon.as_deref(), list)).into()
 }
 
-/// For remembered rows whose kept icon is `file`, unless interface `i` draws their art; true if any
-/// changed.
-pub(super) fn refill_past(
-    t: &mut TrayCustomize,
-    choices: &BTreeMap<String, Remembered>,
-    icons: &mut IconCache,
-    file: &str,
-    i: Interface,
-) -> bool {
-    let current = t.current;
-    let list = shellview::list_icon_px(t.metrics.text);
-    let mut refilled = false;
-    for e in &mut t.entries[current..] {
-        let Some(r) = choices.get(&e.key) else {
-            continue;
-        };
-        if r.icon.as_deref() == Some(file) && past_art(i, r, list).is_none() {
-            e.icon = past_icon(icons, Some(file), list).into();
-            refilled = true;
-        }
-    }
-    refilled
-}
-
 /// 16 and 32 px, and the list's px at scale 1 and 2.
 fn list_sizes(list: i32) -> Vec<i32> {
     let mut sizes = vec![16, 32, list, 2 * list];
@@ -485,7 +415,7 @@ pub(super) fn past_art(i: Interface, r: &Remembered, list: i32) -> Option<Vec<Ic
 }
 
 /// Never read or drawn from an SVG on the loop: one not ready yet shows the stand-in until
-/// [`customize_icon_landed`] refills the row.
+/// [`customize_refresh`] fills the row.
 pub(super) fn past_icon(icons: &mut IconCache, name: Option<&str>, list: i32) -> Vec<IconSource> {
     let name = name.unwrap_or(crate::icon::STAND_IN);
     list_sizes(list)
