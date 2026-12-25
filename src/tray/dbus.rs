@@ -676,8 +676,7 @@ struct Fetch {
 
 enum Ended {
     Shutdown,
-    /// With the items registered with the watcher it hosted.
-    Lost(Vec<Published>),
+    Lost,
 }
 
 type WatcherItems = Arc<Mutex<Vec<Published>>>;
@@ -1186,19 +1185,6 @@ impl Loop {
         }
     }
 
-    /// Takes back the items registered with the old watcher: a client that registers once at its
-    /// start never does so again.
-    fn readmit(&mut self, registered: Vec<Published>) {
-        let Some(published) = &self.published else {
-            return;
-        };
-        for p in &registered {
-            let (bus, path) = split_service(&p.key);
-            push_known_item(&mut self.streams, bus, path);
-        }
-        lock(published).extend(registered);
-    }
-
     async fn run(mut self) -> Ended {
         while let Some(wake) = self.streams.next().await {
             match wake {
@@ -1211,8 +1197,7 @@ impl Loop {
                     for id in self.items.keys() {
                         self.emit(TrayEvent::Removed(id.clone()));
                     }
-                    let registered = self.published.map(|p| std::mem::take(&mut *lock(&p)));
-                    return Ended::Lost(registered.unwrap_or_default());
+                    return Ended::Lost;
                 }
                 Wake::Unmuted(key) => self.unmuted(key).await,
                 Wake::Registered { bus, path } => self.track(bus, path).await,
@@ -1579,7 +1564,6 @@ fn push_known_item(streams: &mut SelectAll<BoxStream<'static, Wake>>, bus: Strin
 async fn serve(kept: &Kept, address: Option<&str>) {
     let mut pause = Duration::ZERO;
     let mut bus = None;
-    let mut registered = Vec::new();
     loop {
         let began = Instant::now();
         match setup(kept, address).await {
@@ -1587,11 +1571,9 @@ async fn serve(kept: &Kept, address: Option<&str>) {
                 let guid = lp.conn.server_guid().clone();
                 if let Some(was) = bus.replace(guid.clone()) {
                     lp.forget_gone(was == guid).await;
-                    lp.readmit(std::mem::take(&mut registered));
                 }
-                match lp.run().await {
-                    Ended::Shutdown => return,
-                    Ended::Lost(items) => registered = items,
+                if let Ended::Shutdown = lp.run().await {
+                    return;
                 }
                 log::warn!("tray: lost the session bus connection");
             }
