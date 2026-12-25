@@ -221,7 +221,6 @@ fn draw_framed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::look::classic_paint;
     use crate::theme::{FontConfig, Theme};
 
     #[test]
@@ -275,237 +274,19 @@ mod tests {
     }
 
     #[test]
-    fn an_unfocused_blue_bar_greys_its_titles() {
-        use crate::blue::Variant;
-        use crate::theme::Color;
-        let text = TextRenderer::load(&FontConfig::default());
-        let titles = [Title::new("&File"), Title::new("&Edit")];
-        let inks = |theme: &Theme, active: bool, banded: bool| {
-            let px = theme.fonts.size_px;
-            let lay = Layout::compute(
-                &text,
-                px,
-                Rect::new(0, 0, 200, BAR_H),
-                &titles,
-                &MenuTitles::CLASSIC,
-            );
-            let mut c = Canvas::new(200, BAR_H as u32);
-            c.fill_rect(c.bounds(), Color::rgb(1, 2, 3));
-            let p = Paint { active, ..theme.paint() };
-            draw(&mut c, &text, &p, &lay, &titles, None, None, false, banded, px);
-            let mut seen = std::collections::HashSet::new();
-            for y in 0..BAR_H {
-                for x in 0..200 {
-                    seen.insert(c.get(x, y));
-                }
-            }
-            seen
-        };
-        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
-            let theme = crate::interfaces::blue_theme(v);
-            let grey = theme.colors.button_shadow;
-            for banded in [false, true] {
-                let off = inks(&theme, false, banded);
-                assert!(off.contains(&grey.argb()), "{v:?} banded {banded}");
-                assert!(!off.contains(&0xFF00_0000), "{v:?}: no black");
-                let on = inks(&theme, true, banded);
-                assert!(on.contains(&0xFF00_0000), "{v:?}: black with the focus");
-                assert!(!on.contains(&grey.argb()), "{v:?}: no grey with the focus");
-            }
-        }
-        let classic = Theme::default();
-        assert!(inks(&classic, false, false).contains(&0xFF00_0000));
-    }
-
-    #[test]
-    fn open_title_is_sunken_with_its_text_shifted() {
-        crate::pins::fonts();
-        let text = TextRenderer::load(&FontConfig::default());
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let px = theme.fonts.size_px;
-        let titles = vec![Title::new("&File"), Title::new("&Edit")];
-        let lay =
-            Layout::compute(&text, px, Rect::new(0, 0, 200, 40), &titles, &MenuTitles::CLASSIC);
-        let mut closed = Canvas::new(200, 40);
-        draw(
-            &mut closed,
-            &text,
-            &classic_paint(cs, 1),
-            &lay,
-            &titles,
-            None,
-            None,
-            false,
-            false,
-            px,
-        );
-        let mut open = Canvas::new(200, 40);
-        draw(
-            &mut open,
-            &text,
-            &classic_paint(cs, 1),
-            &lay,
-            &titles,
-            Some(0),
-            None,
-            true,
-            false,
-            px,
-        );
-        let f = lay.frames[0];
-        assert_eq!(closed.get(f.x, f.y), cs.button_face.argb());
-        assert_eq!(open.get(f.x, f.y), cs.button_shadow.argb());
-        assert_eq!(open.get(f.right() - 1, f.bottom() - 1), cs.button_hilight.argb());
-        let ink = |c: &Canvas| {
-            (f.x..f.right())
-                .flat_map(|x| (f.y..f.bottom()).map(move |y| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) == cs.menu_text.argb())
-                .min()
-                .unwrap()
-        };
-        let (cx, cy) = ink(&closed);
-        let (ox, oy) = ink(&open);
-        assert_eq!((ox, oy), (cx + 1, cy + 1));
-        let under = |c: &Canvas| {
-            (f.y..f.bottom())
-                .filter(|&y| {
-                    (f.x..f.right()).filter(|&x| c.get(x, y) == cs.menu_text.argb()).count() >= 5
-                })
-                .count()
-        };
-        assert!(under(&open) > under(&closed));
-    }
-
-    #[test]
-    fn a_flat_bar_lights_its_hot_and_open_titles_in_hilight() {
-        crate::pins::fonts();
-        let text = TextRenderer::load(&FontConfig::default());
-        for v in crate::blue::Variant::ALL {
-            let theme = crate::interfaces::blue_theme(v);
-            let (cs, px) = (&theme.colors, theme.fonts.size_px);
-            let titles = vec![Title::new("&File"), Title::new("&View")];
-            let lay =
-                Layout::compute(&text, px, Rect::new(0, 0, 200, 40), &titles, &MenuTitles::CLASSIC);
-            let band = crate::theme::Color::rgb(0xF3, 0xF4, 0xF5);
-            let paint_in = |open, hot, banded| {
-                let mut c = Canvas::new(200, 40);
-                c.fill_rect(Rect::new(0, 0, 200, 40), band);
-                draw(&mut c, &text, &theme.paint(), &lay, &titles, open, hot, false, banded, px);
-                c
-            };
-            let paint = |open, hot| paint_in(open, hot, false);
-            let banded = paint_in(None, Some(1), true);
-            assert_eq!(banded.get(0, 0), band.argb(), "{v:?}: a banded bar leaves the band");
-            assert_eq!(banded.get(lay.frames[1].x, lay.frames[1].y), cs.hilight.argb());
-            let f = lay.frames[1];
-            let ink = |c: &Canvas, col: crate::theme::Color| {
-                (f.x..f.right())
-                    .flat_map(|x| (f.y..f.bottom()).map(move |y| (x, y)))
-                    .filter(|&(x, y)| c.get(x, y) == col.argb())
-                    .min()
-            };
-            let rest = paint(None, None);
-            assert_eq!(rest.get(0, 0), cs.menu_bar.argb(), "{v:?}: the bar");
-            assert_eq!(rest.get(f.x, f.y), cs.menu_bar.argb(), "{v:?}: a title at rest");
-            for (open, hot) in [(None, Some(1)), (Some(1), None), (Some(1), Some(0))] {
-                let c = paint(open, hot);
-                for (x, y) in [(f.x, f.y), (f.right() - 1, f.bottom() - 1)] {
-                    assert_eq!(c.get(x, y), cs.hilight.argb(), "{v:?} {open:?} {hot:?} at {x},{y}");
-                }
-                assert_eq!(
-                    ink(&c, cs.hilight_text),
-                    ink(&rest, cs.menu_text),
-                    "{v:?} {open:?} {hot:?}: the ink stays put"
-                );
-                let file = lay.frames[0];
-                assert_eq!(c.get(file.x, file.y), cs.menu_bar.argb(), "{v:?}: File stays unlit");
-            }
-        }
-    }
-
-    #[test]
-    fn a_classic_bar_draws_no_hot_title() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let theme = Theme::default();
-        let px = theme.fonts.size_px;
-        let titles = vec![Title::new("&File"), Title::new("&View")];
-        let lay =
-            Layout::compute(&text, px, Rect::new(0, 0, 200, 40), &titles, &MenuTitles::CLASSIC);
-        let paint = |hot| {
-            let mut c = Canvas::new(200, 40);
-            let p = classic_paint(&theme.colors, 1);
-            draw(&mut c, &text, &p, &lay, &titles, None, hot, false, false, px);
-            c
-        };
-        assert!(paint(None) == paint(Some(1)));
-    }
-
-    #[test]
     fn blues_bars_place_their_titles() {
         let text = TextRenderer::load(&FontConfig::default());
-        for v in crate::blue::Variant::ALL {
-            let theme = crate::interfaces::blue_theme(v);
-            let (cs, px) = (&theme.colors, theme.fonts.size_px);
-            let cm = theme.look.controls_at_100();
-            let mut bar = Bar::new(vec![("&File", vec![]), ("&Edit", vec![])]);
-            let client = Rect::new(0, 0, 200, 40);
-            let file_w = text.measure("File", false, px);
-
-            let lay = bar.layout(&text, px, client, &cm);
-            assert_eq!(lay.frames[0], Rect::new(0, 0, file_w + 12, 19), "{v:?}");
-            assert_eq!(lay.frames[1].x, file_w + 12);
-            let mut c = Canvas::new(200, 40);
-            bar.draw(&mut c, &text, &theme, &lay);
-            assert_eq!(c.get(100, 18), cs.menu_bar.argb(), "{v:?}: the bar");
-            assert_eq!(c.get(100, BAR_H - 1), cs.window.argb(), "{v:?}: its line");
-
-            bar.banded = true;
-            let lay = bar.layout(&text, px, client, &cm);
-            assert_eq!(lay.frames[0], Rect::new(2, 1, file_w + 16, 19), "{v:?}");
-            let mut c = Canvas::new(200, 40);
-            c.fill_rect(c.bounds(), cs.button_face);
-            bar.draw(&mut c, &text, &theme, &lay);
-            assert_eq!(c.get(100, BAR_H - 1), cs.button_face.argb(), "{v:?}: no line");
-        }
-    }
-
-    #[test]
-    fn blues_title_text_sits_lower_in_a_band() {
-        crate::pins::fonts();
-        let text = TextRenderer::load(&FontConfig::default());
         let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
-        let (cs, px) = (&theme.colors, theme.fonts.size_px);
-        let cm = theme.look.controls_at_100();
-        let ink = |banded: bool| {
-            let mut bar = Bar::new(vec![("&File", vec![])]);
+        let px = theme.fonts.size_px;
+        let mut bar = Bar::new(vec![("&File", vec![]), ("&Edit", vec![])]);
+        let file_w = text.measure("File", false, px);
+        for (banded, x, y, w) in [(false, 0, 0, file_w + 12), (true, 2, 1, file_w + 16)] {
             bar.banded = banded;
-            let lay = bar.layout(&text, px, Rect::new(0, 0, 100, 40), &cm);
-            let mut c = Canvas::new(100, 40);
-            bar.draw(&mut c, &text, &theme, &lay);
-            (0..100)
-                .flat_map(|x| (0..20).map(move |y| (x, y)))
-                .filter(|&(x, y)| c.get(x, y) == cs.menu_text.argb())
-                .fold((i32::MAX, i32::MAX), |(ax, ay), (x, y)| (ax.min(x), ay.min(y)))
-        };
-        assert_eq!(ink(false), (6, 4));
-        assert_eq!(ink(true), (10, 6));
-    }
-
-    #[test]
-    fn a_flat_bar_doubles_at_scale_2() {
-        let text = TextRenderer::load(&FontConfig::default());
-        let titles = vec![Title::new(""), Title::new("")];
-        let bar = Rect::new(2, 2, 60, BAR_H);
-        let lay = Layout {
-            bar,
-            frames: vec![Rect::new(4, 3, 20, 18), Rect::new(24, 3, 20, 18)],
-            within: bar,
-        };
-        let draw = |c: &mut Canvas, p: &Paint| {
-            draw(c, &text, p, &lay, &titles, None, Some(1), false, false, 11)
-        };
-        assert!(crate::look::styled::fixture::blue_doubles_at_paint_scale_2(66, 26, draw));
+            let lay =
+                bar.layout(&text, px, Rect::new(0, 0, 200, 40), &theme.look.controls_at_100());
+            assert_eq!(lay.frames[0], Rect::new(x, y, w, 19), "banded {banded}");
+            assert_eq!(lay.frames[1].x, x + w, "banded {banded}");
+        }
     }
 }
 

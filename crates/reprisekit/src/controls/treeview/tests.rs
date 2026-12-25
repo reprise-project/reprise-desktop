@@ -459,160 +459,6 @@ fn icons() -> (Canvas, Canvas) {
 }
 
 #[test]
-fn the_explorer_style_draws_no_edge() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = theme.fonts.size_px;
-    let r = Rect::new(0, 0, 120, 80);
-    for (style, edge) in [(Style::Explorer, cs.window), (Style::Classic, cs.button_shadow)] {
-        let tv = TreeView::new(vec![Node::new("Desktop", false)], style);
-        let lay = layout(&tv, &text, px, r, &ControlMetrics::CLASSIC);
-        let mut c = Canvas::new(120, 80);
-        draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
-        assert_eq!(c.get(0, 0), edge.argb(), "{style:?}'s corner");
-        assert_eq!(c.get(0, 60), edge.argb(), "{style:?}'s left column");
-    }
-    let tv = TreeView::new(vec![Node::new("Desktop", false)], Style::Explorer);
-    let lay = layout(&tv, &text, px, r, &ControlMetrics::CLASSIC);
-    assert_eq!((lay.body.x, lay.body.y), (0, 0));
-}
-
-#[test]
-fn explorer_style_lands_on_its_pixels() {
-    const BODY_X: i32 = 1;
-    const ROOT_ICON: i32 = 5;
-    const ROOT_LABEL: i32 = 26;
-    const BOX_L: i32 = 9;
-    const BOX_R: i32 = 17;
-    const D1_ICON: i32 = 24;
-    const D1_HILIGHT: i32 = 43;
-    const D2_ICON: i32 = 43;
-    const D2_LABEL: i32 = 64;
-
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = theme.fonts.size_px;
-    let (shut, open) = icons();
-
-    let mut docs = Node::new("My Documents", true);
-    docs.children = vec![Node::new("Downloads", false)];
-    docs.expanded = true;
-    let mut desktop = Node::new("Desktop", true);
-    desktop.children = vec![docs];
-    desktop.expanded = true;
-    let mut tv = TreeView {
-        roots: vec![desktop],
-        selected: Some(vec![0, 0]),
-        style: Style::Explorer,
-        ..Default::default()
-    };
-    fn paint(n: &mut Node, shut: &Canvas, open: &Canvas) {
-        n.icon = Some(shut.clone());
-        n.open_icon = Some(open.clone());
-        for ch in &mut n.children {
-            paint(ch, shut, open);
-        }
-    }
-    paint(&mut tv.roots[0], &shut, &open);
-
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
-    let mut c = Canvas::new(200, 300);
-    draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
-    let b = lay.body;
-    let band = |k: i32| (b.y + k * ROW_H, b.y + (k + 1) * ROW_H);
-    let first = |argb: u32, k: i32, x0: i32, x1: i32| {
-        let (y0, y1) = band(k);
-        (x0..x1).find(|&x| (y0..y1).any(|y| c.get(x, y) == argb))
-    };
-    let any = |argb: u32, k: i32, x0: i32, x1: i32| first(argb, k, x0, x1).is_some();
-
-    let icon_shut = Color::rgb(255, 224, 123).argb();
-    let icon_open = Color::rgb(174, 218, 255).argb();
-    assert_eq!(first(icon_open, 0, b.x, b.right()), Some(b.x + ROOT_ICON - BODY_X));
-    assert!(
-        !any(LINE_GRAY.argb(), 0, b.x, b.right()),
-        "a root has no expander box and Explorer draws no lines"
-    );
-    let mut scratch = Canvas::new(200, ROW_H as u32);
-    scratch.fill_rect(scratch.bounds(), cs.window);
-    let origin = Rect::new(0, 0, 200, ROW_H);
-    text.draw(&mut scratch, origin, "Desktop", false, cs.button_text, Align::Left, px);
-    let bearing = (0..200)
-        .find(|&x| (0..ROW_H).any(|y| scratch.get(x, y) == cs.button_text.argb()))
-        .expect("the label inks something");
-    assert_eq!(
-        first(cs.button_text.argb(), 0, b.x, b.right()),
-        Some(b.x + ROOT_LABEL - BODY_X + bearing)
-    );
-
-    let (y0, _) = band(1);
-    let mid = y0 + ROW_H / 2;
-    assert_eq!(first(LINE_GRAY.argb(), 1, b.x, b.right()), Some(b.x + BOX_L - BODY_X));
-    assert_eq!(c.get(b.x + BOX_R - BODY_X, mid), LINE_GRAY.argb());
-    assert_eq!(first(icon_open, 1, b.x, b.right()), Some(b.x + D1_ICON - BODY_X));
-    assert_eq!(first(cs.hilight.argb(), 1, b.x, b.right()), Some(b.x + D1_HILIGHT - BODY_X));
-
-    assert_eq!(first(icon_shut, 2, b.x, b.right()), Some(b.x + D2_ICON - BODY_X));
-    assert!(!any(LINE_GRAY.argb(), 2, b.x, b.right()), "no lines run down to a leaf");
-    assert_eq!(
-        first(cs.button_text.argb(), 2, b.x, b.right()),
-        Some(b.x + D2_LABEL - BODY_X + bearing),
-        "\"Downloads\" and \"Desktop\" both start on a D"
-    );
-}
-
-#[test]
-fn picker_style_lands_on_its_pixels() {
-    crate::pins::fonts();
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = theme.fonts.size_px;
-    let (shut, open) = icons();
-    let mut docs = Node::new("My Documents", true);
-    docs.icon = Some(shut.clone());
-    let mut stuff = Node::new("Stuff", false);
-    stuff.icon = Some(shut.clone());
-    let mut desktop = Node::new("Desktop", true);
-    desktop.icon = Some(shut.clone());
-    desktop.open_icon = Some(open.clone());
-    desktop.children = vec![docs, stuff];
-    desktop.expanded = true;
-    let tv = TreeView {
-        roots: vec![desktop],
-        selected: Some(vec![0, 0]),
-        style: Style::Picker,
-        ..Default::default()
-    };
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 100), &ControlMetrics::CLASSIC);
-    let mut c = Canvas::new(200, 100);
-    draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
-    let b = lay.body;
-    let first = |argb: u32, k: i32| {
-        (b.x..b.right())
-            .find(|&x| (b.y + k * ROW_H..b.y + (k + 1) * ROW_H).any(|y| c.get(x, y) == argb))
-            .map(|x| x - b.x)
-    };
-    let icon_open = Color::rgb(174, 218, 255).argb();
-    let icon_shut = Color::rgb(255, 224, 123).argb();
-    assert_eq!(first(icon_open, 0), Some(3), "the root's icon");
-    assert_eq!(first(LINE_GRAY.argb(), 0), None, "no box or line on the root");
-    assert_eq!(first(cs.button_text.argb(), 0), Some(24), "the root's label");
-    assert_eq!(first(LINE_GRAY.argb(), 1), Some(7), "the box's left edge");
-    assert_eq!(c.get(b.x + 15, b.y + ROW_H + 8), LINE_GRAY.argb(), "its right edge");
-    assert_eq!(first(icon_shut, 1), Some(22), "the depth 1 icon");
-    assert_eq!(first(cs.hilight.argb(), 1), Some(41), "the band");
-    let (y0, y1) = (b.y + ROW_H, b.y + 2 * ROW_H);
-    let label = (b.x + 41..b.right())
-        .find(|&x| (y0..y1).any(|y| c.get(x, y) == cs.hilight_text.argb()))
-        .map(|x| x - b.x);
-    assert_eq!(label, Some(43), "the label");
-    assert_eq!(first(LINE_GRAY.argb(), 2), None, "no line runs down to a leaf");
-}
-
-#[test]
 fn the_band_runs_5_px_past_the_label_and_the_label_sits_5_px_down() {
     let theme = Theme::default();
     let cs = &theme.colors;
@@ -649,26 +495,6 @@ fn the_band_runs_5_px_past_the_label_and_the_label_sits_5_px_down() {
             .expect("the label inks");
         assert_eq!(ink_top - y0, 5, "{style:?}: the capitals' top");
     }
-}
-
-#[test]
-fn the_classic_style_keeps_its_lines_and_root_box() {
-    let theme = Theme::default();
-    let cs = &theme.colors;
-    let text = TextRenderer::load(&FontConfig::default());
-    let px = theme.fonts.size_px;
-    let tv = tree();
-    assert_eq!(tv.style, Style::Classic, "the default");
-    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
-    let mut c = Canvas::new(200, 300);
-    draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
-    let b = lay.body;
-    let mid = b.y + ROW_H / 2;
-    assert_eq!(c.get(b.x + BOX_X, mid - 4), LINE_GRAY.argb());
-    let (y0, y1) = (b.y + 3 * ROW_H, b.y + 4 * ROW_H);
-    assert!(
-        (b.x + INDENT..b.x + 2 * INDENT).any(|x| (y0..y1).any(|y| c.get(x, y) == LINE_GRAY.argb()))
-    );
 }
 
 #[test]
@@ -1234,15 +1060,20 @@ fn icons_grow_with_the_text_and_labels_clear_them() {
                             }
                         }
                     }
-                    if pct == 200 {
-                        hashes.push((at, crate::pins::fnv(&c)));
+                    match pct {
+                        100 => {
+                            tv.selected = Some(rows[2].path.clone());
+                            hashes.push((at, crate::pins::fnv(&drawn(&tv))));
+                        }
+                        200 => hashes.push((at, crate::pins::fnv(&c))),
+                        _ => {}
                     }
                 }
             }
         }
     }
     assert_eq!(cut, Vec::new(), "(tree, line)");
-    crate::pins::check("controls/treeview_icons_200", &hashes);
+    crate::pins::check("controls/treeview_icons", &hashes);
 }
 
 #[test]

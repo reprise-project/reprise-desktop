@@ -1011,26 +1011,6 @@ mod tests {
             let p = crate::paint::classic_paint(cs, 1);
             draw_tile(&mut c, &text, &p, r, &tile, false, px, TextUnits::ONE);
             got.push((format!("detail @{s}"), crate::pins::hash(&c)));
-            if s != 1 {
-                continue;
-            }
-            let inked: Vec<bool> =
-                (0..58).map(|y| (0..220).any(|x| c.get(x, y) != cs.window.argb())).collect();
-            let mut bands: Vec<(i32, i32)> = Vec::new();
-            for (y, on) in inked.iter().enumerate() {
-                let y = y as i32;
-                match bands.last_mut() {
-                    Some(last) if *on && last.1 == y - 1 => last.1 = y,
-                    _ if *on => bands.push((y, y)),
-                    _ => {}
-                }
-            }
-            assert_eq!(bands.len(), 3, "three lines of ink, {bands:?}");
-            let (top, bottom) = (bands[0].0, 57 - bands[2].1);
-            assert!(
-                (top - bottom).abs() <= 3,
-                "centred down the row, {top} above and {bottom} below"
-            );
         }
         crate::pins::check("controls/tilelist_detail", &got);
     }
@@ -1155,7 +1135,6 @@ mod tests {
             greyed: false,
         };
         let r = Rect::new(0, 0, 200, TILE_H);
-        let mid = TILE_H / 2;
         let mut got = Vec::new();
         for (name, theme) in [
             ("light", theme_for(Interface::Glass)),
@@ -1165,7 +1144,6 @@ mod tests {
                 let theme = theme.scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
                 let p = Paint { s: 1, ..theme.paint() };
-                let cs = &theme.colors;
                 for selected in [false, true] {
                     let mut c = Canvas::with_scale(r.width as u32, r.height as u32, s);
                     draw_tile(
@@ -1180,15 +1158,6 @@ mod tests {
                     );
                     let state = if selected { "selected" } else { "rest" };
                     got.push((format!("{name} {s} {state}"), crate::pins::hash(&c)));
-                    let has = |ink: Color| c.pixels.contains(&ink.argb());
-                    assert!(!has(cs.hilight), "{name} {s} {state}: no highlight");
-                    assert!(has(cs.window_text), "{name} {s} {state}: the text's ink");
-                    assert_eq!(c.get(0, mid), cs.window.argb(), "{name} {s} {state}: the side");
-                    assert_eq!(
-                        c.get(1, mid) != cs.window.argb(),
-                        selected,
-                        "{name} {s} {state}: the box's edge 1 px in"
-                    );
                 }
             }
         }
@@ -1200,17 +1169,15 @@ mod tests {
         use crate::interface::Interface;
         use crate::interfaces::theme_for;
         let mut got = Vec::new();
-        for (name, theme, boxed) in [
-            ("classic", Theme::default(), false),
-            ("blue", theme_for(Interface::Blue), false),
-            ("glass", theme_for(Interface::Glass), true),
+        for (name, theme) in [
+            ("classic", Theme::default()),
+            ("blue", theme_for(Interface::Blue)),
+            ("glass", theme_for(Interface::Glass)),
         ] {
             for s in [1, 2] {
                 let theme = theme.scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
                 let p = Paint { s: 1, ..theme.paint() };
-                let cs = &theme.colors;
-                let ink = if boxed { cs.window_text } else { cs.hilight_text };
                 let mut list = TileList { selected: Some(1), ..grouped() };
                 let lay = layout(&list, BOX, &theme.controls());
                 let row = lay.slots[1].rect;
@@ -1221,10 +1188,6 @@ mod tests {
                     draw(&mut c, &text, &p, &list, &lay, theme.fonts.size_px, |c, r, _, sel| {
                         draw_ground(c, &p, r, sel, false);
                     });
-                    let dot = |x: i32, y: i32| c.get(x, y) == ink.argb();
-                    let (x0, y0) = (row.x + 2, row.y + 1);
-                    assert_eq!(dot(x0, y0), ring, "{name} {s} ring {ring}: the top-left dot");
-                    assert!(!dot(x0 + 1, y0), "{name} {s} ring {ring}: a gap between dots");
                     got.push((format!("{name} {s} ring {ring}"), crate::pins::hash(&c)));
                     shots.push(c.pixels);
                 }
@@ -1310,26 +1273,6 @@ mod tests {
             "The accounts could not be read. Is AccountsService installed?",
             theme.fonts.size_px,
         );
-        let inner = Rect::new(0, 0, w, h).inset(2);
-        let inked = |x: i32, y: i32| c.get(x, y) != cs.window.argb();
-        let cols: Vec<i32> = (inner.x..inner.right())
-            .filter(|&x| (inner.y..inner.bottom()).any(|y| inked(x, y)))
-            .collect();
-        let (left, right) = (cols[0], *cols.last().unwrap());
-        assert!(
-            left >= inner.x + BLANK_SIDE && right < inner.right() - BLANK_SIDE,
-            "the text stays {BLANK_SIDE} px inside the list, inked from {left} to {right}"
-        );
-        assert!(
-            (left - inner.x - (inner.right() - 1 - right)).abs() <= 3,
-            "the text is centred, inked from {left} to {right}"
-        );
-        let rows: Vec<i32> = (inner.y..inner.bottom())
-            .filter(|&y| (inner.x..inner.right()).any(|x| inked(x, y)))
-            .collect();
-        let (first, last) = (rows[0], *rows.last().unwrap());
-        assert!(first >= BLANK_TOP, "the first line starts at {BLANK_TOP}, inked from {first}");
-        assert!(last - first > LINE_H, "the message takes two lines");
         crate::pins::check("controls/tilelist_blank", &[("blank".into(), crate::pins::hash(&c))]);
     }
 

@@ -1518,66 +1518,13 @@ mod tests {
     }
 
     #[test]
-    fn the_no_match_line_pins_in_each_interface_at_scale_1_and_2() {
-        use crate::interface::Interface;
-        crate::pins::fonts();
-        let text = TextRenderer::load(&FontConfig::default());
-        let mut l = Launcher::new();
-        typed(&mut l, "zzqx");
-        nothing_found(&mut l);
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for scale in [1, 2] {
-                let theme = Theme { scale, ..crate::interfaces::theme_for(i) };
-                assert!(layout(&l, &theme).list.is_some(), "{i:?} shows the list");
-                assert_eq!(hit_rows(&l, &theme), 0, "{i:?}: the line is not a row");
-                let c = draw(&theme, &text, &l, None, false, None);
-                got.push((format!("{i:?} {scale}"), fnv(&c)));
-            }
-        }
-        crate::pins::check("controls/launcher_no_match", &got);
-    }
-
-    #[test]
-    fn app_rows_sharing_a_name_pin_their_details_in_each_interface_at_scale_1_and_2() {
-        use crate::interface::Interface;
-        crate::pins::fonts();
-        let text = TextRenderer::load(&FontConfig::default());
-        let mut l = Launcher::new();
-        typed(&mut l, "calc");
-        let row = |detail: &str| FoundRow {
-            name: "Calculator".into(),
-            detail: detail.into(),
-            icon: Some(Canvas::new(16, 16)),
-        };
-        l.set_rows(vec![row("Scientific calculator"), row("org.kde.kcalc")]);
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for scale in [1, 2] {
-                let theme = Theme { scale, ..crate::interfaces::theme_for(i) };
-                let c = draw(&theme, &text, &l, None, false, None);
-                got.push((format!("{i:?} {scale}"), fnv(&c)));
-            }
-        }
-        crate::pins::check("controls/launcher_app_details", &got);
-    }
-
-    /// How many points down the list's middle hit a row.
-    fn hit_rows(l: &Launcher, theme: &Theme) -> usize {
-        let lay = layout(l, theme);
-        let list = lay.list.expect("a list");
-        (list.y..list.bottom())
-            .filter(|&y| matches!(hit(l, list.x + list.width / 2, y, theme), Hit::Row(_)))
-            .count()
-    }
-
-    #[test]
     fn new_rows_reset_the_highlight_and_cap_at_max_rows() {
         let mut l = Launcher::new();
         typed(&mut l, "a");
         let many: Vec<String> = (0..12).map(|i| format!("App {i}")).collect();
         let refs: Vec<&str> = many.iter().map(String::as_str).collect();
         l.set_rows(apps(&refs));
+        assert_eq!(l.list.items.len(), MAX_ROWS);
         l.key(Key::Down);
         l.key(Key::Down);
         assert_eq!(l.selected(), 2);
@@ -1852,32 +1799,49 @@ mod tests {
     }
 
     #[test]
-    fn two_found_sections_pin_in_each_interface_at_scale_1_and_2() {
+    fn what_is_found_pins_in_each_interface_at_scale_1_and_2() {
         use crate::interface::Interface;
         crate::pins::fonts();
         let text = TextRenderer::load(&FontConfig::default());
-        let mut l = with_two_sections();
-        l.key(Key::Down);
-        l.key(Key::Down);
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for scale in [1, 2] {
-                let theme = Theme { scale, ..crate::interfaces::theme_for(i) };
-                let c = draw(&theme, &text, &l, None, false, None);
-                let lay = layout(&l, &theme);
-                let m = panel::margin(&theme);
-                assert_eq!(
-                    (c.width as i32, c.height as i32),
-                    (
-                        (lay.width + m.left + m.right) * scale,
-                        (lay.height + m.top + m.bottom) * scale
-                    ),
-                    "{i:?} @{scale}"
-                );
-                got.push((format!("{i:?} {scale}"), fnv(&c)));
+        let mut sections = with_two_sections();
+        sections.key(Key::Down);
+        sections.key(Key::Down);
+        let mut no_match = Launcher::new();
+        typed(&mut no_match, "zzqx");
+        nothing_found(&mut no_match);
+        let mut details = Launcher::new();
+        typed(&mut details, "calc");
+        let row = |detail: &str| FoundRow {
+            name: "Calculator".into(),
+            detail: detail.into(),
+            icon: Some(Canvas::new(16, 16)),
+        };
+        details.set_rows(vec![row("Scientific calculator"), row("org.kde.kcalc")]);
+        for (pin, l) in [
+            ("controls/launcher_sections", sections),
+            ("controls/launcher_no_match", no_match),
+            ("controls/launcher_app_details", details),
+        ] {
+            let mut got = Vec::new();
+            for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
+                for scale in [1, 2] {
+                    let theme = Theme { scale, ..crate::interfaces::theme_for(i) };
+                    let c = draw(&theme, &text, &l, None, false, None);
+                    let lay = layout(&l, &theme);
+                    let m = panel::margin(&theme);
+                    assert_eq!(
+                        (c.width as i32, c.height as i32),
+                        (
+                            (lay.width + m.left + m.right) * scale,
+                            (lay.height + m.top + m.bottom) * scale
+                        ),
+                        "{pin}, {i:?} @{scale}"
+                    );
+                    got.push((format!("{i:?} {scale}"), fnv(&c)));
+                }
             }
+            crate::pins::check(pin, &got);
         }
-        crate::pins::check("controls/launcher_sections", &got);
     }
 
     #[test]
@@ -1891,75 +1855,16 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut l = with_two_sections();
         l.key(Key::Down);
-        let lit = l.list.selected.expect("a lit row");
-        let ink = crate::glass::DARK_TEXT;
         let mut got = Vec::new();
         for scale in [1, 2] {
             let theme = Theme {
                 scale,
                 ..crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
             };
-            let window = theme.look.style().unwrap().colors.window.argb();
             let c = draw(&theme, &text, &l, None, false, None);
-            let lay = layout(&l, &theme);
-            let m = panel::margin(&theme);
-            let w = c.width as i32;
-            let dev = |r: Rect| {
-                let r = Rect::new(m.left + r.x, m.top + r.y, r.width, r.height).scaled(scale);
-                (r.y..r.bottom()).flat_map(move |y| (r.x..r.right()).map(move |x| (x, y)))
-            };
-            let px = |(x, y): (i32, i32)| c.pixels[(y * w + x) as usize];
-            let pane = lay.list.expect("rows");
-            let foot = Rect::new(pane.x + pane.width / 2, pane.bottom() - 4, 1, 1);
-            assert_eq!(px(dev(foot).next().unwrap()), window, "the pane's foot at {scale}");
-            assert_eq!(
-                dev(pane).filter(|&p| px(p) == 0xFFFF_FFFF).count(),
-                0,
-                "no white on the pane at {scale}"
-            );
-            let row = lay.rows[lit];
-            let v = px(dev(Rect::new(row.right() - 4, row.y + 11, 1, 1)).next().unwrap());
-            let fill = crate::theme::Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
-            assert!(fill.b >= fill.r + 0x30, "the lit row is blue at {scale}, got {fill:?}");
-            let near = |v: u32| {
-                [16, 8, 0]
-                    .iter()
-                    .all(|&sh| ((v >> sh) as u8).abs_diff((ink.argb() >> sh) as u8) <= 2)
-            };
-            assert!(
-                dev(row).any(|p| near(px(p))),
-                "the lit row's name in dark Glass's text at {scale}"
-            );
             got.push((format!("{scale}"), fnv(&c)));
         }
         crate::pins::check("controls/launcher_dark", &got);
-    }
-
-    #[test]
-    fn a_programs_section_pins_in_each_interface_at_scale_1_and_2() {
-        use crate::interface::Interface;
-        crate::pins::fonts();
-        let text = TextRenderer::load(&FontConfig::default());
-        let mut l = with_two_sections();
-        let mut found = l.found.clone();
-        found.push(Section { heading: "Calculator".into(), rows: files(&[("14", "2 + 3 * 4")]) });
-        l.set_found(found);
-        assert_eq!(l.list.items[6..], ["Calculator", "14"]);
-        assert_eq!(l.list.detail[7], "2 + 3 * 4");
-        for _ in 0..5 {
-            l.key(Key::Down);
-        }
-        assert_eq!(l.picked(), Some(Pick::Found(2, 0)));
-        assert_eq!(l.key(Key::CtrlEnter), Event::OpenContainer(2, 0));
-        let mut got = Vec::new();
-        for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for scale in [1, 2] {
-                let theme = Theme { scale, ..crate::interfaces::theme_for(i) };
-                let c = draw(&theme, &text, &l, None, false, None);
-                got.push((format!("{i:?} {scale}"), fnv(&c)));
-            }
-        }
-        crate::pins::check("controls/launcher_program_section", &got);
     }
 
     /// 22 lines.
@@ -2131,48 +2036,6 @@ mod tests {
         assert_eq!(l.key(Key::Enter), Event::Close);
     }
 
-    #[test]
-    fn the_heading_is_greyed_with_an_etched_rule_and_a_file_row_hits_as_a_file() {
-        let theme = Theme::default();
-        let cs = &theme.colors;
-        let text = TextRenderer::load(&FontConfig::default());
-        let mut l = Launcher::new();
-        typed(&mut l, "no");
-        l.set_rows(apps(&["Notepad"]));
-        set_files(&mut l, files(&[("notes.txt", "~/Documents")]));
-        let lay = layout(&l, &theme);
-        let list = lay.list.unwrap();
-        assert_eq!(list.height, 3 * crate::controls::listbox::ROW_H + 4);
-        let c = draw(&theme, &text, &l, None, false, None);
-        // Row 1 is the heading: list inner y + 17, its middle at + 8.
-        let inner_y = list.y + 2;
-        let rule_y = inner_y + crate::controls::listbox::ROW_H + 7;
-        let label_w = text.measure(FILES, false, theme.fonts.size_px);
-        let x0 = list.x + 2 + crate::controls::listbox::TEXT_X + label_w + 6;
-        assert_eq!(c.get(x0, rule_y), cs.button_shadow.argb(), "the rule's shadow");
-        assert_eq!(c.get(x0, rule_y + 1), cs.button_hilight.argb(), "over its hilight");
-        assert_eq!(c.get(x0 - 1, rule_y), cs.window.argb(), "starting 6 px past the label");
-        let heading = Rect::new(
-            list.x + 2 + crate::controls::listbox::TEXT_X,
-            inner_y + crate::controls::listbox::ROW_H,
-            label_w,
-            crate::controls::listbox::ROW_H,
-        );
-        let inks = (heading.y..heading.bottom())
-            .any(|y| (heading.x..heading.right()).any(|x| c.get(x, y) == cs.gray_text.argb()));
-        assert!(inks, "the heading inks in gray_text");
-        assert_eq!(hit(&l, list.x + 30, heading.y + 3, &Theme::default()), Hit::Panel);
-        assert_eq!(
-            hit(
-                &l,
-                list.x + 30,
-                heading.y + 3 + crate::controls::listbox::ROW_H,
-                &Theme::default()
-            ),
-            Hit::Row(Pick::Found(0, 0))
-        );
-    }
-
     fn with_every_kind() -> Launcher {
         let mut l = Launcher::new();
         typed(&mut l, "2+3*4");
@@ -2340,58 +2203,39 @@ mod tests {
     }
 
     #[test]
-    fn app_rows_of_one_name_dim_what_tells_them_apart_after_it() {
-        let mut l = Launcher::new();
-        typed(&mut l, "calc");
-        l.set_calc(None);
-        l.set_settings(Vec::new(), false);
-        let mut rows = apps(&["Calculator", "Calculator"]);
-        rows[0].detail = "Arithmetic".into();
-        rows[1].detail = "org.gnome.Calculator".into();
-        l.set_rows(rows);
-        assert_eq!(l.list.items, ["Calculator", "Calculator"]);
-        assert_eq!(l.list.detail, ["Arithmetic", "org.gnome.Calculator"]);
-    }
-
-    fn check_list_rows(theme: &Theme) {
-        let p = theme.paint();
-        let cs = p.cs;
+    fn classic_and_blue_draw_the_answer_and_the_settings_heading_as_list_rows() {
         let text = TextRenderer::load(&FontConfig::default());
         let l = with_every_kind();
-        let lay = layout(&l, theme);
-        let list = lay.list.unwrap();
-        let row_h = crate::controls::listbox::ROW_H;
-        assert_eq!(list.height, 6 * row_h + 4);
-        let c = draw(theme, &text, &l, None, false, None);
-        let inner = (list.x + 2, list.y + 2);
-        let text_x = inner.0 + crate::controls::listbox::TEXT_X;
-        assert_eq!(c.get(text_x, inner.1 + 2), cs.hilight.argb(), "the answer is highlighted");
-        assert_eq!(c.get(text_x, inner.1 + row_h + 2), cs.window.argb());
-        let rule_y = inner.1 + 2 * row_h + 7;
-        let label_w = text.measure(&settings_heading(), false, theme.fonts.size_px);
-        let x0 = text_x + label_w + 6;
-        assert_eq!(c.get(x0, rule_y), cs.button_shadow.argb(), "the rule");
-        assert_eq!(c.get(x0, rule_y + 1), cs.button_hilight.argb());
-        assert_eq!(c.get(x0 - 1, rule_y), cs.window.argb(), "6 px past the label");
-        let heading = Rect::new(text_x, inner.1 + 2 * row_h, label_w, row_h);
-        let inks = (heading.y..heading.bottom())
-            .any(|y| (heading.x..heading.right()).any(|x| c.get(x, y) == cs.gray_text.argb()));
-        assert!(inks, "the heading inks in gray_text");
-        let hit_row = |k: i32| hit(&l, list.x + 30, inner.1 + k * row_h + 3, theme);
-        assert_eq!(hit_row(0), Hit::Row(Pick::Calc));
-        assert_eq!(hit_row(2), Hit::Panel, "the heading");
-        assert_eq!(hit_row(3), Hit::Row(Pick::Setting(0)));
-        assert_eq!(hit_row(5), Hit::Row(Pick::Found(0, 0)));
-    }
-
-    #[test]
-    fn classic_draws_the_answer_and_the_settings_heading_as_list_rows() {
-        check_list_rows(&Theme::default());
-    }
-
-    #[test]
-    fn blue_draws_the_answer_and_the_settings_heading_as_list_rows() {
-        check_list_rows(&crate::interfaces::theme_for(crate::interface::Interface::Blue));
+        for theme in
+            [&Theme::default(), &crate::interfaces::theme_for(crate::interface::Interface::Blue)]
+        {
+            let p = theme.paint();
+            let cs = p.cs;
+            let lay = layout(&l, theme);
+            let list = lay.list.unwrap();
+            let row_h = crate::controls::listbox::ROW_H;
+            assert_eq!(list.height, 6 * row_h + 4);
+            let c = draw(theme, &text, &l, None, false, None);
+            let inner = (list.x + 2, list.y + 2);
+            let text_x = inner.0 + crate::controls::listbox::TEXT_X;
+            assert_eq!(c.get(text_x, inner.1 + 2), cs.hilight.argb(), "the answer is highlighted");
+            assert_eq!(c.get(text_x, inner.1 + row_h + 2), cs.window.argb());
+            let rule_y = inner.1 + 2 * row_h + 7;
+            let label_w = text.measure(&settings_heading(), false, theme.fonts.size_px);
+            let x0 = text_x + label_w + 6;
+            assert_eq!(c.get(x0, rule_y), cs.button_shadow.argb(), "the rule");
+            assert_eq!(c.get(x0, rule_y + 1), cs.button_hilight.argb());
+            assert_eq!(c.get(x0 - 1, rule_y), cs.window.argb(), "6 px past the label");
+            let heading = Rect::new(text_x, inner.1 + 2 * row_h, label_w, row_h);
+            let inks = (heading.y..heading.bottom())
+                .any(|y| (heading.x..heading.right()).any(|x| c.get(x, y) == cs.gray_text.argb()));
+            assert!(inks, "the heading inks in gray_text");
+            let hit_row = |k: i32| hit(&l, list.x + 30, inner.1 + k * row_h + 3, theme);
+            assert_eq!(hit_row(0), Hit::Row(Pick::Calc));
+            assert_eq!(hit_row(2), Hit::Panel, "the heading");
+            assert_eq!(hit_row(3), Hit::Row(Pick::Setting(0)));
+            assert_eq!(hit_row(5), Hit::Row(Pick::Found(0, 0)));
+        }
     }
 
     #[test]

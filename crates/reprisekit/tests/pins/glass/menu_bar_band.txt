@@ -1,8 +1,78 @@
+Classic rest ddab779d3eb7f7a9 5bff4356831e37e9
+Classic hot ddab779d3eb7f7a9 5bff4356831e37e9
+Classic open 431a1b82b1fa0f04 2d91d4f698b563e9
+Classic unfocused ddab779d3eb7f7a9 5bff4356831e37e9
+Classic no underlines 608fe36d3fb43109 c0f3dc8bb1229229
+Classic banded 98ef3b8eec3cb84c 9df471dc50f53cdc
+Blue rest 947cae1d0c2e478f 3685fd7e378c63cf
+Blue hot 47ccf5089cae8cbb c2ed77f2fb0fdcae
+Blue open e944cb7d6df7ac0a acd4b05f5f9eff63
+Blue unfocused 465fafc8c53ae15e b30f89cfd55d6256
+Blue no underlines 02d4129227169b4f 5f6b7d33d5ef57ff
+Blue banded 5dc3d953b57fa71c 85776e53f1268d82
+Olive rest 947cae1d0c2e478f 3685fd7e378c63cf
+Olive hot 685a4d4d266c64b7 4441c86c277f783a
+Olive open 8e744527cad18092 2867c9f266eb0fef
+Olive unfocused 465fafc8c53ae15e b30f89cfd55d6256
+Olive no underlines 02d4129227169b4f 5f6b7d33d5ef57ff
+Olive banded e6b3482260f82cb4 2640d0ea8fbd752a
+Silver rest a87a500dd46f011b b34179bce67e3777
+Silver hot cf84f99c9c288657 7c6465bd2ddfa8eb
+Silver open ea9c849dc44684ef ceecdbe32204c0d7
+Silver unfocused 9419f9b9ab2a0386 fade2a618f4263f2
+Silver no underlines 023a39d7a525ca17 4b2e81fe4cab9527
+Silver banded bdff3356513d895c fc29f148d3ebe14b
+Slate rest 69c5a0b25de00ac8 dbbfe332b2156348
+Slate hot 2fa3795ab1c19bd0 693799919975628c
+Slate open c8b98c15ac21ed78 1e9a4d677b0ad8e4
+Slate unfocused aab3a7ee267623d1 b612dd97be6db5e1
+Slate no underlines afe8259b7d1de2c0 4bf9823835b95360
+Slate banded 67311551dddc5c30 3aa5c2bc41f4b7d4
+Sapphire rest 69c5a0b25de00ac8 dbbfe332b2156348
+Sapphire hot 19b687ea56455acc 61754644b10f4571
+Sapphire open aaec3140e0b382f9 7737e9344e8a9018
+Sapphire unfocused 11ffdb1899964dd7 03c1584385c46693
+Sapphire no underlines afe8259b7d1de2c0 4bf9823835b95360
+Sapphire banded e52c6177a2fa8ba8 56a745e3e4b04b65
+Obsidian rest 69c5a0b25de00ac8 dbbfe332b2156348
+Obsidian hot a1532be7c11991a8 cae821dfad336d71
+Obsidian open 081d1e9dfe3d0dcd 7040b207d7f17e28
+Obsidian unfocused 11ffdb1899964dd7 03c1584385c46693
+Obsidian no underlines afe8259b7d1de2c0 4bf9823835b95360
+Obsidian banded c053cc0e2a354c7c c12dd2d27edad3cd
+Ember rest 732cf17d41a82a91 93731363f9c38811
+Ember hot 39ca9937789e0871 cd2e218c2d349053
+Ember open 3415f66709fe0c5b ab225d40f45da6a9
+Ember unfocused 5142d91da7209d1d 77e25b3d9a02633d
+Ember no underlines c79fce01cc94d771 b7bd927cd9b05491
+Ember banded 96d3ade99188d644 5b3d91ca3e45903b
+Cobalt rest 69c5a0b25de00ac8 dbbfe332b2156348
+Cobalt hot f0458b9509c372e0 7ea79048098cb035
+Cobalt open 0c9934fae5866891 87ac44ce146c9950
+Cobalt unfocused 11ffdb1899964dd7 03c1584385c46693
+Cobalt no underlines afe8259b7d1de2c0 4bf9823835b95360
+Cobalt banded 0bd05eb79d376124 100673d2904b31d9
+Carbon rest 69c5a0b25de00ac8 dbbfe332b2156348
+Carbon hot ffaccc9786d0cca0 616389c7061a6fee
+Carbon open 881254ee834d7612 ca05a7b686173158
+Carbon unfocused 11ffdb1899964dd7 03c1584385c46693
+Carbon no underlines afe8259b7d1de2c0 4bf9823835b95360
+Carbon banded 65b3f8f797a99380 40a06d751f0a8dd6
+Steel rest a87a500dd46f011b b34179bce67e3777
+Steel hot 7faae93ef22dc697 9a2863dccc6ac445
+Steel open 17f389fcd50dc389 f8a6bf28597e07db
+Steel unfocused 9419f9b9ab2a0386 fade2a618f4263f2
+Steel no underlines 023a39d7a525ca17 4b2e81fe4cab9527
+Steel banded 69cdfe7e4b0a64a4 0030ad20cf0ee23d
 Light rest 58a61f7c5f5a8f53 9dec91f8727fe1c2
 Light hot 701dc2932e51a23e 4ee2bb515a6f252c
 Light open bcbfd8ea1296cf63 0b833bc67f721aa7
 Light unfocused cdc2061e6d3befd3 160b6315b3b55142
+Light no underlines f9f865abc78977c9 6955a17ca5821ece
+Light banded 85de94a24799789b 280e210aa331f505
 Dark rest be4d1d4f7d42b80c bb440cdf20fcb784
 Dark hot 8b8a0c4354164dba ccf5fac29e8048bf
 Dark open 2308ccaaf6606791 c42d793710e35e27
 Dark unfocused 47f6d441b78eca33 6715cb707572a163
+Dark no underlines bc67d36c8243e3d9 645cc4ccf685c6bc
+Dark banded 103e9912ba611eac 33f18931f2a901dc

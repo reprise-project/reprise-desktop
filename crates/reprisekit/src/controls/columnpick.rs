@@ -334,23 +334,6 @@ mod tests {
     }
 
     #[test]
-    fn everything_sits_inside_the_client_and_above_ok() {
-        for widths in [false, true] {
-            let p = ColumnPick::new("Pick the columns.", rows(widths));
-            let (w, h) = client(widths);
-            let ok = p.form.rect(OK).unwrap();
-            for i in &p.form.items {
-                let r = i.rect;
-                assert!(r.x >= 0 && r.y >= 0 && r.right() <= w && r.bottom() <= h, "{}", i.id);
-                if ![OK, CANCEL].contains(&i.id) {
-                    assert!(r.bottom() < ok.y, "{}: {r:?} above {ok:?}", i.id);
-                }
-            }
-            assert_eq!(p.form.item(WIDTH).is_some(), widths);
-        }
-    }
-
-    #[test]
     fn an_empty_list_picks_nothing_and_applies_nothing() {
         let mut p = ColumnPick::<usize>::new("Pick the columns.", Vec::new());
         p.follow();
@@ -462,6 +445,7 @@ mod tests {
                     (client(widths), before),
                     "{i:?}: English keeps its layout"
                 );
+                assert_eq!(english.form.item(WIDTH).is_some(), widths);
                 let mut p = ColumnPick::new(&[intro; 3].join(" "), rows(widths));
                 if let Some(Control::Button { label, .. }) =
                     p.form.item_mut(DOWN).map(|it| &mut it.control)
@@ -477,20 +461,22 @@ mod tests {
                 assert!(w > base.0 && h > base.1, "{i:?}: {:?} grows", p.size());
                 let (up, down) = (p.form.rect(UP).unwrap(), p.form.rect(DOWN).unwrap());
                 assert_eq!(up.width, down.width, "{i:?}: Move Up and Move Down match");
-                let ok = p.form.rect(OK).unwrap();
                 let list = p.form.rect(LIST).unwrap();
                 let intro = p.form.rect("intro").unwrap();
                 assert!(intro.bottom() <= list.y, "{i:?}: {intro:?} above {list:?}");
-                for it in &p.form.items {
-                    let r = it.rect;
-                    assert!(
-                        r.x >= 0 && r.y >= 0 && r.right() <= w && r.bottom() <= h,
-                        "{i:?}: {} at {r:?} inside {:?}",
-                        it.id,
-                        p.size()
-                    );
-                    if ![OK, CANCEL].contains(&it.id) {
-                        assert!(r.bottom() < ok.y, "{i:?}: {}: {r:?} above {ok:?}", it.id);
+                for p in [&english, &p] {
+                    let ((w, h), ok) = (p.size(), p.form.rect(OK).unwrap());
+                    for it in &p.form.items {
+                        let r = it.rect;
+                        assert!(
+                            r.x >= 0 && r.y >= 0 && r.right() <= w && r.bottom() <= h,
+                            "{i:?}: {} at {r:?} inside {:?}",
+                            it.id,
+                            p.size()
+                        );
+                        if ![OK, CANCEL].contains(&it.id) {
+                            assert!(r.bottom() < ok.y, "{i:?}: {}: {r:?} above {ok:?}", it.id);
+                        }
                     }
                 }
             }
