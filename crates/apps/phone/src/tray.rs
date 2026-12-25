@@ -3,7 +3,7 @@
 use reprisebus::kdeconnect::Device;
 use reprisekit::tr;
 use reprisekit::trayart::TrayArt;
-use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
+use reprisetray::{Config, Msg, Node, Raise, Rows, Shown};
 
 pub const BUS_NAME: &str = "reprise.phone";
 
@@ -77,7 +77,7 @@ pub fn no_dialog_balloon(name: &str) -> (String, String) {
 pub fn shown(devices: Option<&[Device]>) -> Shown {
     let list = devices.unwrap_or_default();
     Shown {
-        icon: Icon::Art(TrayArt::Phone.id(), Box::new(Icon::Name("phone".into()))),
+        art: TrayArt::Phone,
         tip: tooltip(list),
         active: devices.is_some(),
         nodes: rows(list).into_nodes(),
@@ -171,10 +171,5 @@ mod tests {
         let up = shown(Some(&[]));
         assert!(up.active);
         assert_eq!(up.nodes[0].label, "No devices");
-        let Icon::Art(art, icon) = up.icon else {
-            panic!("an icon with art");
-        };
-        assert_eq!(art, "phone");
-        assert_eq!(*icon, Icon::Name("phone".into()), "a theme icon for other hosts");
     }
 }

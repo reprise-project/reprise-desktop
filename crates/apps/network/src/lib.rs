@@ -60,6 +60,7 @@ use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{TextUnits, Theme};
+use reprisekit::trayart::TrayArt;
 use reprisekit::{kit_tr, tr};
 use zeroize::Zeroizing;
 
@@ -264,7 +265,7 @@ struct NetApp {
     nm: Option<nm::NmHandle>,
     snapshot: nm::Snapshot,
     edges: tray::Edges,
-    tray_state: Option<(reprisetray::Icon, String, bool, tray::MenuShape)>,
+    tray_state: Option<(TrayArt, String, bool, tray::MenuShape)>,
     folder: folder::Folder,
     chooser: Option<chooser::Chooser>,
     /// Saved networks whose last join failed on the key, which the chooser asks for again.
@@ -425,7 +426,7 @@ impl NetApp {
     fn push_state(&mut self) {
         let (icon, vpn) = tray::icon_for(&self.snapshot);
         let next = (
-            tray::icon(icon, vpn, tray::limited(&self.snapshot)),
+            TrayArt::Net { icon, vpn, limited: tray::limited(&self.snapshot) },
             tray::tooltip(&self.snapshot),
             self.snapshot.nm_running && !self.snapshot.devices.is_empty(),
             tray::menu_shape(&self.snapshot),
@@ -434,7 +435,7 @@ impl NetApp {
             return;
         }
         if let Some(t) = &self.tray {
-            t.set_state(tray::shown(next.0.clone(), next.1.clone(), next.2, &next.3));
+            t.set_state(tray::shown(next.0, next.1.clone(), next.2, &next.3));
         }
         self.tray_state = Some(next);
     }

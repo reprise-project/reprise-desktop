@@ -1386,18 +1386,6 @@ fn installed(program: &str) -> bool {
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| runnable(&dir.join(program))))
 }
 
-pub fn icon_for(volume: f64, mute: bool) -> &'static str {
-    if mute {
-        "audio-volume-muted"
-    } else if volume < 0.34 {
-        "audio-volume-low"
-    } else if volume < 0.67 {
-        "audio-volume-medium"
-    } else {
-        "audio-volume-high"
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2728,17 +2716,5 @@ mod tests {
             default_args(Direction::Input, r#"odd "name""#)[1..3],
             ["default.configured.audio.source", r#"{"name":"odd \"name\""}"#]
         );
-    }
-
-    #[test]
-    fn icons_follow_the_volume_thresholds() {
-        assert_eq!(icon_for(0.9, true), "audio-volume-muted");
-        assert_eq!(icon_for(0.0, true), "audio-volume-muted");
-        assert_eq!(icon_for(0.0, false), "audio-volume-low");
-        assert_eq!(icon_for(0.33, false), "audio-volume-low");
-        assert_eq!(icon_for(0.34, false), "audio-volume-medium");
-        assert_eq!(icon_for(0.66, false), "audio-volume-medium");
-        assert_eq!(icon_for(0.67, false), "audio-volume-high");
-        assert_eq!(icon_for(1.0, false), "audio-volume-high");
     }
 }

@@ -24,6 +24,7 @@ use zbus::{ObjectPath, OwnedVariant, Variant};
 
 use reprisebus::airplane::Mode;
 use reprisebus::instance::Handoff;
+use reprisekit::trayart::TrayArt;
 
 pub const ITEM_PATH: &str = "/StatusNotifierItem";
 pub const MENU_PATH: &str = "/MenuBar";
@@ -48,61 +49,6 @@ pub enum Raise {
     Activate,
     MenuRow(i32),
 }
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Icon {
-    Name(String),
-    /// One picture at several square sizes: the host takes the one that fits at the output's scale.
-    Pixmaps(Pixmaps),
-    /// The badge is the overlay icon, so the host draws it on after inking a glyph icon.
-    Badged(Box<Icon>, Pixmaps),
-    /// A `reprisekit::trayart::TrayArt` id (`org.reprise.TrayItem.Art`), which Reprise draws in the
-    /// interface's own style; other hosts show the icon.
-    Art(String, Box<Icon>),
-}
-
-impl Icon {
-    /// `IconName`, empty for a picture.
-    fn name(&self) -> String {
-        match self {
-            Icon::Name(n) => n.clone(),
-            Icon::Pixmaps(_) => String::new(),
-            Icon::Badged(icon, _) | Icon::Art(_, icon) => icon.name(),
-        }
-    }
-
-    /// `IconPixmap`, empty for a name.
-    fn pixmaps(&self) -> Vec<(i32, i32, Vec<u8>)> {
-        match self {
-            Icon::Name(_) => Vec::new(),
-            Icon::Pixmaps(all) => square(all),
-            Icon::Badged(icon, _) | Icon::Art(_, icon) => icon.pixmaps(),
-        }
-    }
-
-    fn art(&self) -> &str {
-        match self {
-            Icon::Art(id, _) => id,
-            _ => "",
-        }
-    }
-
-    /// `OverlayIconPixmap`.
-    fn badge(&self) -> Vec<(i32, i32, Vec<u8>)> {
-        match self {
-            Icon::Badged(_, badge) => square(badge),
-            Icon::Art(_, icon) => icon.badge(),
-            _ => Vec::new(),
-        }
-    }
-}
-
-fn square(all: &Pixmaps) -> Vec<(i32, i32, Vec<u8>)> {
-    all.iter().map(|(size, argb)| (*size, *size, argb.clone())).collect()
-}
-
-/// Square ARGB32 pixmaps (big-endian per pixel), each with its side.
-pub type Pixmaps = Vec<(i32, Vec<u8>)>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Node {
@@ -272,7 +218,8 @@ fn key_id<T: Hash>(key: &RowKey<'_, T>) -> i32 {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
-    pub icon: Icon,
+    /// Drawn by Reprise in the interface's own style; other hosts show [`Config::notify_icon`].
+    pub art: TrayArt,
     pub tip: String,
     pub active: bool,
     pub nodes: Vec<Node>,
@@ -479,7 +426,7 @@ impl TrayHandle {
 #[doc(hidden)]
 pub struct Sent(async_channel::Receiver<Cmd>);
 
-/// A new state with the picture name it shows (empty for none), or a balloon's summary.
+/// A new state with the id of the art it shows, or a balloon's summary.
 #[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Seen {
@@ -495,7 +442,7 @@ impl Sent {
     pub fn stream(&self) -> Vec<Seen> {
         std::iter::from_fn(|| self.0.try_recv().ok())
             .map(|c| match c {
-                Cmd::Set(shown) => Seen::State(shown.icon.art().to_string()),
+                Cmd::Set(shown) => Seen::State(shown.art.id()),
                 Cmd::Notify(b) if b.resident => Seen::Resident(b.summary),
                 Cmd::Notify(b) => Seen::Balloon(b.summary),
                 Cmd::Withdraw(tag) => Seen::Withdrawn(tag),
@@ -563,7 +510,7 @@ fn hand_token(handoff: &Token, token: String) {
 }
 
 /// What a Reprise host gets beside the SNI interface, which carries only a token: the whole
-/// [`Handoff`], and the icon's [`Icon::Art`].
+/// [`Handoff`], and the icon's [`TrayArt::id`].
 struct Handoffs(Shared);
 
 #[zbus::interface(name = "org.reprise.TrayItem")]
@@ -582,10 +529,9 @@ impl Handoffs {
         });
     }
 
-    /// Empty when the icon carries no art.
     #[zbus(property)]
     fn art(&self) -> String {
-        self.0.with(|s| s.shown.icon.art().to_string())
+        self.0.with(|s| s.shown.art.id())
     }
 }
 
@@ -636,23 +582,8 @@ impl Item {
     }
 
     #[zbus(property)]
-    fn icon_name(&self) -> String {
-        self.0.with(|s| s.shown.icon.name())
-    }
-
-    #[zbus(property)]
-    fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
-        self.0.with(|s| s.shown.icon.pixmaps())
-    }
-
-    #[zbus(property)]
-    fn overlay_icon_name(&self) -> String {
-        String::new()
-    }
-
-    #[zbus(property)]
-    fn overlay_icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
-        self.0.with(|s| s.shown.icon.badge())
+    fn icon_name(&self) -> &str {
+        self.0.config.notify_icon
     }
 
     #[zbus(property)]
@@ -672,9 +603,6 @@ impl Item {
 
     #[zbus(signal)]
     async fn new_icon(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
-
-    #[zbus(signal)]
-    async fn new_overlay_icon(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     #[zbus(signal)]
     async fn new_title(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
@@ -791,11 +719,8 @@ async fn activate_existing(conn: &Connection, config: &Config) {
 async fn publish(conn: &Connection, old: &Shown, new: &Shown, revision: u32) {
     if let Ok(item) = conn.object_server().interface::<_, Item>(ITEM_PATH).await {
         let e = item.signal_emitter();
-        if old.icon != new.icon {
+        if old.art != new.art {
             let _ = Item::new_icon(e).await;
-        }
-        if old.icon.badge() != new.icon.badge() {
-            let _ = Item::new_overlay_icon(e).await;
         }
         if old.tip != new.tip {
             let _ = Item::new_tool_tip(e).await;
@@ -821,20 +746,17 @@ fn actions(clickable: bool, buttons: &[String]) -> Vec<(String, &str)> {
 
 const BUTTON_KEY: &str = "button";
 
-/// A balloon's own icon and art, else the program's icon and the art the item shows now (`shown`,
-/// empty for none). One with an icon of its own takes no art but its own.
+/// A balloon's own icon and art, else the program's icon and the art the item shows now (`shown`).
+/// One with an icon of its own takes no art but its own.
 fn balloon_look(
     config: &Config,
     icon: Option<String>,
     art: Option<String>,
-    shown: &str,
+    shown: String,
 ) -> (String, Option<String>) {
     match icon {
         Some(icon) => (icon, art),
-        None => {
-            let now = Some(shown).filter(|a| !a.is_empty()).map(Into::into);
-            (config.notify_icon.into(), art.or(now))
-        }
+        None => (config.notify_icon.into(), art.or(Some(shown))),
     }
 }
 
@@ -949,8 +871,8 @@ async fn run(conn: Connection, shared: Shared, commands: async_channel::Receiver
                 let actions = actions(b.tag.is_some(), &b.buttons);
                 let actions: Vec<_> = actions.iter().map(|(k, l)| (k.as_str(), *l)).collect();
                 // The item's `Set`s ahead of this balloon have landed: it shows their art.
-                let shown = lock(&state).shown.icon.art().to_string();
-                let (icon, art) = balloon_look(&config, b.icon, b.art, &shown);
+                let shown = lock(&state).shown.art.id();
+                let (icon, art) = balloon_look(&config, b.icon, b.art, shown);
                 let balloon = notify::Balloon {
                     app: config.id,
                     icon: &icon,
@@ -1133,32 +1055,6 @@ mod tests {
         Exit,
     }
 
-    #[test]
-    fn a_badged_icon_serves_its_badge_as_the_overlay() {
-        let badge = vec![(8, vec![1; 256]), (16, vec![2; 1024])];
-        let named = Icon::Badged(Box::new(Icon::Name("speaker".into())), badge.clone());
-        assert_eq!(named.name(), "speaker");
-        assert!(named.pixmaps().is_empty());
-        let sizes: Vec<_> = named.badge().iter().map(|(w, h, _)| (*w, *h)).collect();
-        assert_eq!(sizes, [(8, 8), (16, 16)]);
-        let drawn = Icon::Pixmaps(vec![(16, vec![3; 1024])]);
-        assert!(drawn.badge().is_empty(), "a plain icon has no overlay");
-    }
-
-    #[test]
-    fn art_rides_beside_the_icon_other_hosts_show() {
-        let badge = vec![(8, vec![1; 256])];
-        let under = Icon::Badged(Box::new(Icon::Name("speaker".into())), badge);
-        let art = Icon::Art("volume-none".into(), Box::new(under.clone()));
-        assert_eq!(art.art(), "volume-none");
-        assert_eq!(art.name(), under.name());
-        assert_eq!(art.badge(), under.badge());
-        assert_eq!(under.art(), "", "an icon without art serves none");
-        let shared = test_shared(Raise::Activate).0;
-        lock(&shared.state).shown.icon = art;
-        assert_eq!(Handoffs(shared).art(), "volume-none");
-    }
-
     fn menu(items: usize) -> Rows<Row> {
         let mut rows = Rows::default();
         rows.add(Row::Open, |id| Node::row(id, "Open")).separator();
@@ -1251,15 +1147,13 @@ mod tests {
     #[test]
     fn a_balloon_takes_the_items_art_unless_it_wears_its_own_icon() {
         let config = Config { notify_icon: "printer", ..test_config(Raise::Activate) };
-        let error = Icon::Art("printer+error".into(), Box::new(Icon::Name("printer".into())));
-        let look = |icon: Option<&str>, art: Option<&str>, shown: &Icon| {
-            balloon_look(&config, icon.map(Into::into), art.map(Into::into), shown.art())
+        let look = |icon: Option<&str>, art: Option<&str>| {
+            let shown = "printer+error".to_string();
+            balloon_look(&config, icon.map(Into::into), art.map(Into::into), shown)
         };
-        assert_eq!(look(None, None, &error), ("printer".into(), Some("printer+error".into())));
-        let plain = Icon::Name("printer".into());
-        assert_eq!(look(None, None, &plain), ("printer".into(), None));
-        assert_eq!(look(None, Some("printer"), &error), ("printer".into(), Some("printer".into())));
-        assert_eq!(look(Some("audio-headphones"), None, &error), ("audio-headphones".into(), None));
+        assert_eq!(look(None, None), ("printer".into(), Some("printer+error".into())));
+        assert_eq!(look(None, Some("printer")), ("printer".into(), Some("printer".into())));
+        assert_eq!(look(Some("audio-headphones"), None), ("audio-headphones".into(), None));
     }
 
     #[test]
@@ -1280,12 +1174,8 @@ mod tests {
 
     /// With the messages it sends.
     fn test_shared(raise: Raise) -> (Shared, Receiver<Msg>) {
-        let shown = Shown {
-            icon: Icon::Name(String::new()),
-            tip: String::new(),
-            active: false,
-            nodes: Vec::new(),
-        };
+        let shown =
+            Shown { art: TrayArt::Eject, tip: String::new(), active: false, nodes: Vec::new() };
         let state = Arc::new(Mutex::new(State { shown, revision: 1 }));
         let (msgs, sent) = channel();
         let (token, config) = (Token::default(), test_config(raise));
@@ -1322,13 +1212,10 @@ mod tests {
         let first = lock(&shared.state).shown.clone();
         let tip = Shown { tip: "Volume: 40%".into(), ..first.clone() };
         let nodes = Shown { nodes: vec![Node::row(3, "Open")], ..tip.clone() };
-        let icon = Shown { icon: Icon::Name("audio-volume-low".into()), ..nodes.clone() };
-        let badge = vec![(8, vec![1; 256])];
-        let badged =
-            Shown { icon: Icon::Badged(Box::new(icon.icon.clone()), badge), ..icon.clone() };
-        let active = Shown { active: true, ..badged.clone() };
+        let art = Shown { art: TrayArt::Phone, ..nodes.clone() };
+        let active = Shown { active: true, ..art.clone() };
         let (commands, cmd_rx) = async_channel::unbounded();
-        for shown in [first, tip, nodes, icon, badged, active] {
+        for shown in [first, tip, nodes, art, active] {
             commands.send_blocking(Cmd::Set(shown)).unwrap();
         }
         let sent: Vec<(String, Option<u32>)> = zbus::block_on(async {
@@ -1342,13 +1229,13 @@ mod tests {
                 let revision = m.body().deserialize::<(u32, i32)>().ok().map(|b| b.0);
                 signal.then_some((member, revision))
             });
-            let six = signals.take(6).collect();
+            let four = signals.take(4).collect();
             let running = async {
                 run(server, shared, cmd_rx).await;
                 Vec::new()
             };
-            let (six, running) = (std::pin::pin!(six), std::pin::pin!(running));
-            futures_util::future::select(six, running).await.factor_first().0
+            let (four, running) = (std::pin::pin!(four), std::pin::pin!(running));
+            futures_util::future::select(four, running).await.factor_first().0
         });
         let signal = |member: &str| (member.to_string(), None);
         assert_eq!(
@@ -1357,8 +1244,6 @@ mod tests {
                 signal("NewToolTip"),
                 ("LayoutUpdated".into(), Some(2)),
                 signal("NewIcon"),
-                signal("NewIcon"),
-                signal("NewOverlayIcon"),
                 signal("NewStatus"),
             ]
         );

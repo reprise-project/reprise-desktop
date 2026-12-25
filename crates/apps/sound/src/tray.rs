@@ -3,12 +3,10 @@
 
 use std::time::{Duration, Instant};
 
-use reprisekit::art::printbadge::{self, Badge};
-use reprisekit::art::standin;
 use reprisekit::pointer::DOUBLE_CLICK_SLOP;
 use reprisekit::tr;
 use reprisekit::trayart::{TrayArt, Volume};
-use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
+use reprisetray::{Config, Msg, Node, Raise, Rows, Shown};
 
 pub const BUS_NAME: &str = "reprise.sound";
 
@@ -63,8 +61,6 @@ pub fn menu_nodes(muted: bool, device: bool) -> Vec<Node> {
 /// `None` when there is no output device.
 pub type Level = Option<(f64, bool)>;
 
-pub const NO_DEVICE_BASE: &str = "audio-volume-muted";
-
 /// Also the item's name.
 pub fn tooltip_text(level: Level) -> String {
     match level {
@@ -76,47 +72,23 @@ pub fn tooltip_text(level: Level) -> String {
     }
 }
 
-/// `None` with no device, which wears [`no_device_icon`].
-pub fn icon_name(level: Level) -> Option<&'static str> {
-    level.map(|(volume, mute)| repriseaudio::icon_for(volume, mute))
+pub fn art(level: Level) -> TrayArt {
+    TrayArt::Volume(match level {
+        None => Volume::NoDevice,
+        Some((_, true)) => Volume::Muted,
+        Some((v, _)) if v < 0.34 => Volume::Low,
+        Some((v, _)) if v < 0.67 => Volume::Medium,
+        Some(_) => Volume::High,
+    })
 }
 
-const CELL_PX: [i32; 5] = [16, 24, 32, 48, 64];
-
-/// The theme's [`NO_DEVICE_BASE`] wearing the error badge, at the sizes a tray cell's badge takes.
-/// With `drawn`, Reprise's speaker stands in for a theme that has no such icon.
-pub fn no_device_icon(drawn: bool) -> Icon {
-    let badge =
-        CELL_PX.map(|px| (px / 2, printbadge::sized(Badge::Error, px / 2).to_argb_be())).into();
-    let speaker = match drawn {
-        false => Icon::Name(NO_DEVICE_BASE.into()),
-        true => Icon::Pixmaps(
-            CELL_PX.map(|px| (px, standin::draw(&["audio-speakers"], px, 1).to_argb_be())).into(),
-        ),
-    };
-    Icon::Badged(Box::new(speaker), badge)
-}
-
-/// Theme icon `name`, else [`no_device_icon`], and the same picture as [`TrayArt`] for a host that
-/// draws its own.
-pub fn icon(name: Option<&'static str>, drawn: bool) -> Icon {
-    let (own, volume) = match name {
-        None => (no_device_icon(drawn), Volume::NoDevice),
-        Some(name) => {
-            let volume = match name {
-                "audio-volume-muted" => Volume::Muted,
-                "audio-volume-low" => Volume::Low,
-                "audio-volume-medium" => Volume::Medium,
-                _ => Volume::High,
-            };
-            (Icon::Name(name.into()), volume)
-        }
-    };
-    Icon::Art(TrayArt::Volume(volume).id(), Box::new(own))
-}
-
-pub fn shown(icon: Icon, tip: String, muted: bool, device: bool) -> Shown {
-    Shown { icon, tip, active: true, nodes: menu_nodes(muted, device) }
+pub fn shown(level: Level) -> Shown {
+    Shown {
+        art: art(level),
+        tip: tooltip_text(level),
+        active: true,
+        nodes: menu_nodes(level.is_some_and(|(_, mute)| mute), level.is_some()),
+    }
 }
 
 /// A login before WirePlumber made the nodes, a PipeWire restart or a profile switch empties the
@@ -206,11 +178,8 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
         // Activate would wait out a double click and open the popup.
         raise: Raise::MenuRow(Rows::id(&TrayMsg::Properties)),
     };
-    reprisetray::start(
-        config,
-        shown(icon(Some("audio-volume-high"), false), tr!("tray-title"), false, true),
-        std::sync::Arc::new(move || waker.wake()),
-    )
+    let initial = Shown { tip: tr!("tray-title"), ..shown(Some((1.0, false))) };
+    reprisetray::start(config, initial, std::sync::Arc::new(move || waker.wake()))
 }
 
 #[cfg(test)]
@@ -318,15 +287,22 @@ mod tests {
     #[test]
     fn with_no_device_the_speaker_says_so_instead_of_muted() {
         assert_eq!(tooltip_text(None), "Volume: No audio device");
-        assert_eq!(icon_name(Some((0.0, true))), Some("audio-volume-muted"));
-        assert_eq!(icon_name(None), None, "no device wears its own picture");
-        let art = |level| match icon(icon_name(level), false) {
-            Icon::Art(id, _) => TrayArt::parse(&id),
-            _ => None,
-        };
-        assert_eq!(art(Some((0.0, true))), Some(TrayArt::Volume(Volume::Muted)));
-        assert_eq!(art(Some((0.5, false))), Some(TrayArt::Volume(Volume::Medium)));
-        assert_eq!(art(None), Some(TrayArt::Volume(Volume::NoDevice)));
+    }
+
+    #[test]
+    fn the_picture_follows_the_volume() {
+        for (level, volume) in [
+            (None, Volume::NoDevice),
+            (Some((0.9, true)), Volume::Muted),
+            (Some((0.0, false)), Volume::Low),
+            (Some((0.33, false)), Volume::Low),
+            (Some((0.34, false)), Volume::Medium),
+            (Some((0.66, false)), Volume::Medium),
+            (Some((0.67, false)), Volume::High),
+            (Some((1.0, false)), Volume::High),
+        ] {
+            assert_eq!(art(level), TrayArt::Volume(volume), "{level:?}");
+        }
     }
 
     #[test]
@@ -360,36 +336,5 @@ mod tests {
             "the next empty list holds from its own start"
         );
         assert_eq!(h.settle(None, t1 + NO_DEVICE_HOLD / 2), Settled::Keep { wake_in: None });
-    }
-
-    #[test]
-    fn the_no_device_picture_is_the_speaker_with_the_error_badge() {
-        let Icon::Badged(speaker, badge) = no_device_icon(false) else {
-            panic!("a badged icon");
-        };
-        assert_eq!(*speaker, Icon::Name("audio-volume-muted".into()));
-        let sizes: Vec<_> = badge.iter().map(|(px, argb)| (*px, argb.len())).collect();
-        let want = [8, 12, 16, 24, 32].map(|px| (px, px as usize * px as usize * 4));
-        assert_eq!(sizes, want);
-        let (_, argb) = &badge[0];
-        assert_eq!(argb[(8 + 1) * 4..][..4], [0xff, 0xc8, 0, 0], "the error badge's red disc");
-    }
-
-    #[test]
-    fn a_theme_without_the_speaker_gets_reprises_under_the_badge() {
-        let Icon::Badged(speaker, badge) = no_device_icon(true) else {
-            panic!("a badged icon");
-        };
-        let Icon::Pixmaps(speaker) = *speaker else {
-            panic!("pictures, not a name");
-        };
-        let sizes: Vec<_> = speaker.iter().map(|(px, argb)| (*px, argb.len())).collect();
-        let want = CELL_PX.map(|px| (px, px as usize * px as usize * 4));
-        assert_eq!(sizes, want);
-        assert!(
-            speaker.iter().all(|(_, argb)| argb.chunks(4).any(|p| p[0] == 0xff)),
-            "each size has ink"
-        );
-        assert_eq!(badge.len(), CELL_PX.len());
     }
 }

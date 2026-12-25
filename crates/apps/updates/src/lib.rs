@@ -649,6 +649,7 @@ mod tests {
     use super::*;
     use model::{Group, Kind, Origin};
     use reprisekit::controls::form::Event::Pressed;
+    use reprisekit::trayart;
 
     fn update(name: &str) -> Update {
         Update {
@@ -896,7 +897,7 @@ mod tests {
         assert_eq!(app.phase, Phase::RestartDue(restart::Due::System));
         assert!(app.mark.exists(), "the balloon went up");
         let look = model::tray_look(&app.phase, &app.updates, app.window.skipped);
-        assert_eq!((look.icon, look.active), ("system-reboot", true));
+        assert_eq!((look.icon, look.active), (trayart::Updates::Restart, true));
         app.worker_msg(worker::Msg::Checking);
         app.worker_msg(found(Ok(vec![update("a")])));
         assert_eq!(app.phase, Phase::RestartDue(restart::Due::System));
@@ -910,7 +911,7 @@ mod tests {
         );
         assert_eq!(app.window.event(Pressed("restart")), window::Outcome::Restart);
         let look = model::tray_look(&app.phase, &app.updates, app.window.skipped);
-        assert_eq!(look.icon, "system-reboot");
+        assert_eq!(look.icon, trayart::Updates::Restart);
         app.worker_msg(worker::Msg::RestartDue(Some(restart::Due::Reprise)));
         assert_eq!(
             app.phase,
@@ -1218,7 +1219,7 @@ mod tests {
 
     #[test]
     fn the_tray_shows_the_restart_before_the_balloon_about_it() {
-        use reprisekit::trayart::{TrayArt, Updates};
+        use reprisekit::trayart::TrayArt;
         use reprisetray::Seen;
         let (tray, sent) = reprisetray::TrayHandle::recording();
         let mut app = UpdatesApp { tray: Some(tray), ..UpdatesApp::new(true) };
@@ -1226,7 +1227,7 @@ mod tests {
         assert_eq!(
             sent.stream(),
             [
-                Seen::State(TrayArt::Updates(Updates::Restart).id()),
+                Seen::State(TrayArt::Updates(trayart::Updates::Restart).id()),
                 Seen::Balloon(tr!("balloon-installed-title")),
             ]
         );

@@ -6,7 +6,7 @@
 
 use reprisekit::tr;
 use reprisekit::trayart::TrayArt;
-use reprisetray::{Config, Icon, Node, Raise, Rows, Shown};
+use reprisetray::{Config, Node, Raise, Rows, Shown};
 
 use crate::model::{Entry, Target};
 
@@ -34,7 +34,7 @@ pub fn nothing_to_remove() -> String {
 
 pub fn shown(entries: &[Entry]) -> Shown {
     Shown {
-        icon: Icon::Art(TrayArt::Eject.id(), Box::new(Icon::Name("media-eject".into()))),
+        art: TrayArt::Eject,
         tip: tr!("tip"),
         active: !entries.is_empty(),
         nodes: rows(entries).into_nodes(),

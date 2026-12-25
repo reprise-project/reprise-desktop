@@ -1,7 +1,7 @@
 //! The printer icon in the notification area, shown while the user has
 //! documents waiting, printing or aborted and kept by CUPS.
 
-use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
+use reprisetray::{Config, Msg, Node, Raise, Rows, Shown};
 
 use reprisekit::tr;
 use reprisekit::trayart::TrayArt;
@@ -16,8 +16,6 @@ pub const TITLE: &str = "Printers";
 pub fn title() -> String {
     tr!("folder-printers")
 }
-const ICON: &str = "printer";
-const ERROR_ICON: &str = "printer-error";
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum TrayMsg {
@@ -88,10 +86,8 @@ pub fn menu(s: &Snapshot, user: &str) -> Rows<TrayMsg> {
 }
 
 pub fn shown(s: &Snapshot, user: &str) -> Shown {
-    let error = failed(s, user).next().is_some();
-    let name = if error { ERROR_ICON } else { ICON };
     Shown {
-        icon: Icon::Art(TrayArt::Printer { error }.id(), Box::new(Icon::Name(name.into()))),
+        art: TrayArt::Printer { error: failed(s, user).next().is_some() },
         tip: tip(s, user),
         active: !busy_printers(s, user).is_empty(),
         nodes: menu(s, user).into_nodes(),
@@ -105,7 +101,7 @@ pub fn start(waker: repriseapp::Waker, first: Shown) -> reprisetray::Started {
             bus_name: BUS_NAME,
             id: "reprise-printers",
             title: TITLE.into(),
-            notify_icon: ICON,
+            notify_icon: "printer",
             raise: Raise::MenuRow(Rows::id(&TrayMsg::Folder)),
         },
         first,
@@ -186,10 +182,9 @@ mod tests {
         assert_eq!(busy_printers(&s, "carol"), ["Office"]);
         let sh = shown(&s, "carol");
         assert!(sh.active);
-        let icon = |art: &str, name: &str| Icon::Art(art.into(), Box::new(Icon::Name(name.into())));
-        assert_eq!(sh.icon, icon("printer+error", ERROR_ICON));
+        assert_eq!(sh.art, TrayArt::Printer { error: true });
         assert_eq!(sh.tip, "doc7 could not be printed");
-        assert_eq!(shown(&s, "ann").icon, icon("printer", ICON));
+        assert_eq!(shown(&s, "ann").art, TrayArt::Printer { error: false });
         s.aborted.push(Job { id: 8, ..s.aborted[0].clone() });
         assert_eq!(tip(&s, "carol"), "2 documents could not be printed");
     }

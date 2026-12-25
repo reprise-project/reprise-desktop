@@ -2,7 +2,7 @@
 
 use reprisekit::tr;
 use reprisekit::trayart::TrayArt;
-use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
+use reprisetray::{Config, Msg, Node, Raise, Rows, Shown};
 
 use crate::bz::{self, Device, Snapshot};
 
@@ -103,15 +103,9 @@ pub fn tooltip(s: &Snapshot) -> String {
     }
 }
 
-/// The theme icon a host without Reprise's pictures shows.
-fn icon_name(on: bool) -> &'static str {
-    if on { "bluetooth-active" } else { "bluetooth-disabled" }
-}
-
 pub fn shown(s: &Snapshot) -> Shown {
-    let on = s.adapter.as_ref().is_some_and(|a| a.powered);
     Shown {
-        icon: Icon::Art(TrayArt::Bluetooth { on }.id(), Box::new(Icon::Name(icon_name(on).into()))),
+        art: TrayArt::Bluetooth { on: s.adapter.as_ref().is_some_and(|a| a.powered) },
         tip: tooltip(s),
         active: s.adapter.is_some(),
         nodes: menu_nodes(s),
