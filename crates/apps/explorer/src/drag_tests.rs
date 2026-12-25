@@ -1734,7 +1734,7 @@ fn a_drag_resting_on_a_tab_opens_that_tab_after_another_closes() {
 }
 
 #[test]
-fn a_closed_tab_whose_folder_is_gone_takes_no_drop() {
+fn a_drop_on_a_closed_tab_whose_folder_is_gone_says_so_and_keeps_the_file() {
     let mut ctx = test_ctx();
     let (dir, mut ex) = explorer(&mut ctx);
     ex.open_in_new_tab(Place::Folder(dir.path().join("Gone")), &mut ctx);
@@ -1742,34 +1742,16 @@ fn a_closed_tab_whose_folder_is_gone_takes_no_drop() {
     let paths = ex.drag.as_ref().expect("dragging").paths.clone();
 
     let at = tab_centre(&ex, &ctx, 1);
-    let r = ex.drag_enter(at.0, at.1, FILES, true, &ctx);
-    assert_eq!(r.drag_accept, Some(None), "the drag is refused");
-    let r = drop_at(&mut ex, &mut ctx, at, paths, DragAction::Move);
-    ex.drag_ended();
-    assert!(r.answer_drop.is_none() || r.answer_drop == Some(None));
-    assert!(dir.path().join("a.txt").exists(), "the file stayed");
-    assert!(ex.dialog().is_none(), "no failed operation box");
-}
-
-#[test]
-fn a_closed_tab_whose_folder_goes_before_the_data_comes_takes_no_drop() {
-    let mut ctx = test_ctx();
-    let (dir, mut ex) = explorer(&mut ctx);
-    ex.open_in_new_tab(Place::Folder(dir.path().join("Box")), &mut ctx);
-    start(&mut ex, &mut ctx, "a.txt", BTN_LEFT);
-    let paths = ex.drag.as_ref().expect("dragging").paths.clone();
-
-    let at = tab_centre(&ex, &ctx, 1);
     ex.drag_enter(at.0, at.1, FILES, true, &ctx);
-    ex.drag_landed(at.0, at.1, DropId(0), &ctx);
-    std::fs::rename(dir.path().join("Box"), dir.path().join("Bin")).expect("rename");
-    let data = Dropped::Files(paths);
-    ex.drag_drop(at, data, DragAction::Move, Actions::ALL, DropId(0), &mut ctx);
+    drop_at(&mut ex, &mut ctx, at, paths, DragAction::Move);
     ex.finish_puts(&mut ctx);
     ex.drag_ended();
     assert!(dir.path().join("a.txt").exists(), "the file stayed");
-    assert!(!dir.path().join("Bin/a.txt").exists());
-    assert!(ex.dialog().is_none(), "no failed operation box");
+    assert!(!dir.path().join("Gone").exists());
+    let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
+        panic!("the move says why it stopped");
+    };
+    assert!(c.text.contains("a.txt") && c.text.contains("no longer exists"), "{}", c.text);
 }
 
 #[test]

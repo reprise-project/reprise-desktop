@@ -85,14 +85,16 @@ pub struct Landed {
 }
 
 pub enum LandedOn {
-    /// `closed_tab` when it was a closed tab's, whose folder can go before the data comes.
-    Folder { dir: PathBuf, closed_tab: bool },
+    Folder(PathBuf),
     /// The address field, at this byte of its text.
     Address(usize),
     /// The Recycle Bin, which takes the files as Delete sends them.
     Bin,
     /// A launcher, its `.desktop` file at `path`, whose program opens the files.
-    App { path: PathBuf, app: Box<reprisefs::apps::AppEntry> },
+    App {
+        path: PathBuf,
+        app: Box<reprisefs::apps::AppEntry>,
+    },
 }
 
 /// How long a drop menu waits for the keyboard (the raise it asked for, or its grab) before the
@@ -184,9 +186,6 @@ pub struct Facts {
     /// Every file sits on the folder's file system.
     pub on_device: bool,
     pub in_place: bool,
-    /// No such path on disk. Only a closed tab's folder is asked ([`Explorer::stale_tab`]): a
-    /// folder inside a compressed folder is never a path on disk.
-    pub gone: bool,
 }
 
 /// The most [`Facts`] reads a drag keeps out at once: a drag over dead mounts holds this many
@@ -897,9 +896,7 @@ impl Explorer {
             let path = self.items.get(i)?.path.clone();
             return Some(LandedOn::App { path, app: Box::new(app.clone()) });
         }
-        let closed_tab = matches!(over, Target::Tab(i) if i != self.tabs.strip.open);
-        let dir = self.target_dir(&over)?;
-        Some(LandedOn::Folder { dir, closed_tab })
+        self.target_dir(&over).map(LandedOn::Folder)
     }
 
     /// Lights the segment of crumb `i` as the drop's target, or none; true when that changed.
@@ -1039,9 +1036,7 @@ impl Explorer {
         ctx: &Ctx,
     ) -> Option<Accept> {
         let files = paths.unwrap_or(&[]);
-        let dir = over
-            .and_then(|t| self.target_dir(&t))
-            .filter(|d| !self.stale_tab(over, files, d, ctx))?;
+        let dir = self.target_dir(&over?)?;
         if self.zip_into(&dir).is_some() {
             // A zip takes copies of files only.
             return (offered.files && !paths.is_some_and(<[_]>::is_empty))
@@ -1076,18 +1071,18 @@ impl Explorer {
             ),
             false => (action, source),
         };
-        let (dir, closed_tab) = match on {
+        let dir = match on {
             LandedOn::Address(at) => return self.address_drop(&data, at, action, ctx),
             LandedOn::Bin => return self.bin_drop(data, asks, ctx),
             LandedOn::App { path, app } => return self.app_drop(data, &path, &app, asks, ctx),
-            LandedOn::Folder { dir, closed_tab } => (dir, closed_tab),
+            LandedOn::Folder(dir) => dir,
         };
         let (paths, links) = split_drop(data);
         if paths.is_empty() && links.is_empty() && !own {
             return self.drop_brought_nothing(ctx).and(nothing(asks));
         }
         // The files may be known only now, so the folder picked at the landing is checked again.
-        if !self.takes_drop(&paths, &dir) || closed_tab && self.gone(&dir, ctx) {
+        if !self.takes_drop(&paths, &dir) {
             return nothing(asks);
         }
         let links = if source.copy { links } else { Vec::new() };
@@ -1392,30 +1387,10 @@ impl Explorer {
         let read = self.read_job(ctx, move || Facts {
             on_device: all_on_device(&p, &d),
             in_place: lands_in_place(&p, &d),
-            gone: !d.exists(),
         });
         let facts = read.as_ref().ok().copied();
         self.drop_facts.push(FactsRead { paths: paths.to_vec(), dir: dir.to_path_buf(), read });
         facts
-    }
-
-    /// Whether `over` is a closed tab whose folder `dir` was renamed or deleted since it was
-    /// shown; the other targets are listed from disk.
-    fn stale_tab(
-        &mut self,
-        over: Option<Target>,
-        paths: &[PathBuf],
-        dir: &Path,
-        ctx: &Ctx,
-    ) -> bool {
-        matches!(over, Some(Target::Tab(i)) if i != self.tabs.strip.open)
-            && self.facts(paths, dir, ctx).is_some_and(|f| f.gone)
-    }
-
-    /// Whether folder `dir` is gone, read afresh; not when the read outlasts the listing wait.
-    fn gone(&self, dir: &Path, ctx: &Ctx) -> bool {
-        let dir = dir.to_path_buf();
-        matches!(self.read_job(ctx, move || !dir.exists()), Ok(true))
     }
 
     pub(crate) fn drag_target(
