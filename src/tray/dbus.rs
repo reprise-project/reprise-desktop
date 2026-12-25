@@ -1010,7 +1010,7 @@ impl Loop {
     /// For a [`HOSTED`] name. Once nobody holds one of ours any more, every name is asked for again.
     async fn hosted_moved(&mut self, name: &'static str, old_owner: &str, new_owner: &str) {
         if new_owner.is_empty() {
-            if self.taken.remove(name) {
+            if self.taken.contains(name) {
                 self.retake_names().await;
             }
         } else if self.conn.unique_name().is_some_and(|u| u.as_str() == old_owner) {
@@ -1387,6 +1387,8 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
             }
         }
     }
+    // No notification program replaces a holder, so with ours there a restarted one would end.
+    taken.remove(NOTIFY_NAME);
     let own_watcher = !taken.contains(WATCHER_NAME);
     if kept.defers {
         // [`TrayCommand::RetakeNames`] tells when the other session is over.

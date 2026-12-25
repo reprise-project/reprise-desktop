@@ -213,7 +213,11 @@ async fn read_item(
     ];
     if errors.iter().all(Option::is_some) {
         log::warn!("tray: {bus}{path} answered none of Title/IconName/IconPixmap/Menu");
-        let late = |e: &Refused| matches!(e, Refused::Bus(e) if reprisebus::error::timed_out(e));
+        // Our own limit alone: a program may send `NoReply` itself, at once and each time.
+        let late = |e: &Refused| match e {
+            Refused::Bus(zbus::Error::InputOutput(e)) => e.kind() == std::io::ErrorKind::TimedOut,
+            _ => false,
+        };
         return Err(match errors.into_iter().flatten().any(late) {
             true => NoItem::Silent,
             false => NoItem::NotServed,
