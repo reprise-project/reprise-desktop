@@ -368,7 +368,6 @@ fn read(nv12: &frame::Video) -> Result<Read, EncodeError> {
     let Some(&[cb, cr]) = nv12.data(1).get(at..at + 2) else {
         return Err(EncodeError("a chroma plane short of the test frame".into()));
     };
-    log::debug!("the pattern's right edge converts to Cb {cb}, Cr {cr}");
     Ok(match i32::from(cr) - i32::from(cb) >= 32 {
         true => Read::Right,
         false => Read::Off,
@@ -393,7 +392,7 @@ fn reads_right(
         let nv12 = download(&filter(&mut graph, &input)?)?;
         match read(&nv12)? {
             Read::Right => return Ok(swap),
-            Read::Off => log::debug!("the pattern reads off with the swap {swap}"),
+            Read::Off => {}
             Read::Levels(x, y, got) if linear => {
                 return Err(Failure::Wrong(EncodeError(format!(
                     "the LINEAR test frame converts with its levels off the pattern's: luma \
