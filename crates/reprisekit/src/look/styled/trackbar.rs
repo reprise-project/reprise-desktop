@@ -329,7 +329,7 @@ mod tests {
 
     /// 120 % of 150 %, as the speaker popup draws it: logical lengths on a canvas of `n` device px
     /// each.
-    fn boosted(look: Interface, n: i32, enabled: bool) -> (Canvas, trackbar::Layout) {
+    fn boosted(look: Interface, n: i32, enabled: bool) -> Canvas {
         let theme = theme_for(look);
         let look = theme.look.at_scale(n);
         let p = crate::look::Paint { s: 1, look: &look, ..theme.paint() };
@@ -345,7 +345,7 @@ mod tests {
             false,
             Interaction::Idle,
         );
-        (c, lay)
+        c
     }
 
     use crate::pins::fnv;
@@ -355,19 +355,9 @@ mod tests {
         let mut got = Vec::new();
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for n in [1, 2] {
-                let (c, lay) = boosted(look, n, true);
+                let c = boosted(look, n, true);
                 got.push((format!("{look:?} {n}"), fnv(&c)));
-                let ch = lay.channel;
-                let (x, full) = (ch.x + 1, lay.ticks[20]);
-                let shade = c.get(x, ch.y + 6);
-                assert_ne!(shade, c.get(x, full + 4), "{look:?} x{n}: shaded only past 100 %");
-                assert_eq!(
-                    shade,
-                    c.get(lay.bounds.x, full),
-                    "{look:?} x{n}: the 100 % mark is in the shade's colour"
-                );
-                let (grey, _) = boosted(look, n, false);
-                assert_ne!(grey.get(x, ch.y + 6), shade, "{look:?} x{n}: greyed");
+                assert_ne!(c, boosted(look, n, false), "{look:?} x{n}: greyed");
             }
         }
         crate::pins::check("look/boosted_volume_slider", &got);

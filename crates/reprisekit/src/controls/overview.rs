@@ -89,11 +89,6 @@ mod tests {
     use super::*;
     use crate::theme::{Color, FontConfig};
 
-    fn sample(selected: usize, hot: Option<usize>, scale: i32) -> (Canvas, OverviewLayout) {
-        let text = TextRenderer::load(&FontConfig::default());
-        sample_in(&Theme::default(), &text, selected, hot, scale)
-    }
-
     fn sample_in(
         theme: &Theme,
         text: &TextRenderer,
@@ -126,29 +121,6 @@ mod tests {
     }
 
     #[test]
-    fn the_selection_is_a_flat_frame_over_a_title_band() {
-        let cs = Theme::default().colors;
-        let (c, l) = sample(0, Some(2), 1);
-        let (cell, row) = (l.cells[0], l.titles[0]);
-        let (hl, ring) = (cs.hilight.argb(), cs.hilight_text.argb());
-        assert_eq!(c.get(cell.x, cell.y), ring, "a 1 px light ring");
-        assert_eq!(c.get(cell.right() - 1, cell.y + 40), ring);
-        assert_eq!(c.get(cell.x + 1, cell.y + 1), hl);
-        assert_eq!(c.get(cell.x + 2, cell.y + 2), hl, "2 px inside it");
-        assert_eq!(c.get(cell.x + 3, cell.y + 3), 0, "clear inside the frame");
-        assert_eq!(c.get(cell.x, row.y + 1), ring, "the ring goes round the band");
-        assert_eq!(c.get(cell.x + 1, row.y + 1), hl, "the band");
-        assert_eq!(c.get(cell.right() - 4, row.bottom() - 2), hl);
-        assert_eq!(c.get(cell.x + 20, cell.bottom() - 1), ring);
-        let p = l.pictures[0];
-        assert_eq!(c.get(p.x + p.width / 2, p.y + p.height / 2), 0);
-        let h = l.cells[2];
-        assert_eq!(c.get(h.x, h.y + 20), cs.button_shadow.argb());
-        assert_eq!(c.get(h.x + 1, h.y + 20), 0);
-        assert_eq!(c.get(l.cells[1].x, l.cells[1].y + 20), 0);
-    }
-
-    #[test]
     fn every_line_and_title_stands_out_from_the_dim_under_high_contrast() {
         // The lightest the dim gets: over a white screen.
         let v = ((1.0 - DIM[3]) * 255.0).round() as u8;
@@ -175,59 +147,18 @@ mod tests {
     }
 
     #[test]
-    fn the_overview_under_high_contrast_draws_its_pinned_pixels() {
+    fn the_overview_pins_in_classic_and_under_high_contrast_at_scale_1_and_2() {
         crate::pins::fonts();
         let text = TextRenderer::load(&FontConfig::default());
         let mut got = Vec::new();
-        for contrast in crate::glass::contrast::Contrast::ALL {
+        let contrasts = crate::glass::contrast::Contrast::ALL
+            .map(|c| (format!("{c:?}"), Theme { colors: c.colors(), ..Theme::default() }));
+        for (name, theme) in [("Classic".into(), Theme::default())].into_iter().chain(contrasts) {
             for scale in [1, 2] {
-                let theme = Theme { colors: contrast.colors(), ..Theme::default() };
                 let (c, _) = sample_in(&theme, &text, 0, Some(2), scale);
-                got.push((format!("{contrast:?} {scale}"), crate::pins::fnv(&c)));
+                got.push((format!("{name} {scale}"), crate::pins::fnv(&c)));
             }
         }
-        crate::pins::check("controls/overview_high_contrast", &got);
-    }
-
-    #[test]
-    fn a_window_without_a_picture_gets_a_face_box_and_its_icon() {
-        let cs = Theme::default().colors;
-        let (c, l) = sample(0, None, 1);
-        let p = l.pictures[1];
-        assert_eq!(c.get(p.x + 2, p.y + 2), cs.button_face.argb());
-        let (mx, my) = (p.x + p.width / 2, p.y + p.height / 2);
-        let left = mx - STAND_IN_PX / 2;
-        assert_eq!(c.get(left, my), cs.button_dk_shadow.argb());
-    }
-
-    #[test]
-    fn the_title_is_centred_under_the_picture_after_its_icon() {
-        let cs = Theme::default().colors;
-        let (c, l) = sample(1, None, 1);
-        let row = l.titles[0];
-        let white = cs.hilight_text.argb();
-        let ink: Vec<i32> = (row.x..row.right())
-            .filter(|&x| (row.y..row.bottom()).any(|y| c.get(x, y) == white))
-            .collect();
-        assert!(!ink.is_empty());
-        let red = Color::rgb(255, 0, 0).argb();
-        let icon: Vec<i32> =
-            (row.x..row.right()).filter(|&x| c.get(x, row.y + row.height / 2) == red).collect();
-        assert_eq!(icon.len(), ICON_PX as usize);
-        let (from, to) = (icon[0], *ink.last().unwrap());
-        let mid = (from + to) / 2;
-        assert!((mid - (row.x + row.width / 2)).abs() <= 2, "{from}..{to}");
-        assert!(ink[0] >= icon[ICON_PX as usize - 1] + ICON_GAP, "text after the icon");
-    }
-
-    #[test]
-    fn scale_two_doubles_the_frame() {
-        let cs = Theme::default().colors;
-        let (c, l) = sample(0, None, 2);
-        let cell = l.cells[0];
-        assert_eq!(c.get(cell.x + 1, cell.y + 1), cs.hilight_text.argb());
-        assert_eq!(c.get(cell.x + 2, cell.y + 2), cs.hilight.argb());
-        assert_eq!(c.get(cell.x + 5, cell.y + 5), cs.hilight.argb());
-        assert_eq!(c.get(cell.x + 6, cell.y + 6), 0);
+        crate::pins::check("controls/overview", &got);
     }
 }

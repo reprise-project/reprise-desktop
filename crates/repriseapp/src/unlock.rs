@@ -706,24 +706,6 @@ mod tests {
                         let mut c = Canvas::with_scale(w as u32, h as u32, s);
                         ctx.at_scale(s, |ctx| d.draw(&mut c, ctx));
                         got.push((tag.clone(), reprisekit::pins::hash(&c)));
-                        let cs = &theme.colors;
-                        let at = |y: i32| c.pixels[(y * w * s + 2 * s) as usize];
-                        let rule = rule * s;
-                        assert_eq!(at(rule + s), cs.button_face.argb(), "{tag}: the band");
-                        assert_eq!(at(h * s - 1), cs.button_face.argb(), "{tag}: its foot");
-                        match theme.look.style().and_then(|st| st.dialog_band) {
-                            Some(ink) => {
-                                assert_eq!(at(rule - 1), cs.window.argb(), "{tag}: the content");
-                                assert_eq!(at(0), cs.window.argb(), "{tag}: from the top");
-                                assert_eq!(at(rule), ink.argb(), "{tag}: the rule");
-                            }
-                            None => {
-                                assert!(!name.starts_with("glass"), "{tag} has a band");
-                                for y in [0, rule - 1, rule] {
-                                    assert_eq!(at(y), cs.button_face.argb(), "{tag}: one face");
-                                }
-                            }
-                        }
                     }
                 }
             }

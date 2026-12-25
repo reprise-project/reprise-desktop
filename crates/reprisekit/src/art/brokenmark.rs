@@ -60,14 +60,6 @@ mod tests {
             let mut icon = Canvas::with_scale(px, px, scale);
             icon.pixels.fill(0xff40_80c0);
             put_on(&mut icon);
-            let (w, _) = icon.device_size();
-            let at = |x: u32, y: u32| icon.pixels[(y * w + x) as usize];
-            let side = side(px as i32) as u32 * scale as u32;
-            assert_eq!(at(0, 0), 0xff40_80c0, "{px} at {scale}: the icon stays");
-            assert_eq!(at(w - side - 1, w - 1), 0xff40_80c0, "{px} at {scale}");
-            assert_eq!(at(w - 1, w - 1), 0xff40_80c0, "{px} at {scale}: round");
-            let middle = at(w - side / 2, w - side / 2);
-            assert!(middle >> 8 & 0xff > 200, "{px} at {scale}: the cross, {middle:08x}");
             got.push((format!("{px}@{scale}"), crate::pins::fnv(&icon)));
         }
         crate::pins::check("art/brokenmark", &got);

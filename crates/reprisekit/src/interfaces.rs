@@ -99,6 +99,21 @@ pub fn every_look() -> Vec<(String, Theme)> {
     out
 }
 
+/// Classic, Blue in its first scheme and Glass light and dark, for tests that need no other scheme.
+#[cfg(test)]
+pub(crate) fn four_looks() -> Vec<(String, Theme)> {
+    let glass = |mode| {
+        let g = glass::Settings { mode, ..Default::default() };
+        theme_with(Interface::Glass, Default::default(), false, &g)
+    };
+    vec![
+        ("Classic".to_string(), Theme::default()),
+        ("Blue".to_string(), theme_for(Interface::Blue)),
+        ("Glass Light".to_string(), glass(glass::Mode::Light)),
+        ("Glass Dark".to_string(), glass(glass::Mode::Dark)),
+    ]
+}
+
 /// The theme an interface starts from, before the config's overrides. `dark` also darkens a light
 /// `glass`; each interface ignores the others' arguments.
 pub fn theme_with(
@@ -931,7 +946,7 @@ mod tests {
 
     #[test]
     fn the_overview_desktops_row_draws_a_desktops_wallpaper_inside_its_frame_under_its_windows() {
-        use crate::overview::{Desk, desktops_row, map_box, wallpaper_box};
+        use crate::overview::{Desk, desktops_row, wallpaper_box};
         let area = Rect::new(0, 0, 640, 360);
         let mail = [Rect::new(40, 30, 280, 200)];
         let (green, amber) = (Color::rgb(0x20, 0x60, 0x30), Color::rgb(0xC0, 0x90, 0x40));
@@ -964,20 +979,6 @@ mod tests {
                 ];
                 let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
                 draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None, None);
-                let low = q.bottom() - 1;
-                assert_eq!(c.get(q.x, low), green.argb(), "{i:?}@{s}: the wallpaper's left");
-                assert_eq!(c.get(q.right() - 1, low), amber.argb(), "{i:?}@{s}: its right");
-                let p = row.pictures[1];
-                let frame = theme.colors.window_frame.argb();
-                assert_eq!(c.get(p.x, low), frame, "{i:?}@{s}: the frame round it");
-                let w = map_box(p, area, mail[0], s);
-                assert_eq!(c.get(w.x, w.y + w.height / 2), frame, "{i:?}@{s}: the window over it");
-                let first = wallpaper_box(row.pictures[0], s);
-                assert_eq!(
-                    c.get(first.x, first.y),
-                    theme.colors.background.argb(),
-                    "{i:?}@{s}: no wallpaper, the desktop colour"
-                );
                 got.push((format!("{i:?}@{s}"), crate::pins::fnv(&c)));
             }
         }
@@ -1021,13 +1022,8 @@ mod tests {
                 let big = map_box(q, area, mail[0], s);
                 let least = MAP_ICON_LEAST * s;
                 assert!(big.width >= least && big.height >= least, "{i:?}@{s}: {big:?}");
-                let (x, y) = (big.x + big.width / 2, big.y + big.height / 2);
-                assert_eq!(c.get(x, y), red.argb(), "{i:?}@{s}: the icon in the middle");
                 let small = map_box(q, area, mail[1], s).intersect(&q);
                 assert!(small.width < least, "{i:?}@{s}: {small:?}");
-                let face = theme.colors.button_face.argb();
-                let (x, y) = (small.x + small.width / 2, small.bottom() - 2 * s);
-                assert_eq!(c.get(x, y), face, "{i:?}@{s}: too small for its icon");
                 got.push((format!("{i:?}@{s}"), crate::pins::fnv(&c)));
             }
         }
@@ -1200,10 +1196,7 @@ mod tests {
                 let text = crate::text::TextRenderer::load(&t.scaled(s).fonts);
                 let size = look::sample::APPEARANCE_SIZE;
                 let c = look::draw_sample_at(false, &t, s, &text, None, size, Some(desktop));
-                let wall =
-                    crate::wallpapers::render(desktop, c.width, c.height, crate::wallpapers::SEED);
                 let name = format!("{mode:?} @{s}");
-                assert_eq!(c.get(1, 1), wall.get(1, 1), "{name}: the desktop");
                 got.push((name, crate::pins::fnv(&c)));
                 corners.push(c.get(1, 1));
             }

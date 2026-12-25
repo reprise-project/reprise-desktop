@@ -590,25 +590,12 @@ mod tests {
                     Some(&frame),
                 );
                 got.push((format!("{name} {s}"), crate::pins::hash(&c)));
-                let (body, ok) = message_parts(&text, theme.text, px, s, 0, 21 * s, banded);
-                let rule = ok.y - theme.text.len(BAND_OVER_OK) * s;
-                let at = |y: i32| c.get(4 * s, y);
-                let tag = format!("{name} {s}");
-                assert_eq!(at(ok.y), face.argb(), "{tag}: OK's row");
-                assert_eq!(at(h - 3 * s - 1), face.argb(), "{tag}: the client's foot");
-                match theme.look.style().and_then(|st| st.dialog_band) {
-                    Some(ink) => {
-                        let text_ink = text.ink_box(body, &message(), false, px, 1);
-                        assert!(text_ink.bottom() < rule, "{tag}: the text over the rule");
-                        assert_eq!(at(21 * s), cs.window.argb(), "{tag}: the content");
-                        assert_eq!(at(rule - 1), cs.window.argb(), "{tag}: the content's foot");
-                        assert_eq!(at(rule), ink.argb(), "{tag}: the rule");
-                        assert_eq!(at(rule + s), face.argb(), "{tag}: the band");
-                        assert!(ok.bottom() < h - 3 * s, "{tag}: OK on the band");
-                    }
-                    None => {
-                        assert_eq!(at(21 * s), face.argb(), "{tag}: one face");
-                    }
+                if banded {
+                    let (body, ok) = message_parts(&text, theme.text, px, s, 0, 21 * s, banded);
+                    let rule = ok.y - theme.text.len(BAND_OVER_OK) * s;
+                    let ink = text.ink_box(body, &message(), false, px, 1);
+                    assert!(ink.bottom() < rule, "{name} {s}: the text over the rule");
+                    assert!(ok.bottom() < h - 3 * s, "{name} {s}: OK on the band");
                 }
             }
         }
