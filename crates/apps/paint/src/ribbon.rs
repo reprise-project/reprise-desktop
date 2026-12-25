@@ -524,8 +524,7 @@ impl Paint {
         };
         let grabbed = self.held.is_some()
             || self.sizing.is_some()
-            || self.hscroll.holding()
-            || self.vscroll.holding()
+            || self.scroll.holding()
             || self.zoom_thumb == reprisekit::pointer::Interaction::Pressed;
         if grabbed {
             return (None, false);

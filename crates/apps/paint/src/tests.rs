@@ -751,7 +751,7 @@ fn a_zoom_key_in_the_fonts_bar_zooms_by_the_main_windows_size() {
         let size = ctx.size;
         p.event(win, key(sym, true), &mut ctx);
         assert_eq!(ctx.size, size);
-        (p.zoom, p.hscroll.top, p.vscroll.top)
+        (p.zoom, p.scroll.across.top, p.scroll.down.top)
     };
     for (sym, from) in [(0x31, "fit"), (keysym::KP_ADD, "in")] {
         assert_eq!(zoomed(FONTS, sym), zoomed(MAIN, sym), "{from}");
@@ -1108,6 +1108,21 @@ fn a_sizing_drag_resting_past_the_view_scrolls_it_and_grows_the_picture_past_the
     );
     p.event(MAIN, release(edge + 10, y, BTN_LEFT), &mut ctx);
     assert_eq!(p.doc.img.w, grown);
+}
+
+#[test]
+fn the_wheel_scrolls_down_and_leaves_a_picture_that_is_only_too_wide() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    let mut turned = |h| {
+        p.doc.img = Bitmap::new(2000, h, WHITE);
+        let Rect { x, y, .. } = p.lay(&ctx).view;
+        p.event(MAIN, Event::Pointer(PointerInput::Scroll { x, y, rows: 1 }), &mut ctx);
+        p.scroll.offset()
+    };
+    assert_eq!(turned(40), (0, 0));
+    let (across, down) = turned(1600);
+    assert!(across == 0 && down > 0, "{across} across, {down} down");
 }
 
 #[test]
@@ -2829,7 +2844,7 @@ fn a_text_caret_out_of_view_blinks_in_one_px_and_keeps_the_candidates_in_view() 
     let mut p = typing(&mut ctx, Zoom::times(8));
     assert!(caret_of(&mut p, &ctx).is_some_and(|r| r.height > 1));
     let shown = composing(&mut p, &ctx, "", 0).take_spot().expect("a spot");
-    p.vscroll.top = 1500;
+    p.scroll.down.top = 1500;
     p.hold_scroll(&ctx);
     let v = p.lay(&ctx).view;
     let one = Rect::new(v.x, v.y, 1, 1);
@@ -2837,7 +2852,7 @@ fn a_text_caret_out_of_view_blinks_in_one_px_and_keeps_the_candidates_in_view() 
     let away = composing(&mut p, &ctx, "", 0).take_spot().expect("a spot");
     assert_eq!(away.caret.intersect(&v), away.caret, "{away:?}");
     assert_eq!(away.field, shown.field, "scrolling ends no composing");
-    p.vscroll.top = 0;
+    p.scroll.down.top = 0;
     p.commit_text();
     assert_eq!(caret_of(&mut p, &ctx), None, "no text box");
     assert_eq!(composing(&mut p, &ctx, "", 0).take_spot(), None);
@@ -4425,7 +4440,7 @@ fn the_pencil_lands_on_the_picture_px_under_the_pointer_at_every_scale_and_zoom(
                 p.grid = false;
                 at_output(&mut p, d, &mut ctx);
                 p.zoom = Zoom::times(zoom);
-                (p.hscroll.top, p.vscroll.top) = scroll;
+                (p.scroll.across.top, p.scroll.down.top) = scroll;
                 pick(&mut p, &mut ctx, Tool::Pencil);
                 let l = p.lay(&ctx);
                 assert_eq!(l.origin, (l.view.x + 4 - scroll.0, l.view.y + 4 - scroll.1));
@@ -4514,7 +4529,7 @@ fn a_scale_change_keeps_the_picture_px_at_the_views_corner() {
             let mut p = Paint::new(None);
             p.doc.img = Bitmap::new(2000, 1500, WHITE);
             at_output(&mut p, from, &mut ctx);
-            (p.hscroll.top, p.vscroll.top) = (300, 200);
+            (p.scroll.across.top, p.scroll.down.top) = (300, 200);
             let corner = |p: &Paint, ctx: &Ctx| {
                 let l = p.lay(ctx);
                 l.map.picture_at((f64::from(l.view.x), f64::from(l.view.y)))
@@ -4643,8 +4658,8 @@ fn at_150_percent_a_paste_lands_on_the_first_picture_px_the_layer_shows() {
         let mut p = Paint::new(None);
         p.doc.img = Bitmap::new(2000, 1500, WHITE);
         at_output(&mut p, 1.5, &mut ctx);
-        p.hscroll.top = 100 + off;
-        p.vscroll.top = 100 + off;
+        p.scroll.across.top = 100 + off;
+        p.scroll.down.top = 100 + off;
         p.event(MAIN, Event::PastedImage(png.clone()), &mut ctx);
         let l = p.lay(&ctx);
         let dv = l.view.scaled_by(1.5);
@@ -4759,7 +4774,7 @@ fn under_glass_the_ribbon_stands_in_for_the_menu_bar_tool_box_and_colour_box() {
     assert_eq!((l.tools.width, l.colors.height), (0, 0));
     assert_eq!((l.view.x, l.view.y), (0, r.bottom()));
     let status = l.status.unwrap();
-    assert_eq!(l.view.bottom(), status.y - l.hbar.map_or(0, |b| b.height));
+    assert_eq!(l.view.bottom(), status.y - l.bars.hbar.map_or(0, |b| b.height));
 }
 
 #[test]
@@ -4888,14 +4903,14 @@ fn at_the_smallest_window_switching_tabs_keeps_the_ribbon_height_and_the_picture
     p.sync_ribbon(&ctx, Some(1));
     let home = p.lay(&ctx);
     let tabs = ribbon_layout(&p, &ctx).tabs;
-    let scroll = (p.hscroll.top, p.vscroll.top);
+    let scroll = (p.scroll.across.top, p.scroll.down.top);
     for i in [1, 0] {
         click(&mut p, &mut ctx, centre(tabs[i]), BTN_LEFT);
         assert_eq!(p.ribbon.current, i);
         let l = p.lay(&ctx);
         assert!(ribbon_layout(&p, &ctx).panel.is_none(), "tab {i}: no panel");
         assert_eq!((l.ribbon, l.view), (home.ribbon, home.view), "tab {i}");
-        assert_eq!((p.hscroll.top, p.vscroll.top), scroll, "tab {i}");
+        assert_eq!((p.scroll.across.top, p.scroll.down.top), scroll, "tab {i}");
     }
 }
 
@@ -5049,7 +5064,7 @@ fn a_photo_fits_the_window_and_zooms_on_from_there_by_the_steps() {
     p.doc.img = Bitmap::new(2400, 1800, WHITE);
     let bars = |p: &Paint, ctx: &Ctx| {
         let l = p.lay(ctx);
-        l.vbar.is_some() || l.hbar.is_some()
+        l.bars.bar.is_some() || l.bars.hbar.is_some()
     };
     assert!(bars(&p, &ctx));
     p.event(MAIN, key(0x31, true), &mut ctx);
@@ -5519,11 +5534,11 @@ fn the_colours_and_the_line_width_stay_through_open_new_a_scan_and_a_recovered_p
         ("recovered", &|p| p.recovered_answered(path.clone(), Some(0))),
     ];
     for (how, show) in shows {
-        p.hscroll.top = 9;
+        p.scroll.across.top = 9;
         show(&mut p);
         let kept = (p.doc.primary, p.doc.secondary, p.doc.opts.width);
         assert_eq!(kept, (RED, BLACK, 5), "{how}");
-        assert_eq!(p.hscroll.top, 0, "{how}");
+        assert_eq!(p.scroll.across.top, 0, "{how}");
     }
 }
 

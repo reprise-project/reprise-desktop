@@ -5,7 +5,6 @@ use crate::doc::{Effect, Ink, Mods};
 use crate::mapping::Zoom;
 use crate::view::{self, Options, options_of};
 use repriseapp::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KeyInput, PointerInput};
-use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::menubar::{Action, Key};
 use reprisekit::controls::multiedit::MultiKey;
 use reprisekit::controls::palette;
@@ -124,20 +123,8 @@ impl Paint {
             self.doc.tick();
             return Reply { redraw: true, tick: true, ..Reply::none() };
         }
-        let now = Instant::now();
-        let (h, v) = (self.hscroll.tick(now), self.vscroll.tick(now));
-        if let Some(to) = h {
-            self.hscroll.top = to;
-        }
-        if let Some(to) = v {
-            self.vscroll.top = to;
-        }
-        self.hold_scroll(ctx);
-        Reply {
-            redraw: h.is_some() || v.is_some(),
-            tick: self.hscroll.ticking() || self.vscroll.ticking(),
-            ..Reply::none()
-        }
+        let moved = self.scroll.tick(&self.lay(ctx).frame, Instant::now());
+        Reply { redraw: moved != (0, 0), tick: self.scroll.ticking(), ..Reply::none() }
     }
 
     pub(crate) fn key(&mut self, k: KeyInput, ctx: &Ctx) -> Reply {
@@ -388,7 +375,7 @@ impl Paint {
         if slider {
             self.zoom_thumb = Interaction::Idle;
         }
-        self.hscroll.release() | self.vscroll.release() | slider
+        self.scroll.release() | slider
     }
 
     /// The status bar's zoom slider, when the bar shows it.
@@ -494,11 +481,12 @@ impl Paint {
             let logical = (f64::from(v.abs()) / l.map.d).ceil() as i32 * v.signum();
             logical.clamp(-SIZING_STEP, SIZING_STEP)
         };
-        let before = (self.hscroll.top, self.vscroll.top);
-        self.hscroll.top += step(dx);
-        self.vscroll.top += step(dy);
-        self.hold_scroll(ctx);
-        if (self.hscroll.top, self.vscroll.top) == before {
+        let (left, top) = self.scroll.offset();
+        let moved = (
+            self.scroll.scroll_across(&l.frame, left + step(dx)),
+            self.scroll.scroll_to(&l.frame, top + step(dy)),
+        );
+        if moved == (0, 0) {
             return Reply::none();
         }
         let after = self.lay(ctx).map;
@@ -585,17 +573,12 @@ impl Paint {
                     }
                     return Reply::none();
                 }
-                if let Some((across, hit)) = self.bar_at(&l, x, y, ctx) {
+                if let Some(hit) = self.bar_at(&l, x, y, ctx) {
                     if button == BTN_LEFT {
-                        if across {
-                            self.hscroll.top = self.hscroll.press(hit, l.view.width);
-                        } else {
-                            self.vscroll.top = self.vscroll.press(hit, l.view.height);
-                        }
-                        self.hold_scroll(ctx);
+                        self.scroll.press(&l.frame, hit);
                         return Reply {
                             redraw: true,
-                            tick: self.hscroll.ticking() || self.vscroll.ticking(),
+                            tick: self.scroll.ticking(),
                             ..Reply::none()
                         };
                     }
@@ -676,31 +659,12 @@ impl Paint {
                 if self.sizing.is_some() {
                     return self.sizing_motion(x, y, ctx);
                 }
-                if self.hscroll.holding()
-                    && let Some(b) = l.hbar
-                {
-                    let parts = self.hbar_parts(b, &l, ctx);
-                    if let Some(to) =
-                        self.hscroll.drag(&parts, (x, y), l.view.width, self.extent().0)
-                    {
-                        self.hscroll.top = to;
-                    }
-                    return Reply::redraw();
-                }
-                if self.vscroll.holding()
-                    && let Some(b) = l.vbar
-                {
-                    let parts = self.vbar_parts(b, &l, ctx);
-                    if let Some(to) =
-                        self.vscroll.drag(&parts, (x, y), l.view.height, self.extent().1)
-                    {
-                        self.vscroll.top = to;
-                    }
+                let thumb_min = ctx.theme.controls().thumb_min;
+                if (self.scroll.drag(&l.frame, &l.bars, thumb_min, x, y)).is_some() {
                     return Reply::redraw();
                 }
                 let over = self.bar_at(&l, x, y, ctx);
-                let lit = self.hscroll.motion(over.filter(|o| o.0).map(|o| o.1))
-                    | self.vscroll.motion(over.filter(|o| !o.0).map(|o| o.1));
+                let lit = self.scroll.motion(over);
                 let tb = self.toolbox(1, ctx);
                 let hot = match toolbox::hit(&toolbox::layout(&tb, l.tools), x, y) {
                     Some(Hit::Tool(i)) => Some(i),
@@ -726,18 +690,19 @@ impl Paint {
                 if drew || moved || styled { Reply::redraw() } else { Reply::none() }
             }
             PointerInput::Scroll { rows, .. } => {
-                self.vscroll.top += rows * LINE_H;
-                self.hold_scroll(ctx);
+                // The wheel's own turn sideways is not for a picture that fits downwards.
+                if l.frame.range().1 > 0 {
+                    self.scroll.wheel(&l.frame, rows);
+                }
                 Reply::redraw()
             }
             PointerInput::ScrollAcross { cols, .. } => {
-                self.hscroll.top += cols * LINE_H;
-                self.hold_scroll(ctx);
+                self.scroll.wheel_across(&l.frame, cols);
                 Reply::redraw()
             }
             PointerInput::Leave => {
                 let title = self.bar.leave();
-                let bars = self.hscroll.leave() | self.vscroll.leave();
+                let bars = self.scroll.leave();
                 let hot = self.tool_hot.take().is_some();
                 let thumb = self.zoom_thumb == Interaction::Hot;
                 if thumb {
