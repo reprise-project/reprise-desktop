@@ -74,7 +74,7 @@ use crate::style::{
     CaptionTitle, GlassSpec, PanelSpec, Part, PartImage, SheetShape, State, TextSpec, TitleGlow,
     TrackMarks,
 };
-use crate::taskbar::{ClockBox, LabelledButton, OrbRise, StartMenuDock, TaskbarShape};
+use crate::taskbar::{LabelledButton, OrbRise, StartMenuDock, TaskbarShape};
 use crate::theme::{CaptionGroup, Color, ColorScheme, FontConfig, GroupPlace, Metrics};
 
 reprisexdg::names! {
@@ -1058,11 +1058,8 @@ fn taskbar_shape() -> TaskbarShape {
         start_gap: 5,
         well_full_height: true,
         well_lead: 8,
-        tray_gap: 4,
-        tray_low: false,
         side_tray_inset: 0,
         tray_arrow: None,
-        clock: ClockBox::CLASSIC,
         start_icon: 24,
         task_icon: 32,
         icon_button: Some(ICON_BUTTON),
@@ -1070,11 +1067,9 @@ fn taskbar_shape() -> TaskbarShape {
         show_desktop_width: Some(bar::STRIP_WIDTH),
         orb_rise: Some(ORB_RISE),
         two_line_clock: Some([17, 34]),
-        line_growth: 0,
-        icon_grow: 0,
-        text: crate::theme::TextUnits::ONE,
         start_menu: StartMenuDock::OnTop,
         labelled: LABELLED,
+        ..TaskbarShape::CLASSIC
     }
 }
 

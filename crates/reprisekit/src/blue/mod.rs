@@ -27,7 +27,7 @@ use crate::metrics::{ControlMetrics, StartMenuMetrics};
 use crate::raster::Insets;
 use crate::raster::Rect;
 use crate::style::{Part, PartImage, State, Style, TextSpec, TrackMarks};
-use crate::taskbar::{ClockBox, LabelledButton, StartMenuDock, TaskbarShape, TrayArrow};
+use crate::taskbar::{ClockBox, TaskbarShape, TrayArrow};
 use crate::theme::{Color, Metrics};
 use reprisexdg::mutex::lock;
 
@@ -303,7 +303,6 @@ fn controls(v: Tone) -> ControlMetrics {
         radio: 13,
         radio_x: -1,
         radio_label: 15,
-        check: 13,
         check_label: 16,
         check_wrap: 16,
         check_wrap_dy: -1,
@@ -311,18 +310,12 @@ fn controls(v: Tone) -> ControlMetrics {
         thumb_min: 10,
         combo_drop: 15,
         combo_gap: 3,
-        combo_row: 13,
-        list_row: 17,
         buddy_spin: 15,
         buddy_spin_inside: true,
         vtrack_thumb: 22,
         list_header: 20,
         header_arrow_end: 2,
-        header_arrow_over: false,
-        item_box: false,
         status_bar: 23,
-        flyout_border: 2,
-        clock_face: 0,
         task: controls::taskpane::metrics(v),
         bar: controls::explorerbar::metrics(),
         rebar: controls::rebar::metrics(v),
@@ -332,7 +325,7 @@ fn controls(v: Tone) -> ControlMetrics {
         places: controls::placesbar::metrics(),
         file_dlg_dy: -1,
         start_menu: start_menu_metrics(),
-        text: crate::theme::TextUnits::ONE,
+        ..ControlMetrics::CLASSIC
     }
 }
 
@@ -386,7 +379,6 @@ fn taskbar_shape() -> TaskbarShape {
     TaskbarShape {
         start: Rect::new(0, 0, 0, 30),
         button_top: 3,
-        button_bottom: 2,
         start_gap: 7,
         well_full_height: true,
         well_lead: 11,
@@ -403,17 +395,8 @@ fn taskbar_shape() -> TaskbarShape {
         }),
         clock: ClockBox { pad: 2, min_width: 48, right: 12 },
         start_icon: 18,
-        task_icon: crate::icon::ICON_SIZE,
-        icon_button: None,
         stack_room: 0,
-        show_desktop_width: None,
-        orb_rise: None,
-        two_line_clock: None,
-        line_growth: 0,
-        icon_grow: 0,
-        text: crate::theme::TextUnits::ONE,
-        start_menu: StartMenuDock::Into(4),
-        labelled: LabelledButton::CLASSIC,
+        ..TaskbarShape::CLASSIC
     }
 }
 
