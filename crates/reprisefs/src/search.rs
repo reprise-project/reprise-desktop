@@ -4,7 +4,7 @@
 //! folder. Both match each word of the text as a
 //! substring of the file name, in any order, or, when the text holds `*` or
 //! `?`, the whole text as a glob over the whole name ([`name_matches`]),
-//! ignoring case and accents unless the [`Filter`] asks. A letter that may
+//! ignoring case and accents. A letter that may
 //! carry accents makes the words regexes ([`pattern`]). fd takes them, its
 //! walk costing what it did. plocate first answers the literal words from its
 //! index; a [`Query::scan`] search then also scans its whole database with the
@@ -20,11 +20,8 @@
 //! most half of the limit before fd ran, and from a folder above home fd walks
 //! home first, as system files alone can fill either share.
 //!
-//! A [`Filter`] narrows hits by a date range, size, kind, a phrase in the file,
-//! hidden entries and the system's trees. Dates, sizes and kinds cost one `stat`
-//! per hit, only when named; [`terms`] reads them from a search's text. A phrase ([`holds`]) reads only regular files, only
-//! their first [`CONTENT_CAP`] bytes, and skips binaries (a NUL in the first
-//! block).
+//! A [`Filter`] narrows hits by the date changed, size, kind and hidden entries. The first three
+//! cost one `stat` per hit, only when named; [`terms`] reads them from a search's text.
 //!
 //! [`run`] blocks, so call it on a worker thread.
 
@@ -44,9 +41,6 @@ const PLOCATE_DB: &str = "/var/lib/plocate/plocate.db";
 const UPDATEDB_CONF: &str = "/etc/updatedb.conf";
 /// Longest wait for output before the budget and cancel flag are rechecked.
 const SLICE_MS: i32 = 20;
-/// How much of a file a phrase search reads.
-pub const CONTENT_CAP: u64 = 16 << 20;
-const BLOCK: usize = 64 << 10;
 
 pub mod terms;
 
@@ -65,76 +59,29 @@ const RUN_MEDIA: &str = "/run/media";
 /// home's items ([`crate::rights::Picked`]) treat it as hidden.
 pub(crate) const SNAP_DATA: &str = "snap";
 
-pub const SYSTEM_DIRS: [&str; 14] = [
-    "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/opt", "/proc", "/run", "/sbin", "/srv",
-    "/sys", "/usr", "/var",
-];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stamp {
-    Modified,
-    Created,
-    Accessed,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Filter {
-    /// The `Stamp` time lies in `from..=to` (epoch seconds); files lacking it are left out.
-    pub time: Option<(Stamp, i64, i64)>,
+    /// Epoch seconds, both ends in; files without a date are left out.
+    pub modified: Option<(i64, i64)>,
     /// Bytes, both ends in. Folders fail.
     pub size: Option<(u64, u64)>,
     pub kind: Option<terms::KindIs>,
     pub hidden: bool,
-    /// Match the name and `content` case-sensitively.
-    pub case_sensitive: bool,
-    /// A phrase the file must hold ([`holds`]); empty for any. Folders fail.
-    pub content: String,
-    /// Off leaves out [`SYSTEM_DIRS`] unless the search starts inside one.
-    pub system: bool,
-}
-
-impl Default for Filter {
-    fn default() -> Filter {
-        Filter {
-            time: None,
-            size: None,
-            kind: None,
-            hidden: false,
-            case_sensitive: false,
-            content: String::new(),
-            system: true,
-        }
-    }
 }
 
 impl Filter {
-    /// `times` are modified, created, accessed.
-    pub fn admits(&self, is_dir: bool, size: u64, times: [Option<i64>; 3]) -> bool {
+    fn admits(&self, is_dir: bool, size: u64, modified: Option<i64>) -> bool {
         if let Some((min, max)) = self.size
             && (is_dir || size < min || size > max)
         {
             return false;
         }
-        if let Some((stamp, from, to)) = self.time {
-            let t = match stamp {
-                Stamp::Modified => times[0],
-                Stamp::Created => times[1],
-                Stamp::Accessed => times[2],
-            };
-            if !t.is_some_and(|t| (from..=to).contains(&t)) {
-                return false;
-            }
-        }
-        true
-    }
-
-    fn reads_meta(&self) -> bool {
-        self.time.is_some() || self.size.is_some() || self.kind.is_some()
+        self.modified.is_none_or(|(from, to)| modified.is_some_and(|t| (from..=to).contains(&t)))
     }
 
     /// True also makes a search with an empty name run.
     pub fn narrows(&self) -> bool {
-        self.reads_meta() || !self.content.is_empty()
+        self.modified.is_some() || self.size.is_some() || self.kind.is_some()
     }
 }
 
@@ -250,7 +197,7 @@ enum Pattern {
     Regexes(Vec<String>),
 }
 
-/// Regexes only when a case-blind search has a letter that may carry accents.
+/// Regexes only when the search has a letter that may carry accents.
 fn pattern(q: &Query) -> Pattern {
     if is_name_glob(&q.text) {
         return Pattern::Glob(glob_of(&q.text));
@@ -264,7 +211,7 @@ fn pattern(q: &Query) -> Pattern {
                 .any(|&c| folds().letters.contains_key(&c) || own_letter_parts(c).is_some())
             && (0..letters.len()).all(|i| runs_at(&letters, i).next().is_none())
     };
-    match q.filter.case_sensitive || words.clone().all(plain) {
+    match words.clone().all(plain) {
         true => Pattern::Words(words.map(str::to_string).collect()),
         false => Pattern::Regexes(words.map(word_regex).collect()),
     }
@@ -404,10 +351,7 @@ fn plocate_argv(bin: &Path, q: &Query, scan: bool) -> Vec<OsString> {
     if !folder.as_encoded_bytes().ends_with(b"/") {
         folder.push("/");
     }
-    let mut v: Vec<OsString> = vec![bin.into(), "--null".into()];
-    if !q.filter.case_sensitive {
-        v.push("--ignore-case".into());
-    }
+    let mut v: Vec<OsString> = vec![bin.into(), "--null".into(), "--ignore-case".into()];
     // plocate takes a path that matches every pattern.
     match (pattern(q), scan) {
         (Pattern::Regexes(words), true) => {
@@ -471,7 +415,6 @@ fn home_below(q: &Query, mounts: &[u8]) -> Option<(PathBuf, PathBuf)> {
 /// fd's arguments; `mounts` is [`mounts`]'s table. Ignore files are not read, so a search inside a
 /// git checkout still finds its ignored files.
 fn fd_argv(bin: &Path, q: &Query, mounts: &[u8]) -> Vec<OsString> {
-    let case = if q.filter.case_sensitive { "--case-sensitive" } else { "--ignore-case" };
     // fd takes regexes by default.
     let (how, words) = match pattern(q) {
         Pattern::Glob(glob) => (Some("--glob"), vec![glob]),
@@ -483,7 +426,7 @@ fn fd_argv(bin: &Path, q: &Query, mounts: &[u8]) -> Vec<OsString> {
     let mut v: Vec<OsString> = vec![bin.into()];
     v.extend(how.map(OsString::from));
     v.extend([
-        case.into(),
+        "--ignore-case".into(),
         "--color".into(),
         "never".into(),
         "--absolute-path".into(),
@@ -512,18 +455,13 @@ fn fd_argv(bin: &Path, q: &Query, mounts: &[u8]) -> Vec<OsString> {
 }
 
 /// Whether a path a tool printed belongs in the answer: the name holds the text, the
-/// path is below the root within the depth, and hidden components and system
-/// trees pass the filter. plocate matches whole paths, so this is needed.
+/// path is below the root within the depth, and hidden components pass the filter. plocate
+/// matches whole paths, so this is needed.
 pub fn keep(q: &Query, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(&q.root) else {
         return false;
     };
-    let named = (path.file_name())
-        .is_some_and(|n| name_matches(&q.text, &n.to_string_lossy(), q.filter.case_sensitive));
-    if !named {
-        return false;
-    }
-    if !q.filter.system && in_system(path) && !in_system(&q.root) {
+    if !path.file_name().is_some_and(|n| name_matches(&q.text, &n.to_string_lossy())) {
         return false;
     }
     if pseudo_below(&q.root).any(|d| path.starts_with(d)) && !path.starts_with(RUN_MEDIA) {
@@ -636,94 +574,16 @@ fn fd_skips(root: &Path, mounts: &[u8]) -> Vec<PathBuf> {
     skips
 }
 
-fn in_system(path: &Path) -> bool {
-    SYSTEM_DIRS.iter().any(|d| path.starts_with(d))
-}
-
 /// Follows links. An unreadable entry fails.
 fn keep_meta(f: &Filter, path: &Path) -> bool {
-    if !f.reads_meta() {
+    if !f.narrows() {
         return true;
     }
     let Ok(m) = std::fs::metadata(path) else {
         return false;
     };
-    let secs = |t: std::io::Result<_>| t.ok().map(crate::listing::unix_secs);
-    f.admits(m.is_dir(), m.len(), [secs(m.modified()), secs(m.created()), secs(m.accessed())])
+    f.admits(m.is_dir(), m.len(), m.modified().ok().map(crate::listing::unix_secs))
         && f.kind.as_ref().is_none_or(|k| k.admits(path, &m))
-}
-
-/// O_NONBLOCK and O_NOCTTY keep a FIFO or a terminal from hanging the open.
-fn keep_content(f: &Filter, path: &Path, cancel: &AtomicBool) -> bool {
-    use std::os::unix::fs::OpenOptionsExt;
-    if f.content.is_empty() {
-        return true;
-    }
-    let Ok(file) = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(path)
-    else {
-        return false;
-    };
-    if !file.metadata().is_ok_and(|m| m.is_file()) {
-        return false;
-    }
-    holds(file.take(CONTENT_CAP), &f.content, f.case_sensitive, cancel)
-}
-
-/// False for a binary (a NUL in the first block) and for a read cancelled mid-way. Invalid UTF-8
-/// matches no letter.
-pub fn holds(
-    mut reader: impl Read,
-    phrase: &str,
-    case_sensitive: bool,
-    cancel: &AtomicBool,
-) -> bool {
-    let fold = |s: &str| {
-        if case_sensitive { s.to_string() } else { s.to_lowercase() }
-    };
-    let needle = fold(phrase);
-    if needle.is_empty() {
-        return true;
-    }
-    // `raw`: a character cut by the block end; `carry`: folded text a match could start in.
-    let mut raw: Vec<u8> = Vec::new();
-    let mut carry = String::new();
-    let mut buf = vec![0u8; BLOCK];
-    let mut first = true;
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return false;
-        }
-        let n = match reader.read(&mut buf) {
-            Ok(0) => return false,
-            Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => return false,
-        };
-        if std::mem::take(&mut first) && buf[..n].contains(&0) {
-            return false;
-        }
-        raw.extend_from_slice(&buf[..n]);
-        let whole = match std::str::from_utf8(&raw) {
-            Ok(_) => raw.len(),
-            Err(e) if e.error_len().is_none() => e.valid_up_to(),
-            Err(_) => raw.len(),
-        };
-        let rest = raw.split_off(whole);
-        carry.push_str(&fold(&String::from_utf8_lossy(&raw)));
-        raw = rest;
-        if carry.contains(&needle) {
-            return true;
-        }
-        // A later match starts in the last needle.len() - 1 bytes.
-        let mut keep = carry.len().saturating_sub(needle.len() - 1);
-        while !carry.is_char_boundary(keep) {
-            keep -= 1;
-        }
-        carry.drain(..keep);
-    }
 }
 
 /// Runs the search and returns the paths that pass [`keep`] and the filter,
@@ -811,7 +671,7 @@ fn run_engines(
 }
 
 /// The network mounts below the root whose own names match; the walks leave them out. A filter that
-/// reads metadata or content would have to ask the mount, so it finds none. A mount inside another
+/// reads metadata would have to ask the mount, so it finds none. A mount inside another
 /// is left out: its `.hidden` lists would be read off the outer mount, outside the watchdog.
 fn network_hits<'a>(
     q: &'a Query,
@@ -852,24 +712,22 @@ fn collect_where(
 ) -> Vec<PathBuf> {
     let (filter, root) = (q.filter.clone(), q.root.clone());
     let mut lists = std::collections::HashMap::new();
-    collect_with(cmd, q, cancel, move |path, stop| {
+    collect_with(cmd, q, cancel, move |path| {
         (stale.as_ref()).is_none_or(|away| {
             !away.iter().any(|m| path.starts_with(m)) && std::fs::symlink_metadata(path).is_ok()
         }) && (filter.hidden || !listed_below(&root, path, &mut lists))
             && keep_meta(&filter, path)
             && admit(path)
-            && keep_content(&filter, path, stop)
     })
 }
 
 /// `check` decides each path that passes [`keep`], in order on its own thread, so one blocked on a
-/// stalled network mount cannot hold the search past the budget or `cancel`. Its flag goes up when
-/// the search is over.
+/// stalled network mount cannot hold the search past the budget or `cancel`.
 fn collect_with(
     mut cmd: Command,
     q: &Query,
     cancel: &AtomicBool,
-    mut check: impl FnMut(&Path, &AtomicBool) -> bool + Send + 'static,
+    mut check: impl FnMut(&Path) -> bool + Send + 'static,
 ) -> Vec<PathBuf> {
     let started = Instant::now();
     // Only a live search reaps and kills the tool; a dialog process that exits mid-search takes
@@ -896,7 +754,7 @@ fn collect_with(
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            let ok = check(&path, &stop);
+            let ok = check(&path);
             if verdict.send((path, ok)).is_err() {
                 return;
             }
@@ -1514,7 +1372,7 @@ u@h:/ /home/u nfs rw 0 0
     }
 
     #[test]
-    fn a_name_search_finds_accented_names_from_bare_letters_unless_it_matches_case() {
+    fn a_name_search_finds_accented_names_from_bare_letters() {
         let matches = |re: &str, name: &str| regex::Regex::new(re).unwrap().is_match(name);
         let (fd, plocate, folder) = patterns("odegaard");
         assert_eq!(fd, plocate, "one pattern reads the same in both");
@@ -1528,12 +1386,6 @@ u@h:/ /home/u nfs rw 0 0
         assert!(!matches(&fd, "odegard2.txt"), "brackets are literal");
         let accented = Query { text: "odegaard".into(), ..q("/home/u", None) };
         assert!(keep(&accented, Path::new("/home/u/Ödegaard.txt")));
-        let mut query = Query { text: "Ödegaard".into(), ..q("/home/u", None) };
-        query.filter.case_sensitive = true;
-        let fd = fd_argv(Path::new("fd"), &query, b"");
-        assert_eq!(fd[1], "--fixed-strings");
-        assert_eq!(fd[fd.len() - 2], "Ödegaard");
-        assert!(!keep(&query, Path::new("/home/u/odegaard.txt")));
     }
 
     #[test]
@@ -1545,13 +1397,12 @@ u@h:/ /home/u nfs rw 0 0
         assert_eq!(fd[end - 2], word_regex("odegaard").as_str());
         let plocate = plocate_argv(Path::new("plocate"), &words, true);
         assert_eq!(plocate[6..], [word_regex("odegaard"), word_regex("2")].map(OsString::from));
-        let mut exact = Query { text: "Mrs 2".into(), ..q("/home/u", None) };
-        exact.filter.case_sensitive = true;
-        let fd = fd_argv(Path::new("fd"), &exact, b"");
+        let plain = Query { text: "한국 국한".into(), ..q("/home/u", None) };
+        let fd = fd_argv(Path::new("fd"), &plain, b"");
         assert_eq!(fd[1], "--fixed-strings");
-        assert_eq!(fd[fd.len() - 4..fd.len() - 1], ["--and=2", "--", "Mrs"]);
-        let plocate = plocate_argv(Path::new("plocate"), &exact, false);
-        assert_eq!(plocate[1..], ["--null", "--", "/home/u/", "Mrs", "2"].map(OsString::from));
+        assert_eq!(fd[fd.len() - 4..fd.len() - 1], ["--and=국한", "--", "한국"]);
+        let plocate = plocate_argv(Path::new("plocate"), &plain, false);
+        assert_eq!(plocate[3..], ["--", "/home/u/", "한국", "국한"].map(OsString::from));
         let gaard = Query { text: "gaard 2".into(), ..q("/home/u", None) };
         assert!(keep(&gaard, Path::new("/home/u/Letter to Mrs. Ödegaard number 2.txt")));
         assert!(keep(&gaard, Path::new("/home/u/Letter to Mrs. Ödegaard number 12.txt")));
@@ -1774,18 +1625,15 @@ u@h:/ /home/u nfs rw 0 0
     }
 
     #[test]
-    fn the_filter_asks_fd_for_case_and_hidden_entries() {
+    fn the_filter_asks_fd_for_hidden_entries() {
         let mut query = q("/home/u", None);
-        query.filter.case_sensitive = true;
         query.filter.hidden = true;
         let v = fd_argv(Path::new("fd"), &query, b"");
-        assert!(v.iter().any(|a| a == "--case-sensitive"));
-        assert!(!v.iter().any(|a| a == "--ignore-case"));
         assert!(v.iter().any(|a| a == "--hidden"));
         // Empty text drops the pattern, so the folder alone lists everything.
         query.text.clear();
         let v = plocate_argv(Path::new("plocate"), &query, false);
-        assert_eq!(v, ["plocate", "--null", "--", "/home/u/"].map(OsString::from));
+        assert_eq!(v[1..], ["--null", "--ignore-case", "--", "/home/u/"].map(OsString::from));
     }
 
     #[test]
@@ -1793,167 +1641,30 @@ u@h:/ /home/u nfs rw 0 0
         let mut query = q("/home/u", None);
         query.filter.hidden = true;
         assert!(keep(&query, Path::new("/home/u/.cache/notes")));
-        query.filter.case_sensitive = true;
-        assert!(!keep(&query, Path::new("/home/u/NOTES")));
-        assert!(keep(&query, Path::new("/home/u/notes")));
-
-        let mut root = q("/", None);
-        root.filter.system = false;
-        assert!(!keep(&root, Path::new("/usr/share/notes")));
-        assert!(keep(&root, Path::new("/home/u/notes")));
-        let mut usr = q("/usr", None);
-        usr.filter.system = false;
-        assert!(keep(&usr, Path::new("/usr/share/notes")));
+        assert!(keep(&query, Path::new("/home/u/NOTES")));
     }
 
     #[test]
-    fn admits_reads_the_chosen_time_and_the_size() {
-        let mut f = Filter { time: Some((Stamp::Created, 100, 200)), ..Filter::default() };
-        assert!(f.admits(false, 0, [Some(500), Some(150), None]));
-        assert!(!f.admits(false, 0, [Some(150), Some(500), None]));
-        assert!(!f.admits(false, 0, [Some(150), None, None]), "no birth time");
-        f.time = None;
-        f.size = Some((0, 100 * 1024 - 1));
-        assert!(f.admits(false, 4096, [None; 3]));
-        assert!(!f.admits(false, 100 * 1024, [None; 3]));
-        assert!(!f.admits(true, 0, [None; 3]), "a folder has no size");
-    }
-
-    #[test]
-    fn collect_keeps_the_files_that_hold_the_phrase() {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let root = dir.path();
-        std::fs::write(root.join("note-a"), "Meeting at NOON on Friday").expect("write");
-        std::fs::write(root.join("note-b"), "nothing here").expect("write");
-        std::fs::create_dir(root.join("note-noon")).expect("mkdir");
-        let mut query = q(&root.to_string_lossy(), None);
-        query.filter.content = "noon".into();
-        let script = format!(
-            "printf '%s\\0%s\\0%s\\0' {} {} {}",
-            root.join("note-a").display(),
-            root.join("note-b").display(),
-            root.join("note-noon").display()
-        );
-        let found = collect(sh(&script), &query, &AtomicBool::new(false));
-        assert_eq!(found, [root.join("note-a")]);
-        query.filter.case_sensitive = true;
-        let found = collect(sh(&script), &query, &AtomicBool::new(false));
-        assert!(found.is_empty(), "NOON is not noon with its case");
-    }
-
-    #[test]
-    fn holds_finds_a_phrase_across_blocks_and_in_any_case() {
-        let no = AtomicBool::new(false);
-        let mut text = vec![b'x'; BLOCK - 3];
-        text.extend_from_slice("Grüße, world".as_bytes());
-        assert!(holds(&text[..], "GRÜßE, W", false, &no), "across the block's end");
-        assert!(holds(&text[..], "Grüße", true, &no));
-        assert!(!holds(&text[..], "grüße", true, &no));
-        assert!(!holds(&text[..], "worlds", false, &no));
-        let mut cut = vec![b'x'; BLOCK - 1];
-        cut.extend_from_slice("é".as_bytes());
-        assert!(holds(&cut[..], "xé", false, &no));
-    }
-
-    #[test]
-    fn a_nul_in_the_first_block_marks_a_binary() {
-        let no = AtomicBool::new(false);
-        let mut bin = b"ELF\0".to_vec();
-        bin.extend_from_slice(b" noon");
-        assert!(!holds(&bin[..], "noon", false, &no));
-        let mut late = vec![b'x'; BLOCK];
-        late.extend_from_slice(b"\0 noon");
-        assert!(holds(&late[..], "noon", false, &no));
-    }
-
-    #[test]
-    fn a_phrase_past_the_cap_is_not_found() {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let path = dir.path().join("big-note");
-        let f = std::fs::File::create(&path).expect("create");
-        f.set_len(CONTENT_CAP).expect("grow");
-        drop(f);
-        let mut f = std::fs::OpenOptions::new().append(true).open(&path).expect("open");
-        std::io::Write::write_all(&mut f, b"noon").expect("write");
-        // The sparse start is NULs; make the first block text.
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(&path)
-            .and_then(|mut f| std::io::Write::write_all(&mut f, &vec![b'x'; BLOCK]))
-            .expect("write");
-        let filter = Filter { content: "noon".into(), ..Filter::default() };
-        assert!(!keep_content(&filter, &path, &AtomicBool::new(false)));
-        let filter = Filter { content: "xxx".into(), ..filter };
-        assert!(keep_content(&filter, &path, &AtomicBool::new(false)));
-    }
-
-    #[test]
-    fn a_cancelled_phrase_search_stops_reading() {
-        /// Blocks of `x` with the phrase in the third; cancels on the second read.
-        struct Slow<'a> {
-            reads: usize,
-            cancel: &'a AtomicBool,
-        }
-        impl Read for Slow<'_> {
-            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-                self.reads += 1;
-                if self.reads == 2 {
-                    self.cancel.store(true, Ordering::Relaxed);
-                }
-                buf.fill(b'x');
-                if self.reads == 3 {
-                    buf[..4].copy_from_slice(b"noon");
-                }
-                Ok(buf.len())
-            }
-        }
-        let cancel = AtomicBool::new(false);
-        let mut slow = Slow { reads: 0, cancel: &cancel };
-        assert!(!holds(&mut slow, "noon", false, &cancel));
-        assert_eq!(slow.reads, 2, "nothing is read after the cancel");
-
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let root = dir.path();
-        std::fs::write(root.join("note-a"), "noon").expect("write");
-        let mut query = q(&root.to_string_lossy(), None);
-        query.filter.content = "noon".into();
-        let script = format!("printf '%s\\0' {}; sleep 5", root.join("note-a").display());
-        let t = Instant::now();
-        let found = collect(sh(&script), &query, &AtomicBool::new(true));
-        assert!(found.is_empty());
-        assert!(t.elapsed() < Duration::from_secs(2));
-    }
-
-    #[test]
-    fn a_phrase_search_passes_over_a_fifo() {
-        let dir = tempfile::tempdir().expect("a temp dir");
-        let root = dir.path().to_path_buf();
-        crate::testfs::mkfifo(&root.join("note-pipe"));
-        std::fs::write(root.join("note-a"), "noon").expect("write");
-        let mut query = q(&root.to_string_lossy(), None);
-        query.filter.content = "noon".into();
-        let script = format!(
-            "printf '%s\\0%s\\0' {} {}",
-            root.join("note-pipe").display(),
-            root.join("note-a").display()
-        );
-        let found =
-            crate::testfs::within(move || collect(sh(&script), &query, &AtomicBool::new(false)));
-        assert_eq!(found, [root.join("note-a")]);
+    fn admits_reads_the_date_changed_and_the_size() {
+        let mut f = Filter { modified: Some((100, 200)), ..Filter::default() };
+        assert!(f.admits(false, 0, Some(150)));
+        assert!(!f.admits(false, 0, Some(500)));
+        assert!(!f.admits(false, 0, None));
+        (f.modified, f.size) = (None, Some((0, 100 * 1024 - 1)));
+        assert!(f.admits(false, 4096, None));
+        assert!(!f.admits(false, 100 * 1024, None));
+        assert!(!f.admits(true, 0, None), "a folder has no size");
     }
 
     #[test]
     fn a_cancel_ends_a_search_whose_check_blocks() {
         let cancel = Arc::new(AtomicBool::new(false));
         let (entered, blocked) = mpsc::channel();
-        let (flag_tx, flag) = mpsc::channel();
-        let check = move |path: &Path, stop: &AtomicBool| {
+        let (_held, gate) = mpsc::channel::<()>();
+        let check = move |path: &Path| {
             if path.ends_with("note-b") {
                 let _ = entered.send(());
-                while !stop.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                let _ = flag_tx.send(());
+                let _ = gate.recv();
             }
             true
         };
@@ -1971,16 +1682,6 @@ u@h:/ /home/u nfs rw 0 0
             )
         });
         assert_eq!(found, [PathBuf::from("/r/note-a")]);
-        flag.recv_timeout(Duration::from_secs(5))
-            .expect("the blocked check is told the search is over");
-    }
-
-    #[test]
-    fn a_phrase_narrows_an_empty_name() {
-        let mut f = Filter::default();
-        assert!(!f.narrows());
-        f.content = "noon".into();
-        assert!(f.narrows());
     }
 
     #[test]
@@ -1997,7 +1698,7 @@ u@h:/ /home/u nfs rw 0 0
             .and_then(|f| f.set_modified(when))
             .expect("set the time");
         let mut query = q(&dir.path().to_string_lossy(), None);
-        query.filter.time = Some((Stamp::Modified, 2_000_000, i64::MAX));
+        query.filter.modified = Some((2_000_000, i64::MAX));
         let script = format!("printf '%s\\0%s\\0' {} {}", old.display(), new.display());
         let found = collect(sh(&script), &query, &AtomicBool::new(false));
         assert_eq!(found, [new]);
@@ -2007,7 +1708,7 @@ u@h:/ /home/u nfs rw 0 0
             .open(&old)
             .and_then(|f| f.set_modified(std::time::UNIX_EPOCH - Duration::from_secs(1_000_000)))
             .expect("set the time");
-        query.filter.time = Some((Stamp::Modified, -2_000_000, -500_000));
+        query.filter.modified = Some((-2_000_000, -500_000));
         let found = collect(sh(&script), &query, &AtomicBool::new(false));
         assert_eq!(found, [old], "a file dated before 1970");
     }

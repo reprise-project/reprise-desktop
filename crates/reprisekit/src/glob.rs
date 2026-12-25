@@ -8,27 +8,15 @@ pub fn matches(pattern: &str, name: &str) -> bool {
     match_at(&p, &n, true)
 }
 
-/// Whether `name` is a hit for a search's `text`: a whole-name glob with literal brackets when it
-/// holds `*` or `?`, else a name holding each of its words in any order. Case-blind unless
-/// `case_sensitive`, and words then also accent-blind ([`names::fold`]).
-pub fn name_matches(text: &str, name: &str, case_sensitive: bool) -> bool {
+/// `text` is a glob over the whole name, its brackets literal, when it holds `*` or `?`, else words
+/// in any order. Case-blind, and words also accent-blind.
+pub fn name_matches(text: &str, name: &str) -> bool {
     if !is_name_glob(text) {
-        let mut words = text.split_whitespace();
-        return match case_sensitive {
-            true => words.all(|w| name.contains(w)),
-            false => {
-                let name = names::fold(name);
-                words.all(|w| name.contains(&names::fold(w)))
-            }
-        };
+        let name = names::fold(name);
+        return text.split_whitespace().all(|w| name.contains(&names::fold(w)));
     }
-    let lower = |s: &str| match case_sensitive {
-        true => s.to_string(),
-        false => s.to_lowercase(),
-    };
-    let (text, name) = (lower(text), lower(name));
-    let chars = |s: &str| s.chars().collect::<Vec<_>>();
-    match_at(&chars(&text), &chars(&name), false)
+    let lower = |s: &str| s.to_lowercase().chars().collect::<Vec<_>>();
+    match_at(&lower(text), &lower(name), false)
 }
 
 pub fn is_name_glob(text: &str) -> bool {
@@ -118,7 +106,7 @@ mod tests {
 
     #[test]
     fn a_star_or_question_mark_makes_a_search_a_glob_over_the_whole_name() {
-        let m = |text, name| name_matches(text, name, false);
+        let m = name_matches;
         assert!(m("*.txt", "Notes.TXT"));
         assert!(!m("*.txt", "notes.txt.bak"), "a glob matches the whole name");
         assert!(m(".txt", "notes.txt.bak"), "plain text is a substring");
@@ -131,8 +119,6 @@ mod tests {
         assert!(!m("*a", "ab"));
         assert!(m("a[1]*", "a[1].txt"), "brackets are literal");
         assert!(!m("[ab]*", "a.txt"), "brackets are no class");
-        assert!(!name_matches("*.txt", "N.TXT", true));
-        assert!(name_matches("*.TXT", "N.TXT", true));
         assert!(m("ä?", "Äb"));
     }
 
@@ -169,22 +155,18 @@ mod tests {
     }
 
     #[test]
-    fn a_substring_search_ignores_accents_unless_case_counts() {
+    fn a_substring_search_ignores_accents() {
         let name = "Letter to Mrs. Ödegaard number 2.txt";
-        assert!(name_matches("odegaard", name, false));
-        assert!(name_matches("ÖDEGÅRD", "odegard.txt", false));
-        assert!(!name_matches("odegaard", name, true));
-        assert!(name_matches("Ödegaard", name, true));
+        assert!(name_matches("odegaard", name));
+        assert!(name_matches("ÖDEGÅRD", "odegard.txt"));
     }
 
     #[test]
     fn a_substring_search_takes_each_word_in_any_order() {
         let name = "Letter to Mrs. Ödegaard number 12.txt";
-        assert!(name_matches("gaard 2", name, false));
-        assert!(name_matches("2  odegaard", name, false));
-        assert!(!name_matches("gaard 3", name, false));
-        assert!(name_matches("12 Mrs.", name, true));
-        assert!(!name_matches("12 mrs.", name, true));
+        assert!(name_matches("gaard 2", name));
+        assert!(name_matches("2  odegaard", name));
+        assert!(!name_matches("gaard 3", name));
     }
 
     #[test]

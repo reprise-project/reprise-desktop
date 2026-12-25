@@ -38,7 +38,7 @@ fn terms_between_name_words_leave_the_words_to_match_in_any_order() {
     assert_eq!(t.kinds, [Kind::Document]);
     assert_eq!(t.modified, Some(day(2026, 12, 16)));
     let letter = "Letter to Mrs. Ödegaard number 2.txt";
-    assert!(super::super::name_matches(&t.name, letter, false));
+    assert!(super::super::name_matches(&t.name, letter));
 }
 
 #[test]
