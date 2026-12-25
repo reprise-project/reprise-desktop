@@ -813,51 +813,33 @@ mod tests {
 
     #[test]
     fn a_tile_slot_under_the_windows_minimum_keeps_their_frames_and_the_undo() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 640, 520);
-        let b = h.map_toplevel(&mut c, "test.b", 640, 520);
-        for t in [a, b] {
-            c.side.shells[t.shell].toplevel.set_min_size(600, 500);
-            h.draw_self(&mut c, t, 0xff_ff_ff_ff);
+        for told in [true, false] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let mut c = h.connect();
+            let a = h.map_toplevel(&mut c, "test.a", 640, 520);
+            let b = h.map_toplevel(&mut c, "test.b", 640, 520);
+            for t in [a, b] {
+                if told {
+                    c.side.shells[t.shell].toplevel.set_min_size(600, 500);
+                    h.draw_self(&mut c, t, 0xff_ff_ff_ff);
+                } else {
+                    c.side.shells[t.shell].floor = (600, 500);
+                }
+            }
+            h.pointer_to(500.0, 400.0);
+            command(&mut h, &mut c, TaskbarCommand::TileVertical);
+            let puts: Vec<_> = (h.state.arranged.as_ref())
+                .map(|r| r.windows.iter().map(|p| (p.id, p.put)).collect())
+                .unwrap_or_default();
+            assert_eq!(puts.len(), 2);
+            for (id, put) in puts {
+                let w = h.state.win(id).expect("window");
+                assert!(w.client_w >= 600 && w.client_h >= 500, "told: {told}");
+                assert_eq!((w.x, w.y), put, "told: {told}");
+            }
+            assert_eq!(row(&mut h), Some(Undo::Tile), "told: {told}");
         }
-        h.pointer_to(500.0, 400.0);
-        command(&mut h, &mut c, TaskbarCommand::TileVertical);
-        let puts: Vec<(crate::window::WindowId, (i32, i32))> = (h.state.arranged.as_ref())
-            .map(|r| r.windows.iter().map(|p| (p.id, p.put)).collect())
-            .unwrap_or_default();
-        assert_eq!(puts.len(), 2);
-        for (id, put) in puts {
-            let w = h.state.win(id).expect("window");
-            assert!(w.client_w >= 600 && w.client_h >= 500, "within its minimum");
-            assert_eq!((w.x, w.y), put, "in its slot");
-        }
-        assert_eq!(row(&mut h), Some(Undo::Tile));
-    }
-
-    #[test]
-    fn a_window_drawing_larger_than_its_tile_slot_keeps_its_slot_and_the_undo() {
-        let mut h = Harness::new();
-        h.output("TEST-1", 1024, 768);
-        let mut c = h.connect();
-        let a = h.map_toplevel(&mut c, "test.a", 640, 520);
-        let b = h.map_toplevel(&mut c, "test.b", 640, 520);
-        for t in [a, b] {
-            c.side.shells[t.shell].floor = (600, 500);
-        }
-        h.pointer_to(500.0, 400.0);
-        command(&mut h, &mut c, TaskbarCommand::TileVertical);
-        let puts: Vec<(crate::window::WindowId, (i32, i32))> = (h.state.arranged.as_ref())
-            .map(|r| r.windows.iter().map(|p| (p.id, p.put)).collect())
-            .unwrap_or_default();
-        assert_eq!(puts.len(), 2);
-        for (id, put) in puts {
-            let w = h.state.win(id).expect("window");
-            assert!(w.client_w >= 600, "drawn at its own minimum");
-            assert_eq!((w.x, w.y), put, "in its slot");
-        }
-        assert_eq!(row(&mut h), Some(Undo::Tile));
     }
 
     #[test]

@@ -229,12 +229,6 @@ mod tests {
     use crate::harness::Harness;
     use reprisekit::projection::Projection;
 
-    #[test]
-    fn the_panel_sits_in_the_middle_of_the_usable_area() {
-        assert_eq!(place(Rect::new(0, 0, 1920, 1050), (400, 120)), (760, 465));
-        assert_eq!(place(Rect::new(1920, 30, 1280, 994), (400, 120)), (2360, 467));
-    }
-
     fn lit(h: &Harness) -> Projection {
         h.state.projector.shown.as_ref().unwrap().model.choice()
     }

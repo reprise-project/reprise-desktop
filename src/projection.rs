@@ -162,6 +162,11 @@ mod tests {
         assert_eq!(h.state.projection().0, Projection::Duplicate);
         assert_eq!(b.current_location(), a.current_location());
         assert_eq!(saved_places(&h), [(0, 0), (0, 0)]);
+        project(&mut h, Projection::Extend);
+        assert_eq!(h.state.projection().0, Projection::Extend);
+        assert_eq!((b.current_location().x, b.current_location().y), (1920, 0));
+        assert_eq!(h.state.own_outputs(), [a, b]);
+        assert_eq!(h.state.bars.len(), 2);
     }
 
     #[test]
@@ -174,17 +179,6 @@ mod tests {
         crate::backend::fake::idle(&mut h.state);
         assert_eq!(h.state.projection().0, Projection::Duplicate);
         assert!(!h.state.outputs_mgmt.holds());
-    }
-
-    #[test]
-    fn extend_after_duplicate_puts_the_displays_side_by_side_again() {
-        let (mut h, a, b) = pair((1920, 1080));
-        project(&mut h, Projection::Duplicate);
-        project(&mut h, Projection::Extend);
-        assert_eq!(h.state.projection().0, Projection::Extend);
-        assert_eq!((b.current_location().x, b.current_location().y), (1920, 0));
-        assert_eq!(h.state.own_outputs(), [a, b]);
-        assert_eq!(h.state.bars.len(), 2);
     }
 
     #[test]

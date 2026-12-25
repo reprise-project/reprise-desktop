@@ -1317,25 +1317,18 @@ mod tests {
     }
 
     #[test]
-    fn the_configured_mode_wins_over_the_preferred_one() {
-        let modes =
-            [mode(1024, 768, 60, true), mode(1920, 1080, 30, false), mode(1920, 1080, 60, false)];
-        assert_eq!(pick_mode(&modes, Some(&want(1920, 1080, Some(60)))), Some(2));
-        assert_eq!(pick_mode(&modes, Some(&want(1920, 1080, Some(29)))), Some(1));
-        assert_eq!(
-            pick_mode(&modes, Some(&want(1920, 1080, None))),
-            Some(2),
-            "no refresh asked takes the highest"
-        );
-    }
-
-    #[test]
     fn a_missing_mode_falls_back_to_the_preferred_then_the_first() {
         let modes = [mode(800, 600, 60, false), mode(1024, 768, 60, true)];
         assert_eq!(pick_mode(&modes, Some(&want(1920, 1080, None))), Some(1));
         assert_eq!(pick_mode(&modes, None), Some(1));
         assert_eq!(pick_mode(&modes[..1], None), Some(0));
         assert_eq!(pick_mode(&[], None), None);
+        let modes =
+            [mode(1024, 768, 60, true), mode(1920, 1080, 30, false), mode(1920, 1080, 60, false)];
+        for (refresh, picked) in [(Some(60), 2), (Some(29), 1), (None, 2)] {
+            let asked = want(1920, 1080, refresh);
+            assert_eq!(pick_mode(&modes, Some(&asked)), Some(picked), "{refresh:?} Hz");
+        }
     }
 
     #[test]

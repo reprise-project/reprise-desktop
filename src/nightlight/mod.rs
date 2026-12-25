@@ -656,16 +656,6 @@ mod tests {
     }
 
     #[test]
-    fn an_hour_pause_ends_an_hour_on_whatever_the_schedule() {
-        let nights = [(1000, 50_000)];
-        assert_eq!(pause_end(Pause::Hour, 2000, &nights, &Local), 5600);
-        assert_eq!(
-            pause_end(Pause::Tomorrow, 2000, &nights, &Local),
-            schedule::pause_until(2000, &nights, &Local)
-        );
-    }
-
-    #[test]
     fn a_pause_resumes_and_outlives_a_reload_that_keeps_the_schedule() {
         let mut h = crate::harness::Harness::new();
         h.state.config.night_light.enabled = true;

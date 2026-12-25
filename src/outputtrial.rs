@@ -748,7 +748,9 @@ mod tests {
         let plain = c.apply_mode("DP-1", 1280, 720);
         h.roundtrip(&mut c);
         assert_eq!(answered(&plain), Some("succeeded"), "an uncovered apply");
-        assert_eq!(width(&a), 1280);
+        assert!(saved(&mut h).contains("1280x720"));
+        h.run_for(1200);
+        assert_eq!(width(&a), 1280, "it stays");
     }
 
     #[test]
@@ -973,17 +975,6 @@ mod tests {
         h.run_for(500);
         assert_eq!(t.heard(), ["started"], "a trial of 0 s is held for 1 s");
         h.until("the trial runs out", |_| width(&a) == 1920);
-    }
-
-    #[test]
-    fn an_apply_with_no_trial_is_saved_and_stays() {
-        let (mut h, a, _, mut c) = two_heads();
-        let applied = c.apply_mode("DP-1", 1280, 720);
-        h.roundtrip(&mut c);
-        assert_eq!(answered(&applied), Some("succeeded"));
-        assert!(saved(&mut h).contains("1280x720"));
-        h.run_for(1200);
-        assert_eq!(width(&a), 1280);
     }
 
     #[test]
