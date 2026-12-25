@@ -30,7 +30,6 @@ mod urls;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::term::TermMode;
@@ -185,8 +184,6 @@ struct Terminal {
     order: Vec<WinId>,
     /// The compositor joins windows into caption tab groups (`repriseapp::tab_groups`).
     tab_groups: bool,
-    /// The last event's text and form theme, which the boxes are sized with.
-    forms: Option<(Rc<TextRenderer>, Theme)>,
     options: Option<Options>,
     options_on: WinId,
     /// With the window it searches and sits over.
@@ -370,7 +367,6 @@ impl Terminal {
             parked: Vec::new(),
             order: vec![MAIN],
             tab_groups: false,
-            forms: None,
             options: None,
             options_on: MAIN,
             find: None,
@@ -880,14 +876,11 @@ impl Terminal {
     }
 
     /// An event for box window `win` over window `root`.
-    fn confirm_event(&mut self, root: WinId, win: WinId, ev: Event) -> Reply {
+    fn confirm_event(&mut self, root: WinId, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
         if !self.enter(root) {
             return Reply::none();
         }
-        let Some((text, forms)) = &self.forms else {
-            return Reply::none();
-        };
-        match self.w.asks.event(win, &ev, text, forms) {
+        match self.w.asks.event(win, &ev, &ctx.text, &ctx.forms()) {
             Answer::None => Reply::none(),
             Answer::Redraw => Reply::redraw(),
             Answer::Closed(what, button) => {
@@ -1270,10 +1263,10 @@ impl App for Terminal {
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
-        let Some((_, forms)) = self.forms.as_ref().filter(|_| !self.closing) else {
+        if self.closing {
             return Vec::new();
-        };
-        let u = &forms.text;
+        }
+        let u = ctx.form_units();
         let mut out: Vec<Child> = self
             .order
             .iter()
@@ -1300,7 +1293,7 @@ impl App for Terminal {
                 ));
             }
             if o.font_box.is_some() {
-                out.push(repriseapp::fontdlg::child(FONT, *u));
+                out.push(repriseapp::fontdlg::child(FONT, u));
             }
             out.extend(o.told.child(ctx));
         }
@@ -1376,7 +1369,9 @@ impl App for Terminal {
             return;
         }
         if win == FIND {
-            self.draw_find(c, ctx);
+            if let Some((_, f)) = &self.find {
+                oneshot::draw_form(c, f, ctx);
+            }
             return;
         }
         if self.enter(win) {
@@ -1481,7 +1476,9 @@ impl repriseapp::Extended for Terminal {
             return;
         }
         if win == FIND {
-            self.access_find(tree, ctx);
+            if let Some((_, f)) = &self.find {
+                oneshot::access_form(f, tree, &ctx.text, ctx.form_units().px(ctx.base_px()));
+            }
             return;
         }
         if !self.enter(win) {
@@ -1519,11 +1516,8 @@ impl Terminal {
         if let Event::Handoff(handoff) = ev {
             return self.open_file(handoff);
         }
-        if !matches!(ev, Event::Wake) || self.forms.is_none() {
-            self.forms = Some((ctx.text.clone(), ctx.forms()));
-        }
         if let Some(root) = self.asker(win) {
-            return self.confirm_event(root, win, ev);
+            return self.confirm_event(root, win, ev, ctx);
         }
         if matches!(win, OPTIONS | PROFILE | FONT) {
             return self.options_event(win, ev, ctx);

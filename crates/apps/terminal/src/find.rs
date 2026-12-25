@@ -7,13 +7,11 @@ use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::Term;
 use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
 use repriseapp::keys::dialog_input;
-use repriseapp::oneshot::{self, MsgBox};
+use repriseapp::oneshot::MsgBox;
 use repriseapp::{Ctx, Event, Reply};
-use reprisekit::access::Tree;
 use reprisekit::controls::finddlg::{self, FindFields};
 use reprisekit::controls::form;
 
-use reprisekit::raster::Canvas;
 use reprisekit::tr;
 
 use crate::{Asking, FIND, Terminal};
@@ -221,22 +219,6 @@ impl Terminal {
             }
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
-        }
-    }
-
-    pub(crate) fn draw_find(&self, c: &mut Canvas, ctx: &Ctx) {
-        let Some((_, f)) = &self.find else {
-            return;
-        };
-        let forms = ctx.forms();
-        let paint = forms.paint();
-        c.fill_rect(c.bounds(), forms.colors.button_face);
-        form::draw(c, &ctx.text, &paint, f, true, forms.fonts.size_px);
-    }
-
-    pub(crate) fn access_find(&self, tree: &mut Tree, ctx: &Ctx) {
-        if let Some((_, f)) = &self.find {
-            oneshot::access_form(f, tree, &ctx.text, ctx.forms().fonts.size_px);
         }
     }
 }
