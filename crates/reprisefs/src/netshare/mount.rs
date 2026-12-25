@@ -236,7 +236,7 @@ struct Talk<'a> {
     addr: &'a Address,
     /// The address's password, else the Secret Service's for the server, until it is tried.
     stored: Option<Credentials>,
-    /// What the person typed last, or a stored login that is to be kept again.
+    /// What the person typed last.
     typed: Option<Credentials>,
     /// Password requests answered so far, a guest login aside.
     asked: usize,
@@ -370,7 +370,6 @@ impl Talk<'_> {
         }
         if let Some(s) = self.stored.take() {
             self.asked += 1;
-            self.typed = s.remember.then(|| s.clone());
             return Some(Reply::Login(s));
         }
         // What the person typed is offered again after a wrong password: gvfs would offer the
@@ -526,19 +525,13 @@ fn stored(
 ) -> Option<Credentials> {
     let attrs = addr.secret_attributes();
     let query: HashMap<&str, &str> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    // Earlier logins were kept under the server's name with its capitals.
-    let mut capitals = query.clone();
-    capitals.insert("server", &addr.host);
-    let mut queries = vec![query, capitals];
-    queries.dedup();
-    let found = secrets.lookup(&queries, |kept| addr.takes_login(kept), stop)?;
+    let found = secrets.lookup(&query, |kept| addr.takes_login(kept), stop)?;
     let get = |k: &str| found.attributes.get(k).cloned().unwrap_or_default();
     Some(Credentials {
         user: get("user"),
         domain: get("domain"),
         password: found.secret,
-        // One kept with capitals is kept again in small letters, for the address of its shares.
-        remember: found.attributes.get("server") != attrs.get("server"),
+        remember: false,
     })
 }
 
@@ -830,8 +823,6 @@ mod tests {
         let on_port = |server: &str, port: &str| kept("sftp", server, &[("port", port)]);
         let work = &[("domain", "WORK")];
         let logins = vec![
-            (kept("smb", "DiskStation.local", &[]), "with capitals", 1),
-            (kept("smb", "BOX", &[]), "with capitals", 1),
             (kept("smb", "box", &[]), "in small letters", 1),
             (kept("smb", "office", &[]), "saved first", 1),
             (kept("smb", "office", work), "saved last", 2),
@@ -841,7 +832,6 @@ mod tests {
         ];
         let (secrets, _, _service) = keyring(&bus, logins);
         for (address, password) in [
-            ("smb://DiskStation.local/photos", Some("with capitals")),
             ("smb://BOX/photos", Some("in small letters")),
             ("smb://box/photos", Some("in small letters")),
             ("smb://other/photos", None),
@@ -852,8 +842,6 @@ mod tests {
         ] {
             let addr = Address::parse(address).unwrap();
             let found = stored(&secrets, &addr, std::future::pending());
-            let again = found.as_ref().is_some_and(|c| c.remember);
-            assert_eq!(again, password == Some("with capitals"), "{address}");
             let found = found.map(|c| c.password.to_string());
             assert_eq!(found.as_deref(), password, "{address}");
         }
@@ -1006,12 +994,6 @@ mod tests {
             "the stored password was turned down: {posted:?}"
         );
         assert!(talk.typed.is_some_and(|c| !c.remember));
-
-        let kept_again = Credentials { remember: true, ..creds("alice", "kept") };
-        let mut talk = self::talk(&addr, Some(kept_again));
-        let inputs = vec![ask(false), In::Mount(Event::Done(Ok(())))];
-        assert_eq!(conversation(&mut talk, inputs).0, Ok(()));
-        assert!(talk.typed.is_some_and(|c| c.remember));
     }
 
     #[test]
