@@ -254,32 +254,39 @@ thread_local! {
     pub(super) static TABLE_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// `/proc/self/mounts` held open with the mount points last read from it.
-static HELD: Mutex<Option<(std::fs::File, Arc<[PathBuf]>)>> = Mutex::new(None);
+/// `/proc/self/mountinfo` held open, with its text and the mount points last read from it.
+static HELD: Mutex<Option<(std::fs::File, Arc<[u8]>, Arc<[PathBuf]>)>> = Mutex::new(None);
 
-/// Every mount point in `/proc/self/mounts`; none when it cannot be read. The table is read again
-/// only once the kernel flags a mount or unmount on the file held open, so it is never stale.
-pub(crate) fn mount_points() -> Arc<[PathBuf]> {
+/// Read again once the kernel flags a mount or unmount. The rename of a folder over a mount point
+/// goes unflagged, so what needs that path as it is now reads the file itself.
+fn held_table() -> Option<(Arc<[u8]>, Arc<[PathBuf]>)> {
     let mut held = HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((file, points)) = held.as_ref()
+    if let Some((file, info, points)) = held.as_ref()
         && !table_changed(file)
     {
-        return points.clone();
+        return Some((info.clone(), points.clone()));
     }
     let file = match held.take() {
-        Some((file, _)) => Ok(file),
-        None => std::fs::File::open("/proc/self/mounts"),
+        Some((file, ..)) => file,
+        None => std::fs::File::open("/proc/self/mountinfo").ok()?,
     };
-    let Ok(file) = file else {
-        return Arc::from([]);
-    };
-    let Ok(bytes) = read_from_start(&file) else {
-        return Arc::from([]);
-    };
-    let points: Arc<[PathBuf]> =
-        crate::places::mount_table(&bytes).into_iter().map(|(p, _)| p).collect();
-    *held = Some((file, points.clone()));
-    points
+    let info: Arc<[u8]> = read_from_start(&file).ok()?.into();
+    let points: Arc<[PathBuf]> = (info.split(|&b| b == b'\n'))
+        .filter_map(|line| line.split(|&b| b == b' ').nth(4))
+        .map(crate::places::mount_path)
+        .collect();
+    *held = Some((file, info.clone(), points.clone()));
+    Some((info, points))
+}
+
+/// Every mount point; none when the table cannot be read.
+pub fn mount_points() -> Arc<[PathBuf]> {
+    held_table().map_or_else(|| Arc::from([]), |(_, points)| points)
+}
+
+/// None when the table cannot be read, which is not a table without mounts.
+pub(super) fn mountinfo() -> Option<Arc<[u8]>> {
+    Some(held_table()?.0)
 }
 
 /// Whether the mount table changed since the last poll of `file` (or its open). Each poll clears

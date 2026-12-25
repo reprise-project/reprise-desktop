@@ -47,9 +47,10 @@ pub(crate) use fileio::{
 pub(crate) use left::ByReason;
 pub use left::{Left, LeftOut, Reason, Stayed, Told, Why, on_a_line};
 pub use mounts::{
-    Drive, file_system_of, is_mount_point, mount_root, refuse_holding_mount, refuse_mount_point,
+    Drive, file_system_of, is_mount_point, mount_points, mount_root, refuse_holding_mount,
+    refuse_mount_point,
 };
-pub(crate) use mounts::{crosses_mounts, mount_points, mount_root_error, mounted_at};
+pub(crate) use mounts::{crosses_mounts, mount_root_error, mounted_at};
 pub(crate) use parts::{Part, collect_left, settle_left};
 pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;
