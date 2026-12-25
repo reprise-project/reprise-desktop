@@ -48,9 +48,6 @@ const FRONT_SOCKET: &str = "reprise-login-rdp.socket";
 /// The socket's port, as `[remote_desktop] port`; system.control holds settings made over the
 /// manager's bus API.
 const FRONT_PORT_DROP_IN: &str = "/etc/systemd/system.control/reprise-login-rdp.socket.d/port.conf";
-/// The pause between two reads of the port; one read of `/proc/net/tcp` can miss a listener
-/// while others open and close.
-const REREAD_PAUSE: Duration = Duration::from_millis(100);
 /// How long a job on the front's units may take before it is reported unfinished.
 const JOB_WAIT: Duration = Duration::from_secs(30);
 
@@ -119,8 +116,6 @@ pub trait Session {
 )]
 pub trait SystemdUnit {
     #[zbus(property)]
-    fn active_state(&self) -> zbus::Result<String>;
-    #[zbus(property)]
     fn need_daemon_reload(&self) -> zbus::Result<bool>;
 }
 
@@ -177,13 +172,6 @@ pub(crate) enum UnitJob {
     Stop,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct UnitState {
-    pub active: bool,
-    /// Its unit files changed on disk since systemd last loaded them.
-    pub need_reload: bool,
-}
-
 /// The systemd manager calls a [`FrontUnit`] is made of; a fake stands in for tests.
 pub(crate) trait Units {
     async fn reload(&self) -> zbus::Result<()>;
@@ -193,39 +181,21 @@ pub(crate) trait Units {
     async fn disable(&self, unit: &str) -> zbus::Result<bool>;
     /// Clears `unit`'s failed state and its start limit's count.
     async fn reset_failed(&self, unit: &str) -> zbus::Result<()>;
-    async fn state(&self, unit: &str) -> zbus::Result<UnitState>;
-    /// Whether systemd holds a socket listening on TCP `port`.
-    async fn listening(&self, port: u16) -> io::Result<bool>;
+    /// Whether `unit`'s files changed on disk since systemd last loaded them.
+    async fn need_reload(&self, unit: &str) -> zbus::Result<bool>;
     /// Runs `job` on `unit` to its end; a job that ends other than "done" is an error.
     async fn run(&self, job: UnitJob, unit: &str) -> zbus::Result<()>;
 }
 
-/// One change at a time, in order, so a Stop never runs between the calls of a Start. After each
-/// daemon-reload sent on `reloads` while remote logins are on, a socket the reload left without its
-/// port is restarted with the front. The task ends when the queue closes.
+/// One change at a time, in order, so a Stop never runs between the calls of a Start. The task ends
+/// when the queue closes.
 pub(crate) fn apply_front_units<U: Units + 'static>(
     units: U,
     drop_in: PathBuf,
-    mut reloads: mpsc::UnboundedReceiver<()>,
 ) -> (mpsc::UnboundedSender<FrontUnit>, JoinHandle<()>) {
     let (tx, mut rx) = mpsc::unbounded_channel::<FrontUnit>();
     let task = tokio::task::spawn_local(async move {
-        let mut on = None;
-        loop {
-            let unit = tokio::select! {
-                unit = rx.recv() => match unit {
-                    Some(unit) => unit,
-                    None => break,
-                },
-                Some(()) = reloads.recv() => match on {
-                    Some(port) if socket_unheld(&units, port).await => FrontUnit::Start { port },
-                    _ => continue,
-                },
-            };
-            on = match unit {
-                FrontUnit::Start { port } => Some(port),
-                FrontUnit::Stop => None,
-            };
+        while let Some(unit) = rx.recv().await {
             if let Err(e) = apply(&units, &drop_in, unit).await {
                 log::error!("{unit:?} of {FRONT_UNIT}: {e}");
             }
@@ -280,8 +250,8 @@ async fn apply(units: &impl Units, drop_in: &Path, unit: FrontUnit) -> Result<()
     }
 }
 
-/// Has [`FRONT_SOCKET`] hold `port` from boot on, restarting it when the port `moved` or systemd
-/// holds no socket on it. Clears both units' failures first and loads unit files changed on disk.
+/// Has [`FRONT_SOCKET`] hold `port` from boot on, restarting it when the port `moved`. Clears both
+/// units' failures first and loads unit files changed on disk.
 async fn hold(units: &impl Units, port: u16, moved: bool) -> Result<(), String> {
     for unit in [FRONT_SOCKET, FRONT_UNIT] {
         if let Err(e) = units.reset_failed(unit).await {
@@ -289,52 +259,20 @@ async fn hold(units: &impl Units, port: u16, moved: bool) -> Result<(), String> 
         }
     }
     let enabled = (units.enable(FRONT_SOCKET).await).map_err(|e| format!("{FRONT_SOCKET}: {e}"))?;
-    let socket = units.state(FRONT_SOCKET).await;
-    let front = units.state(FRONT_UNIT).await;
-    let stale = [&socket, &front].iter().any(|s| s.as_ref().is_ok_and(|s| s.need_reload));
+    let mut stale = false;
+    for unit in [FRONT_SOCKET, FRONT_UNIT] {
+        stale |= units.need_reload(unit).await.unwrap_or(false);
+    }
     if moved || enabled || stale {
         (units.reload().await).map_err(|e| format!("reloading systemd: {e}"))?;
     }
-    // A reload that finds a running socket's unit changed can leave it holding no fds, and the
-    // front then fails to its start limit. A restart stops the front too (Requires=), and the
-    // Start after this one brings it back.
-    let deaf = !moved && socket.is_ok_and(|s| s.active) && unheld(units, port).await;
-    if deaf {
-        log::warn!("{FRONT_SOCKET} is active but holds no socket on port {port}; restarting it");
-    }
-    let job = if moved || deaf { UnitJob::Restart } else { UnitJob::Start };
+    // A restart stops the front too (Requires=), and the Start after this one brings it back.
+    let job = if moved { UnitJob::Restart } else { UnitJob::Start };
     (units.run(job, FRONT_SOCKET).await).map_err(|e| {
         format!(
             "{FRONT_SOCKET}: {e}; if another program holds port {port}, `journalctl -u {FRONT_SOCKET}` says so"
         )
     })
-}
-
-/// Whether systemd holds no socket on `port` in two reads [`REREAD_PAUSE`] apart; a failed
-/// read counts as held.
-async fn unheld(units: &impl Units, port: u16) -> bool {
-    let unheld = async || (units.listening(port).await).is_ok_and(|held| !held);
-    unheld().await && {
-        tokio::time::sleep(REREAD_PAUSE).await;
-        unheld().await
-    }
-}
-
-async fn socket_unheld(units: &impl Units, port: u16) -> bool {
-    (units.state(FRONT_SOCKET).await).is_ok_and(|s| s.active) && unheld(units, port).await
-}
-
-/// The inodes of the sockets listening on `port` in `table`, a `/proc/net/tcp` or `tcp6`.
-fn listening_inodes(table: &str, port: u16) -> Vec<u64> {
-    const LISTEN: &str = "0A";
-    let port = format!(":{port:04X}");
-    (table.lines().skip(1))
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            let (local, state, inode) = (fields.get(1)?, fields.get(3)?, fields.get(9)?);
-            (local.ends_with(&port) && *state == LISTEN).then(|| inode.parse().ok())?
-        })
-        .collect()
 }
 
 fn no_such_unit(e: &zbus::Error) -> bool {
@@ -474,14 +412,6 @@ impl Logind {
         SystemdProxy::new(&self.conn).await
     }
 
-    async fn systemd_signals(
-        &self,
-        member: &'static str,
-    ) -> BoxStream<'static, reprisebus::Signal> {
-        let on = On::signal(SYSTEMD1_PATH, SYSTEMD1_MANAGER, member);
-        reprisebus::signals(&self.conn, SYSTEMD1, &[on]).await
-    }
-
     /// The id of each session logind removes, from logind's own broadcasts.
     pub async fn session_removals(&self) -> zbus::Result<BoxStream<'static, String>> {
         let on = On::signal(LOGIN1_PATH, LOGIN1_MANAGER, "SessionRemoved");
@@ -491,37 +421,7 @@ impl Logind {
 
     /// Applied in order by [`apply_front_units`].
     pub fn front_units(&self) -> mpsc::UnboundedSender<FrontUnit> {
-        let (reloaded, reloads) = mpsc::unbounded_channel();
-        tokio::task::spawn_local(self.clone().send_reloads(reloaded));
-        apply_front_units(self.clone(), PathBuf::from(FRONT_PORT_DROP_IN), reloads).0
-    }
-
-    /// Sends on `reloaded` each time systemd finishes a daemon-reload.
-    async fn send_reloads(self, reloaded: mpsc::UnboundedSender<()>) {
-        let followed = async {
-            let systemd = self.systemd().await?;
-            let mut reloading = self.systemd_signals("Reloading").await;
-            // The call drains `reloading`, whose queue would otherwise fill and stall the
-            // connection; a reload done meanwhile is sent after it.
-            let subscribe =
-                reprisebus::while_reading(&mut reloading, systemd.subscribe(), reload_done);
-            let Some((subscribe, done)) = subscribe.await else {
-                return Ok(());
-            };
-            subscribed(subscribe)?;
-            if done {
-                let _ = reloaded.send(());
-            }
-            while let Some(signal) = reloading.next().await {
-                if reload_done(&signal) {
-                    let _ = reloaded.send(());
-                }
-            }
-            zbus::Result::Ok(())
-        };
-        if let Err(e) = followed.await {
-            log::warn!("following systemd's reloads: {e}");
-        }
+        apply_front_units(self.clone(), PathBuf::from(FRONT_PORT_DROP_IN)).0
     }
 
     /// Held until the fd is dropped.
@@ -723,14 +623,6 @@ fn removed_id(sig: &reprisebus::Signal) -> Option<String> {
     Some(id)
 }
 
-/// Whether `sig` is systemd's `Reloading(false)`, sent once a daemon-reload is done.
-fn reload_done(sig: &reprisebus::Signal) -> bool {
-    let reprisebus::Signal::Message(msg) = sig else {
-        return false;
-    };
-    msg.body().deserialize::<bool>().is_ok_and(|active| !active)
-}
-
 fn job_removed(sig: &reprisebus::Signal) -> Option<(OwnedObjectPath, String, String)> {
     let reprisebus::Signal::Message(msg) = sig else {
         return None;
@@ -784,49 +676,22 @@ impl Units for Logind {
         self.systemd().await?.reset_failed_unit(unit).await
     }
 
-    async fn state(&self, unit: &str) -> zbus::Result<UnitState> {
+    async fn need_reload(&self, unit: &str) -> zbus::Result<bool> {
         let path = self.systemd().await?.load_unit(unit).await?;
-        let unit = SystemdUnitProxy::builder(&self.conn)
+        SystemdUnitProxy::builder(&self.conn)
             .path(path)
             .cache_properties(CacheProperties::No)
             .build()
-            .await?;
-        Ok(UnitState {
-            active: unit.active_state().await? == "active",
-            need_reload: unit.need_daemon_reload().await?,
-        })
-    }
-
-    async fn listening(&self, port: u16) -> io::Result<bool> {
-        let mut inodes = Vec::new();
-        for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
-            match std::fs::read_to_string(table) {
-                Ok(text) => inodes.extend(listening_inodes(&text, port)),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
-            }
-        }
-        if inodes.is_empty() {
-            return Ok(false);
-        }
-        for fd in std::fs::read_dir("/proc/1/fd")? {
-            let Ok(link) = std::fs::read_link(fd?.path()) else {
-                continue;
-            };
-            let inode = (link.to_str())
-                .and_then(|l| l.strip_prefix("socket:[")?.strip_suffix(']'))
-                .and_then(|i| i.parse::<u64>().ok());
-            if inode.is_some_and(|i| inodes.contains(&i)) {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+            .await?
+            .need_daemon_reload()
+            .await
     }
 
     async fn run(&self, job: UnitJob, unit: &str) -> zbus::Result<()> {
         let systemd = self.systemd().await?;
         // Taken before the job is queued, so its removal can't come first.
-        let mut removed = self.systemd_signals("JobRemoved").await;
+        let on = On::signal(SYSTEMD1_PATH, SYSTEMD1_MANAGER, "JobRemoved");
+        let mut removed = reprisebus::signals(&self.conn, SYSTEMD1, &[on]).await;
         let queue = async {
             subscribed(systemd.subscribe().await)?;
             match job {
@@ -934,15 +799,8 @@ mod tests {
         /// Unit files changed since the last reload, which `systemctl` would warn about.
         stale: bool,
         reloads: usize,
-        /// The socket is active but holds no fds, so the front starts without its port.
-        deaf: bool,
         /// Units past their start limit, which refuse a start until reset.
         limited: std::collections::BTreeSet<&'static str>,
-        /// Whether systemd listens on the port can't be read.
-        listening_unknown: bool,
-        /// Reads of the port that miss systemd's socket, as a read of the table during churn can.
-        missed_reads: usize,
-        reads: usize,
     }
 
     impl FakeUnits {
@@ -961,7 +819,7 @@ mod tests {
             if unit == FRONT_UNIT && fake.port_held && !fake.active.contains(FRONT_SOCKET) {
                 return Err(zbus::Error::Failure("Start ended dependency".into()));
             }
-            if fake.limited.contains(unit) || (unit == FRONT_UNIT && fake.deaf) {
+            if fake.limited.contains(unit) {
                 return Err(zbus::Error::Failure("Start ended failed".into()));
             }
             fake.active.insert(FRONT_SOCKET);
@@ -1005,23 +863,9 @@ mod tests {
             Ok(())
         }
 
-        async fn state(&self, unit: &str) -> zbus::Result<UnitState> {
-            let unit = self.unit(unit)?;
-            let fake = self.0.borrow();
-            Ok(UnitState { active: fake.active.contains(unit), need_reload: fake.stale })
-        }
-
-        async fn listening(&self, _port: u16) -> io::Result<bool> {
-            let mut fake = self.0.borrow_mut();
-            fake.reads += 1;
-            if fake.listening_unknown {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-            if fake.missed_reads > 0 {
-                fake.missed_reads -= 1;
-                return Ok(false);
-            }
-            Ok(fake.active.contains(FRONT_SOCKET) && !fake.deaf)
+        async fn need_reload(&self, unit: &str) -> zbus::Result<bool> {
+            self.unit(unit)?;
+            Ok(self.0.borrow().stale)
         }
 
         async fn run(&self, job: UnitJob, unit: &str) -> zbus::Result<()> {
@@ -1034,7 +878,6 @@ mod tests {
                     fake.active.remove(unit);
                     if unit == FRONT_SOCKET {
                         fake.active.remove(FRONT_UNIT);
-                        fake.deaf = false;
                     }
                     drop(fake);
                     self.start(unit)
@@ -1061,8 +904,7 @@ mod tests {
         let applied = units.clone();
         tokio::task::LocalSet::new()
             .run_until(async move {
-                let (_reloaded, reloads) = mpsc::unbounded_channel();
-                let (tx, task) = apply_front_units(applied, dir.path().join("port.conf"), reloads);
+                let (tx, task) = apply_front_units(applied, dir.path().join("port.conf"));
                 tx.send(FrontUnit::Start { port: 3390 }).unwrap();
                 tx.send(FrontUnit::Stop).unwrap();
                 drop(tx);
@@ -1078,52 +920,6 @@ mod tests {
         assert_eq!(fake.jobs.last(), Some(&(UnitJob::Stop, FRONT_SOCKET)));
         assert!(!fake.enabled, "the socket is disabled");
         assert!(fake.active.is_empty(), "{:?} still run", fake.active);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_daemon_reload_that_leaves_the_socket_without_its_port_restarts_it_while_remote_logins_are_on()
-     {
-        let dir = tempfile::tempdir().unwrap();
-        let units = FakeUnits::default();
-        let applied = units.clone();
-        let settle = || tokio::time::sleep(Duration::from_secs(1));
-        tokio::task::LocalSet::new()
-            .run_until(async move {
-                let (reloaded, reloads) = mpsc::unbounded_channel();
-                let (tx, _task) = apply_front_units(applied, dir.path().join("port.conf"), reloads);
-                tx.send(FrontUnit::Start { port: 3389 }).unwrap();
-                settle().await;
-                units.0.borrow_mut().jobs.clear();
-                reloaded.send(()).unwrap();
-                settle().await;
-                assert!(units.0.borrow().jobs.is_empty(), "a socket on its port is left alone");
-
-                units.0.borrow_mut().deaf = true;
-                reloaded.send(()).unwrap();
-                settle().await;
-                {
-                    let fake = units.0.borrow();
-                    assert!(!fake.deaf, "the socket holds its port again");
-                    assert_eq!(
-                        fake.jobs,
-                        [(UnitJob::Restart, FRONT_SOCKET), (UnitJob::Start, FRONT_UNIT)]
-                    );
-                    assert_eq!(fake.active.len(), 2, "{:?}", fake.active);
-                }
-
-                tx.send(FrontUnit::Stop).unwrap();
-                settle().await;
-                {
-                    let mut fake = units.0.borrow_mut();
-                    fake.active.insert(FRONT_SOCKET);
-                    fake.deaf = true;
-                    fake.jobs.clear();
-                }
-                reloaded.send(()).unwrap();
-                settle().await;
-                assert!(units.0.borrow().jobs.is_empty(), "remote logins are off");
-            })
-            .await;
     }
 
     #[tokio::test]
@@ -1195,7 +991,6 @@ mod tests {
             fake.enabled = true;
             fake.stale = true;
             fake.active.insert(FRONT_SOCKET);
-            fake.deaf = true;
             fake.limited.insert(FRONT_UNIT);
         }
         let on = FrontUnit::Start { port: 3389 };
@@ -1203,14 +998,12 @@ mod tests {
         let fake = units.0.borrow();
         assert!(!fake.stale, "the changed unit files are loaded");
         assert!(fake.limited.is_empty(), "the start limit is reset");
-        assert!(!fake.deaf, "the socket holds its port again");
-        assert!(fake.jobs.contains(&(UnitJob::Restart, FRONT_SOCKET)));
         assert_eq!(fake.active.len(), 2, "{:?}", fake.active);
     }
 
     #[tokio::test]
     async fn a_start_leaves_a_socket_holding_its_port_alone() {
-        for (unknown, front) in [(false, false), (true, false), (false, true)] {
+        for front in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let drop_in = dir.path().join("port.conf");
             write_port(&drop_in, 3389).unwrap();
@@ -1222,47 +1015,15 @@ mod tests {
                 if front {
                     fake.active.insert(FRONT_UNIT);
                 }
-                fake.listening_unknown = unknown;
             }
             let on = FrontUnit::Start { port: 3389 };
             assert_eq!(apply(&units, &drop_in, on).await, Ok(()));
             assert_eq!(
                 units.0.borrow().jobs,
                 [(UnitJob::Start, FRONT_SOCKET), (UnitJob::Start, FRONT_UNIT)],
-                "listening unknown: {unknown}, front up: {front}"
+                "front up: {front}"
             );
         }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_socket_one_read_of_the_table_misses_is_left_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let drop_in = dir.path().join("port.conf");
-        write_port(&drop_in, 3389).unwrap();
-        let units = FakeUnits::default();
-        {
-            let mut fake = units.0.borrow_mut();
-            fake.enabled = true;
-            fake.active.insert(FRONT_SOCKET);
-            fake.missed_reads = 1;
-        }
-        let on = FrontUnit::Start { port: 3389 };
-        assert_eq!(apply(&units, &drop_in, on).await, Ok(()));
-        let fake = units.0.borrow();
-        assert_eq!(fake.jobs, [(UnitJob::Start, FRONT_SOCKET), (UnitJob::Start, FRONT_UNIT)]);
-        assert_eq!(fake.reads, 2, "the table is read again before a restart");
-    }
-
-    #[test]
-    fn the_sockets_listening_on_a_port_are_read_from_the_kernels_table() {
-        let table = "  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
-   0: 00000000000000000000000000000000:0D3D 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 4711 1 0000000000000000 100 0 0 10 0
-   1: 00000000000000000000000000000000:0016 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 17 1 0000000000000000 100 0 0 10 0
-   2: 0000000000000000FFFF0000D301A8C0:0D3D 0000000000000000FFFF0000F201A8C0:A2E0 01 00000000:00000000 00:00000000 00000000   980        0 4712 1 0000000000000000 20 4 30 10 -1
-";
-        assert_eq!(listening_inodes(table, 3389), [4711]);
-        assert_eq!(listening_inodes(table, 22), [17]);
-        assert_eq!(listening_inodes(table, 3390), [] as [u64; 0]);
     }
 
     #[tokio::test]
