@@ -128,8 +128,7 @@ impl Notification {
     ) -> zbus::fdo::Result<()> {
         let turn = self.book.lock().unwrap().turn(&app_id, &id);
         self.frontend.check(&hdr).await?;
-        // An icon file may sit on a slow or hung mount, and a large picture
-        // takes a while to decode: neither may hold up the bus thread.
+        // A large picture takes a while to decode, which may not hold up the bus thread.
         let (p, image) = blocking::unblock(move || {
             let p = parse(&notification);
             let image = match &p.icon {
@@ -281,22 +280,12 @@ fn parse_icon(v: &OwnedVariant) -> Icon {
     }
 }
 
-/// The file behind an icon's descriptor; an error unless it is a regular
-/// file, as a pipe or socket could keep a read waiting forever.
-fn icon_file(fd: std::os::fd::BorrowedFd<'_>) -> std::io::Result<std::fs::File> {
-    let file = std::fs::File::from(fd.try_clone_to_owned()?);
-    if !file.metadata()?.file_type().is_file() {
-        return Err(std::io::Error::other("icon is not a regular file"));
-    }
-    Ok(file)
-}
-
 /// The whole file behind an icon's descriptor, read from its start
 /// whatever its offset; an error for one over `MAX_ICON_BYTES`.
 fn read_icon(fd: &zbus::Fd<'_>) -> std::io::Result<Vec<u8>> {
     use std::os::fd::AsFd;
     use std::os::unix::fs::FileExt;
-    let file = icon_file(fd.as_fd())?;
+    let file = std::fs::File::from(fd.as_fd().try_clone_to_owned()?);
     let mut out = Vec::new();
     let mut chunk = vec![0u8; 64 << 10];
     loop {
@@ -345,7 +334,6 @@ type ImageData = (i32, i32, i32, bool, i32, i32, Vec<u8>);
 /// `(iiibiiay)` of straight RGBA; None when it does not decode or is
 /// larger than `MAX_ICON_SIDE` on a side.
 fn image_data(bytes: &[u8]) -> Option<ImageData> {
-    let bytes = reprisefs::ico::picture(bytes);
     let mut reader =
         image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
@@ -671,17 +659,6 @@ mod tests {
     }
 
     #[test]
-    fn only_a_regular_file_is_read_as_an_icon() {
-        use std::os::fd::AsFd;
-        let file = tempfile::tempfile().unwrap();
-        assert!(icon_file(file.as_fd()).is_ok());
-        let (reader, _writer) = std::io::pipe().unwrap();
-        assert!(icon_file(reader.as_fd()).is_err(), "a pipe is refused");
-        let dir = std::fs::File::open(std::env::temp_dir()).unwrap();
-        assert!(icon_file(dir.as_fd()).is_err(), "a directory is refused");
-    }
-
-    #[test]
     fn clicks_route_by_key() {
         let first = Action { name: "app.reply".into(), target: None };
         let second = Action { name: "dismiss".into(), target: None };
@@ -730,20 +707,6 @@ mod tests {
         assert_eq!((w, h, stride, alpha, bits, ch), (2, 3, 8, true, 8, 4));
         assert_eq!(&data[..4], &[1, 2, 3, 4]);
         assert!(image_data(b"not a picture").is_none());
-    }
-
-    /// Only the PNG decoder reads RGB there, and only it keeps to a memory limit.
-    #[test]
-    fn an_icos_picture_is_read_by_the_png_decoder() {
-        let mut png = Vec::new();
-        image::RgbImage::from_pixel(2, 2, image::Rgb([1, 2, 3]))
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        let head = [0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0];
-        let len = (png.len() as u32).to_le_bytes();
-        let ico = [&head[..], &len, &22u32.to_le_bytes(), &png].concat();
-        let (w, h, .., data) = image_data(&ico).unwrap();
-        assert_eq!((w, h, &data[..4]), (2, 2, &[1, 2, 3, 255][..]));
     }
 
     /// Names the PNG the test reads in a process of its own, whose peak memory is then the read's.
