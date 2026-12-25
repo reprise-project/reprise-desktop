@@ -5,6 +5,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use reprise_taskmgr_helper::procread::{field, parse_io};
+use reprise_taskmgr_helper::proto::Io;
+
 use crate::roles::{self, Role};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -296,35 +299,33 @@ pub fn read_cmdline(root: &Path, pid: i32, comm: &str) -> Cmdline {
         .unwrap_or_default()
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct IoBytes {
-    pub read: u64,
-    pub write: u64,
-}
-
-pub fn parse_io(s: &str) -> Option<IoBytes> {
-    let field = |name: &str| {
-        s.lines()
-            .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))
-            .and_then(|v| v.trim().parse::<u64>().ok())
-    };
-    Some(IoBytes { read: field("read_bytes")?, write: field("write_bytes")? })
-}
-
 /// None where the file is unreadable, as another user's is.
-pub fn read_io(root: &Path, pid: i32) -> Option<IoBytes> {
+pub fn read_io(root: &Path, pid: i32) -> Option<Io> {
     parse_io(&std::fs::read_to_string(root.join(pid.to_string()).join("io")).ok()?)
 }
 
-/// `VmSwap` in KiB; None for a kernel thread, which has no such line.
-pub fn parse_swap(s: &str) -> Option<u64> {
-    let v = s.lines().find_map(|l| l.strip_prefix("VmSwap:"))?;
-    v.split_whitespace().next()?.parse().ok()
+/// Memory in KiB; a kernel thread has none. `nested`: in a pid namespace below ours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Status {
+    pub rss: Option<u64>,
+    pub peak: Option<u64>,
+    pub swap: Option<u64>,
+    pub nested: bool,
+}
+
+pub fn parse_status(s: &str) -> Status {
+    let nspid = s.lines().find_map(|l| l.strip_prefix("NSpid:"));
+    Status {
+        rss: field(s, "VmRSS"),
+        peak: field(s, "VmHWM"),
+        swap: field(s, "VmSwap"),
+        nested: nspid.is_some_and(|v| v.split_whitespace().count() > 1),
+    }
 }
 
 pub fn read_swap(root: &Path, pid: i32) -> Option<u64> {
     let status = std::fs::read(root.join(pid.to_string()).join("status")).ok()?;
-    parse_swap(&String::from_utf8_lossy(&status))
+    parse_status(&String::from_utf8_lossy(&status)).swap
 }
 
 /// None for a relative path or a deleted file. The path is never looked up, since it may lead
@@ -535,19 +536,21 @@ mod tests {
         );
     }
 
-    #[test]
-    fn io_reads_the_bytes_read_from_and_written_to_storage() {
-        let text = "rchar: 900\nwchar: 800\nsyscr: 3\nsyscw: 2\nread_bytes: 4096\n\
-                    write_bytes: 8192\ncancelled_write_bytes: 0\n";
-        assert_eq!(parse_io(text), Some(IoBytes { read: 4096, write: 8192 }));
-        assert_eq!(parse_io("rchar: 900\n"), None);
-    }
+    const STATUS: &str = "Name:\tfoot\nUmask:\t0022\nState:\tS (sleeping)\nTgid:\t4242\n\
+        NSpid:\t4242\nUid:\t1000\t1000\t1000\t1000\nVmPeak:\t  300000 kB\nVmHWM:\t   60000 kB\n\
+        VmRSS:\t   51200 kB\nRssAnon:\t   30000 kB\nRssFile:\t   20000 kB\nRssShmem:\t    1200 kB\n\
+        VmSwap:\t    1024 kB\nThreads:\t3\n";
 
     #[test]
-    fn swap_is_read_from_vmswap_and_a_kernel_thread_has_none() {
-        let text = "Name:\tfoot\nVmRSS:\t  51200 kB\nVmSwap:\t    1024 kB\nThreads:\t3\n";
-        assert_eq!(parse_swap(text), Some(1024));
-        assert_eq!(parse_swap("Name:\tkworker/0:1\nThreads:\t1\n"), None);
+    fn status_reads_resident_peak_shared_and_swap() {
+        let s = parse_status(STATUS);
+        assert_eq!(s.rss, Some(51200));
+        assert_eq!(s.peak, Some(60000));
+        assert_eq!(s.swap, Some(1024));
+        assert!(!s.nested, "one NSpid: the pid namespace we see");
+        let kthread = parse_status("Name:\tkworker/0:1\nNSpid:\t12\nThreads:\t1\n");
+        assert_eq!(kthread, Status::default(), "a kernel thread has no memory lines");
+        assert!(parse_status("NSpid:\t90311\t2\n").nested);
     }
 
     #[test]

@@ -1,10 +1,12 @@
 use super::lists::Took;
-use super::read::{FdKind, OpenFile, Rollup, Status, Thread};
+use super::read::{FdKind, OpenFile, Thread};
 use super::*;
+use crate::procfs::Status;
 use crate::sample::Watch;
 use crate::sockets::{Proto, Socket, State};
 use crate::tests::{Sent, click_row, ctx, fnv, loaded, open, pins, proc, sent, themed_ctx};
 use crate::{Act, Page, TaskMgr, worker};
+use reprise_taskmgr_helper::proto::Memory;
 use repriseapp::{App, Event, KeyInput, MAIN, Mods, PointerInput};
 use reprisekit::controls::form;
 use reprisekit::interface::Interface;
@@ -30,8 +32,8 @@ fn reading() -> Reading {
         unit: Some("app-reprise-reprise\\x2dnotepad-2ax1x0.scope".into()),
         sandbox: Got::Value(Sandbox::None),
         status: Status { rss: Some(40960), peak: Some(50000), swap: Some(0), nested: false },
-        rollup: Some(Got::Value(Rollup { rss: 40960, pss: 30000, private: 25000, shared: 12000 })),
-        io: Got::Value(IoBytes { read: 4 << 20, write: 1 << 20 }),
+        rollup: Some(Got::Value(Memory { rss: 40960, pss: 30000, private: 25000, shared: 12000 })),
+        io: Got::Value(Io { read_bytes: 4 << 20, write_bytes: 1 << 20 }),
         oom_score: Some(667),
         threads: Got::Value(vec![
             thread(40, "notepad", 'S', 1000),
@@ -135,7 +137,7 @@ fn a_reading_fills_the_general_and_performance_tabs() {
     assert_eq!(p("oom"), "667");
 
     let mut later = reading();
-    later.io = Got::Value(IoBytes { read: 6 << 20, write: 1 << 20 });
+    later.io = Got::Value(Io { read_bytes: 6 << 20, write_bytes: 1 << 20 });
     s.show(now + Duration::from_secs(2), &later);
     let p = |id| text(&s, Tab::Performance, id);
     assert_eq!(p("disk_read"), "6,144 K (1,024 KB/s)", "2 MiB in 2 s");
@@ -207,7 +209,7 @@ fn paths_the_helper_read_show_on_one_line_with_controls_and_bidi_marks_replaced(
 fn resident_is_the_rollups_where_it_is_readable_else_the_status() {
     let mut s = notepad();
     let r = Reading {
-        rollup: Some(Got::Value(Rollup { rss: 37000, pss: 30000, private: 25000, shared: 12000 })),
+        rollup: Some(Got::Value(Memory { rss: 37000, pss: 30000, private: 25000, shared: 12000 })),
         ..reading()
     };
     s.show(Instant::now(), &r);

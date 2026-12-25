@@ -1,6 +1,6 @@
 //! What the helper reads from `/proc/<pid>`: the files [`IO`] and [`MEMORY`], the links [`EXE`] and
-//! [`CWD`], and the entries of [`FD`]. It keeps only the fields [`proto::Io`] and [`proto::Memory`]
-//! name and touches nothing else there, so no environment, memory or file contents can reach a
+//! [`CWD`], and the entries of [`FD`]. It keeps only what [`proto::Io`] and [`proto::Memory`]
+//! hold and touches nothing else there, so no environment, memory or file contents can reach a
 //! reply.
 
 use std::fs::File;
@@ -50,8 +50,9 @@ fn link(path: &Path) -> Option<Vec<u8>> {
     (target.len() <= MAX_PATH).then_some(target)
 }
 
-/// The `S_IFMT` bits; 0 where the kernel's cache does not say. A stopped mount is never asked.
-fn file_type(path: &Path) -> u32 {
+/// The `S_IFMT` bits; 0 where the kernel's cache does not say. A stopped mount is never asked, but
+/// only for a magic link (`/proc/<pid>/fd/<n>`): any other path is walked component by component.
+pub fn file_type(path: &Path) -> u32 {
     let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
         return 0;
     };
@@ -145,57 +146,25 @@ impl Pinned {
     }
 }
 
-/// The value's first word as a number.
-fn values<'a>(text: &'a str) -> impl Iterator<Item = (&'a str, u64)> + 'a {
-    text.lines().filter_map(|l| {
-        let (k, v) = l.split_once(':')?;
-        Some((k, v.split_whitespace().next()?.parse().ok()?))
-    })
+/// The first word after `name:` as a number.
+pub fn field(text: &str, name: &str) -> Option<u64> {
+    let v = text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))?;
+    v.split_whitespace().next()?.parse().ok()
 }
 
 pub fn parse_io(text: &str) -> Option<Io> {
-    let mut io = Io::default();
-    let mut seen = 0;
-    for (k, v) in values(text) {
-        let slot = match k {
-            "rchar" => &mut io.rchar,
-            "wchar" => &mut io.wchar,
-            "syscr" => &mut io.syscr,
-            "syscw" => &mut io.syscw,
-            "read_bytes" => &mut io.read_bytes,
-            "write_bytes" => &mut io.write_bytes,
-            "cancelled_write_bytes" => &mut io.cancelled_write_bytes,
-            _ => continue,
-        };
-        *slot = v;
-        seen += 1;
-    }
-    (seen > 0).then_some(io)
+    Some(Io { read_bytes: field(text, "read_bytes")?, write_bytes: field(text, "write_bytes")? })
 }
 
 /// None for a kernel thread, whose file holds no lines.
 pub fn parse_memory(text: &str) -> Option<Memory> {
-    let mut m = Memory::default();
-    let mut seen = 0;
-    for (k, v) in values(text) {
-        let slot = match k {
-            "Rss" => &mut m.rss,
-            "Pss" => &mut m.pss,
-            "Pss_Anon" => &mut m.pss_anon,
-            "Pss_File" => &mut m.pss_file,
-            "Pss_Shmem" => &mut m.pss_shmem,
-            "Shared_Clean" => &mut m.shared_clean,
-            "Shared_Dirty" => &mut m.shared_dirty,
-            "Private_Clean" => &mut m.private_clean,
-            "Private_Dirty" => &mut m.private_dirty,
-            "Swap" => &mut m.swap,
-            "SwapPss" => &mut m.swap_pss,
-            _ => continue,
-        };
-        *slot = v;
-        seen += 1;
-    }
-    (seen > 0).then_some(m)
+    let kb = |name| field(text, name);
+    Some(Memory {
+        rss: kb("Rss")?,
+        pss: kb("Pss")?,
+        private: kb("Private_Clean")?.saturating_add(kb("Private_Dirty")?),
+        shared: kb("Shared_Clean")?.saturating_add(kb("Shared_Dirty")?),
+    })
 }
 
 pub fn facts(root: &Path, pid: u32, fields: Fields) -> FactsReply {
@@ -297,8 +266,9 @@ mod tests {
         std::fs::write(
             d.join("smaps_rollup"),
             format!(
-                "55d0-7ffd ---p 00000000 00:00 0 [rollup]\nRss: 2048 kB\nPss: 1024 kB\n\
-                 Pss_Anon: 512 kB\nSwap: 64 kB\n{SECRET}: 9 kB\n"
+                "55d0-7ffd ---p 00000000 00:00 0 [rollup]\nRss: 2048 kB\nPss_Dirty: 900 kB\n\
+                 Pss: 1024 kB\nShared_Clean: 30 kB\nShared_Dirty: 4 kB\nPrivate_Clean: 500 kB\n\
+                 Private_Dirty: 12 kB\nSwap: 64 kB\n{SECRET}: 9 kB\n"
             ),
         )
         .unwrap();
@@ -333,12 +303,8 @@ mod tests {
             (read.iter()).all(|n| [IO, MEMORY, EXE, CWD, FD].contains(&n.as_str()) || fd_entry(n)),
             "only io, smaps_rollup, exe, cwd and the fd links are read: {read:?}"
         );
-        assert_eq!(
-            f.io,
-            Some(Io { rchar: 10, wchar: 20, read_bytes: 4096, write_bytes: 8192, ..Io::default() })
-        );
-        let m = f.memory.unwrap();
-        assert_eq!((m.rss, m.pss, m.pss_anon, m.swap), (2048, 1024, 512, 64));
+        assert_eq!(f.io, Some(Io { read_bytes: 4096, write_bytes: 8192 }));
+        assert_eq!(f.memory, Some(Memory { rss: 2048, pss: 1024, private: 512, shared: 34 }));
         assert_eq!(f.exe.as_deref(), Some(root.path().join("sshd").as_os_str().as_bytes()));
         assert_eq!(f.cwd.as_deref(), Some(&b"/var/lib/sshd"[..]));
         let fds: Vec<(u32, &[u8], u32)> =
@@ -374,6 +340,12 @@ mod tests {
         assert!(f.io.is_some());
         assert_eq!((f.memory, f.exe, f.cwd, f.files), (None, None, None, None));
         assert_eq!(facts(root.path(), 43, Fields::ALL), FactsReply::Gone);
+    }
+
+    #[test]
+    fn a_figure_with_a_field_missing_is_none() {
+        assert_eq!(parse_io("rchar: 900\nwrite_bytes: 8192\n"), None);
+        assert_eq!(parse_memory("Rss: 2048 kB\nPss: 1024 kB\n"), None);
     }
 
     #[test]

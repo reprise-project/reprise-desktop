@@ -9,11 +9,13 @@ use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use reprise_taskmgr_helper::procread::{file_type, parse_io, parse_memory, socket_inode};
+use reprise_taskmgr_helper::proto::{Io, Memory};
 use reprisebus::peer::Placement;
 
-use crate::procfs::{self, IoBytes};
+use crate::procfs::{self, Status, parse_status};
 use crate::sample::watch::Sockets;
-use crate::sockets::{Socket, socket_inode};
+use crate::sockets::Socket;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Got<T> {
@@ -39,52 +41,6 @@ impl<T> Got<T> {
             Got::Absent => Got::Absent,
         }
     }
-}
-
-/// Memory in KiB; a kernel thread has none. `nested`: in a pid namespace below ours.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Status {
-    pub rss: Option<u64>,
-    pub peak: Option<u64>,
-    pub swap: Option<u64>,
-    pub nested: bool,
-}
-
-pub fn parse_status(s: &str) -> Status {
-    let kb = |name: &str| {
-        let v = s.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))?;
-        v.split_whitespace().next()?.parse::<u64>().ok()
-    };
-    let nspid = s.lines().find_map(|l| l.strip_prefix("NSpid:"));
-    Status {
-        rss: kb("VmRSS"),
-        peak: kb("VmHWM"),
-        swap: kb("VmSwap"),
-        nested: nspid.is_some_and(|v| v.split_whitespace().count() > 1),
-    }
-}
-
-/// In KiB: resident, its proportional share, and the resident pages it maps alone and with other
-/// processes. None for a kernel thread, whose file is empty.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Rollup {
-    pub rss: u64,
-    pub pss: u64,
-    pub private: u64,
-    pub shared: u64,
-}
-
-pub fn parse_rollup(s: &str) -> Option<Rollup> {
-    let kb = |name: &str| {
-        let v = s.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))?;
-        v.split_whitespace().next()?.parse::<u64>().ok()
-    };
-    Some(Rollup {
-        rss: kb("Rss")?,
-        pss: kb("Pss")?,
-        private: kb("Private_Clean")? + kb("Private_Dirty")?,
-        shared: kb("Shared_Clean")? + kb("Shared_Dirty")?,
-    })
 }
 
 /// The last `.service` or `.scope` of the path. None for the root cgroup, as kernel threads have.
@@ -224,14 +180,14 @@ pub enum FdKind {
     Other,
 }
 
-/// `file_type` gives the `S_IFMT` bits of what the link leads to, asked only for a path.
-pub fn fd_kind(target: &str, file_type: impl FnOnce() -> Option<u32>) -> FdKind {
+/// `file_type` gives what [`file_type`] does for the link, asked only for a path.
+pub fn fd_kind(target: &str, file_type: impl FnOnce() -> u32) -> FdKind {
     if target.starts_with('/') {
         return match file_type() {
-            Some(libc::S_IFDIR) => FdKind::Folder,
-            Some(libc::S_IFCHR | libc::S_IFBLK) => FdKind::Device,
-            Some(libc::S_IFIFO) => FdKind::Pipe,
-            Some(libc::S_IFSOCK) => FdKind::Socket,
+            libc::S_IFDIR => FdKind::Folder,
+            libc::S_IFCHR | libc::S_IFBLK => FdKind::Device,
+            libc::S_IFIFO => FdKind::Pipe,
+            libc::S_IFSOCK => FdKind::Socket,
             _ => FdKind::File,
         };
     }
@@ -265,7 +221,7 @@ pub fn read_files(dir: &Path, sockets: Option<&Sockets>) -> Got<Vec<OpenFile>> {
             let path = e.path();
             let target = std::fs::read_link(&path).ok()?;
             let target = target.to_string_lossy();
-            let kind = fd_kind(&target, || cached_type(&path));
+            let kind = fd_kind(&target, || file_type(&path));
             let socket = (sockets.zip(socket_inode(target.as_bytes())))
                 .and_then(|(s, inode)| s.get(inode).cloned());
             let target = printable(&target);
@@ -273,27 +229,6 @@ pub fn read_files(dir: &Path, sockets: Option<&Sockets>) -> Got<Vec<OpenFile>> {
         })
         .collect();
     Got::Value(files)
-}
-
-/// The `S_IFMT` bits, from the kernel's cache: a stopped network or FUSE mount is never asked, and
-/// a file's type never changes. Only for a magic link (`/proc/<pid>/fd/<n>`), as a plain path would
-/// be walked component by component.
-fn cached_type(path: &Path) -> Option<u32> {
-    use std::os::unix::ffi::OsStrExt;
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: an all-zero statx is a valid value for statx to fill.
-    let mut st: libc::statx = unsafe { std::mem::zeroed() };
-    // SAFETY: statx takes a nul-terminated path and a statx to fill.
-    let r = unsafe {
-        libc::statx(
-            libc::AT_FDCWD,
-            path.as_ptr(),
-            libc::AT_STATX_DONT_SYNC,
-            libc::STATX_TYPE,
-            &mut st,
-        )
-    };
-    (r == 0 && st.stx_mask & libc::STATX_TYPE != 0).then_some(u32::from(st.stx_mode) & libc::S_IFMT)
 }
 
 /// Each control and invisible format character (a newline, a bidi override) becomes U+FFFD, so a
@@ -327,8 +262,8 @@ pub struct Reading {
     pub sandbox: Got<Sandbox>,
     pub status: Status,
     /// None while no tab shows it.
-    pub rollup: Option<Got<Rollup>>,
-    pub io: Got<IoBytes>,
+    pub rollup: Option<Got<Memory>>,
+    pub io: Got<Io>,
     pub oom_score: Option<u32>,
     pub threads: Got<Vec<Thread>>,
     pub files: Got<Vec<OpenFile>>,
@@ -403,8 +338,8 @@ impl Reader {
         let cwd = Got::of(fd.link(c"cwd"));
         let unit = text(c"cgroup").ok().and_then(|c| parse_unit(&c));
         let sandbox = sandbox((self.placement)(pid), nested, nested && fd.contained());
-        let rollup = memory.then(|| Got::of(text(c"smaps_rollup")).and_then(|s| parse_rollup(&s)));
-        let io = Got::of(text(c"io")).and_then(|s| procfs::parse_io(&s));
+        let rollup = memory.then(|| Got::of(text(c"smaps_rollup")).and_then(|s| parse_memory(&s)));
+        let io = Got::of(text(c"io")).and_then(|s| parse_io(&s));
         let oom_score = text(c"oom_score").ok().and_then(|s| parse_oom_score(&s));
         let cpu_total = procfs::read_cpu(root).map_or(0, |(t, _)| t.total);
         let threads = read_threads(&dir);
@@ -442,37 +377,10 @@ impl Reader {
 mod tests {
     use super::*;
 
-    const STATUS: &str = "Name:\tfoot\nUmask:\t0022\nState:\tS (sleeping)\nTgid:\t4242\n\
-        NSpid:\t4242\nUid:\t1000\t1000\t1000\t1000\nVmPeak:\t  300000 kB\nVmHWM:\t   60000 kB\n\
-        VmRSS:\t   51200 kB\nRssAnon:\t   30000 kB\nRssFile:\t   20000 kB\nRssShmem:\t    1200 kB\n\
-        VmSwap:\t    1024 kB\nThreads:\t3\n";
-
     const ROLLUP: &str = "55d0c0000000-7ffd5c3fe000 ---p 00000000 00:00 0 [rollup]\n\
         Rss:               51200 kB\nPss:               40960 kB\nPss_Dirty:         30000 kB\n\
         Shared_Clean:      12000 kB\nShared_Dirty:       1000 kB\nPrivate_Clean:      8000 kB\n\
         Private_Dirty:     30200 kB\nReferenced:        51000 kB\nSwap:               1024 kB\n";
-
-    #[test]
-    fn status_reads_resident_peak_shared_and_swap() {
-        let s = parse_status(STATUS);
-        assert_eq!(s.rss, Some(51200));
-        assert_eq!(s.peak, Some(60000));
-        assert_eq!(s.swap, Some(1024));
-        assert!(!s.nested, "one NSpid: the pid namespace we see");
-        let kthread = parse_status("Name:\tkworker/0:1\nNSpid:\t12\nThreads:\t1\n");
-        assert_eq!(kthread, Status::default(), "a kernel thread has no memory lines");
-        assert!(parse_status("NSpid:\t90311\t2\n").nested);
-    }
-
-    #[test]
-    fn smaps_rollup_reads_proportional_and_private_memory() {
-        assert_eq!(
-            parse_rollup(ROLLUP),
-            Some(Rollup { rss: 51200, pss: 40960, private: 38200, shared: 13000 }),
-            "Private_Clean 8000 + Private_Dirty 30200, Shared_Clean 12000 + Shared_Dirty 1000"
-        );
-        assert_eq!(parse_rollup(""), None, "a kernel thread's file is empty");
-    }
 
     #[test]
     fn the_unit_is_the_last_service_or_scope_of_the_cgroup_path() {
@@ -544,7 +452,7 @@ mod tests {
         let stat = "4242 (foot) S 1 4242 4242 0 -1 4194560 700 0 12 0 250 50 0 0 20 0 3 0 \
                     98765 123456789 12800 18446744073709551615 1 1 0 0 0 0 0 4096 0 0 0 0 17 3";
         std::fs::write(dir.join("stat"), stat).unwrap();
-        std::fs::write(dir.join("status"), STATUS).unwrap();
+        std::fs::write(dir.join("status"), "VmRSS:\t   51200 kB\n").unwrap();
         std::fs::write(dir.join("smaps_rollup"), ROLLUP).unwrap();
         std::fs::write(dir.join("cmdline"), b"foot\0--server\0").unwrap();
         std::fs::write(dir.join("cgroup"), "0::/system.slice/foot.service\n").unwrap();
@@ -569,13 +477,13 @@ mod tests {
         assert_eq!(r.unit.as_deref(), Some("foot.service"));
         assert_eq!(r.sandbox, Got::Value(Sandbox::None));
         assert_eq!(r.status.rss, Some(51200));
-        assert_eq!(r.rollup, Some(Got::Value(parse_rollup(ROLLUP).unwrap())));
+        assert_eq!(r.rollup, Some(Got::Value(parse_memory(ROLLUP).unwrap())));
         let r = reader().read(root.path(), 4242, 98765, 1500, None, false).unwrap();
         assert_eq!(r.rollup, None, "no tab shows it");
         std::fs::write(dir.join("stat"), stat.replace(" 4194560 ", " 2129984 ")).unwrap();
         let r = reader().read(root.path(), 4242, 98765, 1500, None, false).unwrap();
         assert_eq!(r.exe, Got::Absent, "a kernel thread has no program file");
-        assert_eq!(r.io, Got::Value(IoBytes { read: 4096, write: 8192 }));
+        assert_eq!(r.io, Got::Value(Io { read_bytes: 4096, write_bytes: 8192 }));
         assert_eq!(r.oom_score, Some(667));
         assert_eq!(
             reader().read(root.path(), 4242, 1, 1500, None, true),
@@ -661,15 +569,15 @@ mod tests {
 
     #[test]
     fn a_descriptor_kind_comes_from_its_link_or_what_a_path_leads_to() {
-        let none = || None;
+        let none = || 0;
         assert_eq!(fd_kind("socket:[48211]", none), FdKind::Socket);
         assert_eq!(fd_kind("pipe:[9912]", none), FdKind::Pipe);
         assert_eq!(fd_kind("anon_inode:[eventfd]", none), FdKind::Other);
         assert_eq!(fd_kind("/tmp/gone (deleted)", none), FdKind::File, "a path nothing is read of");
-        let of = |p: &str| cached_type(Path::new(p));
+        let of = |p: &str| file_type(Path::new(p));
         assert_eq!(fd_kind("/dev/null", || of("/dev/null")), FdKind::Device);
         assert_eq!(fd_kind("/", || of("/")), FdKind::Folder);
-        let kind = |mode| fd_kind("/x", || Some(mode));
+        let kind = |mode| fd_kind("/x", || mode);
         assert_eq!(kind(libc::S_IFREG), FdKind::File);
         assert_eq!(kind(libc::S_IFBLK), FdKind::Device);
         assert_eq!(kind(libc::S_IFIFO), FdKind::Pipe);
