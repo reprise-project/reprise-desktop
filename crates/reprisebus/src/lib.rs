@@ -212,6 +212,18 @@ pub async fn name_owner(conn: &Connection, name: &str) -> Option<String> {
         .ok()
 }
 
+/// Whether `name` is on the bus; None when the bus cannot say.
+pub async fn on_bus(conn: &Connection, name: &str) -> Option<bool> {
+    let asked = conn.call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "NameHasOwner", &(name,)).await;
+    asked.and_then(|m| m.body().deserialize()).ok()
+}
+
+pub async fn process_id(conn: &Connection, name: &str) -> zbus::Result<u32> {
+    let method = "GetConnectionUnixProcessID";
+    let reply = conn.call_method(Some(DBUS), DBUS_PATH, Some(DBUS), method, &(name,)).await?;
+    reply.body().deserialize()
+}
+
 #[derive(Debug)]
 pub enum Signal {
     /// The name changed hands, or its owner left the bus.
@@ -571,13 +583,24 @@ mod tests {
         assert_eq!(reconnect_pause(s(30), s(60)), s(1), "a connection that held");
     }
 
-    /// A p2p client connection, made as [`session`] makes its own, and its server end.
     #[test]
     fn a_wait_past_its_limit_has_no_output() {
         assert_eq!(wait(or_late(Duration::from_millis(20), std::future::pending::<()>())), None);
         assert_eq!(wait(or_late(Duration::ZERO, async { 7 })), Some(7), "the output comes first");
     }
 
+    #[test]
+    fn a_bus_that_cannot_say_is_told_from_a_name_that_is_gone() {
+        let bus = testbus::bus();
+        let conn = wait(testbus::connect(&bus.1));
+        wait(conn.request_name("org.example.There")).unwrap();
+        let on = |name| wait(on_bus(&conn, name));
+        assert_eq!((on("org.example.There"), on("org.example.Gone")), (Some(true), Some(false)));
+        wait(conn.clone().close()).unwrap();
+        assert_eq!(on("org.example.There"), None);
+    }
+
+    /// A p2p client connection, made as [`session`] makes its own, and its server end.
     pub(crate) fn pair() -> (Connection, Connection) {
         let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
         let server = std::thread::spawn(move || {

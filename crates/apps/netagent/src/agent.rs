@@ -2179,8 +2179,8 @@ async fn never_save<H>(
 async fn nm_run(system: &zbus::Connection) -> Option<String> {
     let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
     let nm = reprisebus::name_owner(system, NM).await?;
-    let body = (nm.as_str(),);
-    let pid: u32 = call(system, DBUS, DBUS_PATH, DBUS, "GetConnectionUnixProcessID", &body).await?;
+    let pid = reprisebus::process_id(system, &nm).await;
+    let pid = pid.inspect_err(|e| log::warn!("cannot tell {NM}'s process: {e}")).ok()?;
     let stat = proc_stat(system, pid)?;
     let started = start_time(&stat)?;
     Some(format!("{},{nm},{pid},{started}", boot.trim()))

@@ -1744,12 +1744,11 @@ pub fn stop_stale_scopes(env: &SessionEnv, end_processes: bool, others: Others, 
 /// without a bus or an answer.
 pub fn another_session_on_bus() -> Option<bool> {
     const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
-    let owned = async || -> zbus::Result<bool> {
-        let conn = zbus::connection::Builder::session().method_timeout(TIMEOUT).build().await?;
-        let name = zbus::names::BusName::try_from(reprisebus::tray::NAME)?;
-        Ok(zbus::fdo::DBusProxy::new(&conn).await?.name_has_owner(name).await?)
-    };
-    zbus::block_on(owned()).inspect_err(|e| log::debug!("{}: {e}", reprisebus::tray::NAME)).ok()
+    zbus::block_on(async {
+        let conn = zbus::connection::Builder::session().method_timeout(TIMEOUT).build().await;
+        let conn = conn.inspect_err(|e| log::debug!("{}: {e}", reprisebus::tray::NAME)).ok()?;
+        reprisebus::on_bus(&conn, reprisebus::tray::NAME).await
+    })
 }
 
 /// The user's other Reprise sessions, as a start found them.

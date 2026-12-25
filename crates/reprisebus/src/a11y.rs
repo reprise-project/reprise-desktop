@@ -156,12 +156,7 @@ fn follow_launcher(restarted: &impl Fn()) -> zbus::Result<()> {
         .add_arg("org.a11y.Status")
         .build()?;
     let signals = crate::wait(zbus::MessageStream::for_match_rule(rule, &conn, None))?;
-    let owner = crate::wait(async {
-        zbus::fdo::DBusProxy::new(&conn).await?.get_name_owner("org.a11y.Bus".try_into()?).await
-    })
-    .ok()
-    .map(|o| o.to_string());
-    let mut launcher = Launcher::new(owner);
+    let mut launcher = Launcher::new(crate::wait(crate::name_owner(&conn, "org.a11y.Bus")));
     for msg in crate::blocking_iter(signals) {
         let msg = msg?;
         let header = msg.header();

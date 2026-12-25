@@ -135,11 +135,7 @@ fn asked(
 
 /// The process behind system bus name `name`; None when the bus gives no answer.
 fn service_pid(conn: &zbus::Connection, name: &str) -> Option<u32> {
-    let asked = async {
-        let name = zbus::names::BusName::try_from(name)?;
-        let bus = zbus::fdo::DBusProxy::new(conn).await?;
-        Ok(bus.get_connection_unix_process_id(name).await?)
-    };
+    let asked = reprisebus::process_id(conn, name);
     let pid = zbus::block_on(reprisebus::within(reprisebus::METHOD_TIMEOUT, asked));
     pid.inspect_err(|e| log::warn!("cannot tell {name}'s process: {e}")).ok()
 }

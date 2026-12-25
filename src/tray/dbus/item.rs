@@ -344,10 +344,7 @@ fn program_name(pid: i32) -> Option<String> {
 
 pub(super) async fn owner_pid(conn: &Connection, bus: &str) -> Option<i32> {
     conn.unique_name()?;
-    let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
-    let name = zbus::names::BusName::try_from(bus).ok()?;
-    let pid = dbus.get_connection_unix_process_id(name).await.ok()?;
-    i32::try_from(pid).ok()
+    reprisebus::process_id(conn, bus).await.ok()?.try_into().ok()
 }
 
 /// A failure is logged and handed back.

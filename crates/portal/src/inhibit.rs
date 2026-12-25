@@ -325,14 +325,7 @@ impl Inhibits {
     /// Call the end off when `ender`, which just took it, has already left the bus: its leaving
     /// may have been handled before it took the end.
     async fn unless_gone(&self, conn: &zbus::Connection, ender: &str) {
-        let here = match zbus::fdo::DBusProxy::new(conn).await {
-            Ok(bus) => match zbus::names::BusName::try_from(ender) {
-                Ok(name) => bus.name_has_owner(name).await.unwrap_or(true),
-                Err(_) => false,
-            },
-            Err(_) => true,
-        };
-        if !here && self.ended_by(ender) {
+        if reprisebus::on_bus(conn, ender).await == Some(false) && self.ended_by(ender) {
             log::info!("Inhibit monitor: {ender} left the bus before it ended the session");
             self.end_by(conn, None).await;
         }
