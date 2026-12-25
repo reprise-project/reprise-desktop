@@ -109,12 +109,12 @@ pub fn stacks(v: Tone, d: i32) -> PartImage {
     let f = &s.task_button;
     let (w, h) = (m.task_left + 1 + m.task_right, m.task_height);
     let frames = [&f.normal, &f.checked].map(|face| frame(face, w, h, m.task_left, inset(v), d));
-    let (dw, sw) = (w * d, STACK_W * d);
-    let atlas = shape::draw(STACK_W * 2, h, d, |x, y| {
+    let (dw, dh, sw) = (w * d, h * d, STACK_W * d);
+    let atlas = shape::draw(STACK_W, 2 * h, d, |x, y| {
         let (x, y) = (x as i32, y as i32);
-        frames[(x / sw) as usize][(y * dw + dw - sw + x % sw) as usize]
+        frames[(y / dh) as usize][(y % dh * dw + dw - sw + x) as usize]
     });
-    PartImage::new(atlas, &[State::Normal, State::Checked], Layout::Horizontal).at_scale(d)
+    PartImage::new(atlas, &[State::Normal, State::Checked], Layout::Vertical).at_scale(d)
 }
 
 #[cfg(test)]

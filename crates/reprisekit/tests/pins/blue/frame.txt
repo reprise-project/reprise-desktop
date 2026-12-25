@@ -1,100 +1,100 @@
 Blue caption f2036a176e2e9f52 8d7b6f264a2b96f1
 Blue max_caption edf12bc7975ae0e9 44247a689171a8e4
-Blue frame_left dec8630c618200d0 493c386266c1bf5c
-Blue frame_right 14f3638c3b0a9858 2b6500fd535d9c1c
+Blue frame_left 3be8b3da9d9e6e20 cb44663620ff605c
+Blue frame_right 54e8e5e47a6d37a0 1776b3651c9eb99c
 Blue frame_bottom f38d0679a72f9653 cddaa26f603b4387
 Olive caption 6bcb03f921d1218e a146f4d0a8bf9533
 Olive max_caption 6b8cdad863f77055 881336fe68d74a14
-Olive frame_left e049ec22f58da9a8 0e2e5c28dbcf245c
-Olive frame_right fd639f763efad150 729fbd1057fe4cdc
+Olive frame_left 4fee6d73e6052828 875f4334a8511b1c
+Olive frame_right 958311bb56b13b70 86d640a01ca5ce5c
 Olive frame_bottom c4f9b5aa4fa8592f 2bfe0f7c4bcd3fa7
 Silver caption 0af16c8859aed0e0 0b1719c8812e6f79
 Silver max_caption 3b9650b81db37c58 42ecc7d9f808da1f
-Silver frame_left 7c0533653a4c9618 3ed0c8f2ee4760dc
-Silver frame_right 8a15050dcf10e580 3e688bf0795d3f1c
+Silver frame_left 3d577d4e13859be0 6ad99dbc1b23579c
+Silver frame_right eab136a669dc5978 7be26b962946afdc
 Silver frame_bottom 18e0d343cc2a572e 1566b9591942b694
 Slate caption 144b5d8278f0b4a6 414e340676a039ae
 Slate max_caption 1d86aaf0368e1dd9 3a74aa96e5c3b382
-Slate frame_left 2c28d8bc2223bbe0 7a8e68d9198ad03c
-Slate frame_right 816ea6003b00bf28 1f20595339343f1c
+Slate frame_left 6d98ef0c53f8c500 ebd9b00463c6eabc
+Slate frame_right 157e84639eb9ca48 0ce99a8c64b4dd9c
 Slate frame_bottom 19bd7ec8c3c80e2c 11b61b95a0d7a6b7
 Sapphire caption bafbf5e76ba32887 d8038b355cf2e3b9
 Sapphire max_caption 0f690d917b744047 f6f9aeb2eef94b6e
-Sapphire frame_left 4d22b3d557d7c0a0 6d3ce2a6b7c4251c
-Sapphire frame_right c5500e5113a1e260 08b82776d451199c
+Sapphire frame_left 234a4c2000f2be40 685b5e3b588ef19c
+Sapphire frame_right 5ae147663f7c11c0 b624bb21d8180e1c
 Sapphire frame_bottom 1143ff04acb0c4aa cba7bfd9236d3ac8
 Obsidian caption 053512329e491b4e 6db5725210498aa3
 Obsidian max_caption 626433cf3a0fa8a6 b1aa79b399641316
-Obsidian frame_left 2eef64064c7bc488 0f36d306f71eba5c
-Obsidian frame_right 2f7c57a26cda4dc8 b137ffebaa3d24dc
+Obsidian frame_left 7c224db965d6c5b0 c12c55f0e1ec92dc
+Obsidian frame_right 49545fc6747bb2a0 23f5357a3c4161dc
 Obsidian frame_bottom 5de022d606ea39d2 7ecca8c2e8576028
 Ember caption 5b124e55a595e1e3 d7e8ca12b541f61a
 Ember max_caption 35956bf27823b7a3 35eac9604a197492
-Ember frame_left be1eb7168179c778 d48559bc2bd8197c
-Ember frame_right 0f5164dc9e5ad428 f6fa27b5cbd0663c
+Ember frame_left 824cfa13dafdf2d8 6577012f5e85a37c
+Ember frame_right 4926d0cdbc8a7908 e1a8d505dec7a9bc
 Ember frame_bottom 1c0fcc46fffa71d0 cc11506a6677d007
 Cobalt caption aa2f103949ba0cd7 3b342d9b07992451
 Cobalt max_caption 3e1f8504dc51e2e9 f9003c146d9ed4fe
-Cobalt frame_left ebb5eb1b51cd07e0 78aff38fd0c54b9c
-Cobalt frame_right 95e1a262838372d0 5551c962cfd85c1c
+Cobalt frame_left 24a6cce7c4d6e0a8 3548125d5d4de05c
+Cobalt frame_right 65b928f8ff778728 7cf7ab001093e6dc
 Cobalt frame_bottom 417ba2cd5ae35bb2 65799078ca1704a8
 Carbon caption ae6e2d65e33ac523 1c758ad1fe243460
 Carbon max_caption e3e032cb30cfcdc2 15888264c73bfdf6
-Carbon frame_left 1b5e0661dd29fc00 6feb3d8361e49b5c
-Carbon frame_right 49c83cae7e11ae80 223cf74d08a3105c
+Carbon frame_left 6d72cf2d5cbbca10 0de50d43daf58b9c
+Carbon frame_right 4d8387e998ee0b40 caa4dd102274179c
 Carbon frame_bottom ef00357581aa696a b443312fa5a3e948
 Steel caption 7f297b5f767fa041 c2b39fee0e15cd3e
 Steel max_caption 9d43e9835f807807 f87309345fa69d17
-Steel frame_left 08e2813c3b420578 3035784356faec7c
-Steel frame_right bfb99d75df0bff28 12a496da8537d19c
+Steel frame_left c546d84d26d57a58 09b3166a21e468fc
+Steel frame_right d9aba4fdadc5e838 dc7ec32360e0031c
 Steel frame_bottom ef7de728ba71dfa5 1b7b6157cc932226
 Blue dark caption 584a1eef55eb4089 900729881c9b0df5
 Blue dark max_caption 70cdc9913f42b791 48a4f2df3bdbcf34
-Blue dark frame_left f4ff2c1a6f1891a8 61b8a4c1d179a89c
-Blue dark frame_right de93243b556a0488 daf42571f6b7fedc
+Blue dark frame_left 989ec419163f7538 796273f03737455c
+Blue dark frame_right bc2c5458ba9d4618 ef9f5fe2ffa97c1c
 Blue dark frame_bottom 1ed31db3f1cdcd9e 92f0b91d0a3af5a8
 Olive dark caption 850729b1ec6be6f9 f6b10fae1b69c973
 Olive dark max_caption 226587d8c36ac942 089a0fe0f203a742
-Olive dark frame_left ac59e52bec4d7da8 486a6876e5e2f3dc
-Olive dark frame_right 08a93ca3320810d0 d0d796909bf5f75c
+Olive dark frame_left c26b0d4a51b44598 5d9cf419b4506c1c
+Olive dark frame_right 7a7f5c5ac0593c10 f1d5e5b0fff7eadc
 Olive dark frame_bottom 46f5af8da0908112 c5a0ffff9be44adb
 Silver dark caption 70827cf4c238541a 2d406349574aae98
 Silver dark max_caption 0af77db399ad915b 01f840e4067541b0
-Silver dark frame_left da2d153038200090 295a04972640afdc
-Silver dark frame_right c0e1e3791818c3a8 2bbac546f0c9c6dc
+Silver dark frame_left 8656f2acbe0e7c28 a8213854c8f9e6dc
+Silver dark frame_right 57379eaf82e75588 ee4eaf3687a95edc
 Silver dark frame_bottom 7ed8cd9910d6ac1e 83008bbd04096ac5
 Slate dark caption c8123e8a93fb0e9d 478224cae9826d82
 Slate dark max_caption d1b6311e95ea0dcf 13f68726103749ae
-Slate dark frame_left 2574c626e94ad9e8 988ca3efbbe067bc
-Slate dark frame_right f39e4ded1240fd58 e1e04bb03e7b63fc
+Slate dark frame_left 6e39b4a311af93f0 64f7a909f538303c
+Slate dark frame_right 39644e844dde7e38 d453b4cfffd2abfc
 Slate dark frame_bottom 04c8672058b07b2f fac1e360af37c2c4
 Sapphire dark caption d9aa452e28972c59 75fe9ea52531039b
 Sapphire dark max_caption 420d5a82aa9cfcf7 cf386af0c1710732
-Sapphire dark frame_left 35e44eddd8e69240 9232d1a87b8a93dc
-Sapphire dark frame_right bb4cbd028c930e80 a2da2e1e27879fdc
+Sapphire dark frame_left 2d4b4a1e15f82248 d35fbda23d6b665c
+Sapphire dark frame_right ab934e682ed8abf8 1d8c053e1afa8f5c
 Sapphire dark frame_bottom 8b68e84d26ea3c92 36debcea94ebf928
 Obsidian dark caption 053512329e491b4e 6db5725210498aa3
 Obsidian dark max_caption 626433cf3a0fa8a6 b1aa79b399641316
-Obsidian dark frame_left 2eef64064c7bc488 0f36d306f71eba5c
-Obsidian dark frame_right 2f7c57a26cda4dc8 b137ffebaa3d24dc
+Obsidian dark frame_left 7c224db965d6c5b0 c12c55f0e1ec92dc
+Obsidian dark frame_right 49545fc6747bb2a0 23f5357a3c4161dc
 Obsidian dark frame_bottom 5de022d606ea39d2 7ecca8c2e8576028
 Ember dark caption 5b124e55a595e1e3 d7e8ca12b541f61a
 Ember dark max_caption 35956bf27823b7a3 35eac9604a197492
-Ember dark frame_left be1eb7168179c778 d48559bc2bd8197c
-Ember dark frame_right 0f5164dc9e5ad428 f6fa27b5cbd0663c
+Ember dark frame_left 824cfa13dafdf2d8 6577012f5e85a37c
+Ember dark frame_right 4926d0cdbc8a7908 e1a8d505dec7a9bc
 Ember dark frame_bottom 1c0fcc46fffa71d0 cc11506a6677d007
 Cobalt dark caption 92a65b4d4dff76f4 95ac628da3fbbcd5
 Cobalt dark max_caption ab7c3e2a20c1d8bd 02e380b03e0a1642
-Cobalt dark frame_left 8f95a25d4045a7c0 56c502055210469c
-Cobalt dark frame_right 821e8fb104015ea0 1f02ac965fe31d9c
+Cobalt dark frame_left 66e2f54d183d0f78 8843bfd4f66cd15c
+Cobalt dark frame_right 861a747f519f53c8 4f7d570d081ea5dc
 Cobalt dark frame_bottom 8beb3ccf8fa8ffaa a99cffd1192eda48
 Carbon dark caption ae6e2d65e33ac523 1c758ad1fe243460
 Carbon dark max_caption e3e032cb30cfcdc2 15888264c73bfdf6
-Carbon dark frame_left 1b5e0661dd29fc00 6feb3d8361e49b5c
-Carbon dark frame_right 49c83cae7e11ae80 223cf74d08a3105c
+Carbon dark frame_left 6d72cf2d5cbbca10 0de50d43daf58b9c
+Carbon dark frame_right 4d8387e998ee0b40 caa4dd102274179c
 Carbon dark frame_bottom ef00357581aa696a b443312fa5a3e948
 Steel dark caption ed9057f4597ced77 0c41fff7fdca086c
 Steel dark max_caption bc0408e161d773d1 dd4edd6df165c30d
-Steel dark frame_left f20696109f46da38 9c804b3fc0f4599c
-Steel dark frame_right 8507e8095dcb6a60 e5b149e6382111dc
+Steel dark frame_left d1c514344e765a08 66d58b8f4436bd9c
+Steel dark frame_right 980192da2c98e6b0 65dc9b6cae65d8dc
 Steel dark frame_bottom 707dce7f9773905b 51ba5437c0069d71
