@@ -39,7 +39,7 @@ fn recovery_marks_sessions_off_the_seat_background_and_links_only_them() {
     ];
     assert_eq!(
         run.d.recover(found, Some("c3")),
-        [Effect::ReopenIntake { uid: ANNA }, Effect::Inhibit(Inhibit::Idle),]
+        [Effect::OpenIntake { uid: ANNA }, Effect::Inhibit(Inhibit::Idle),]
     );
     let background = |id| run.d.sessions.by_id(id).map(|e| e.background);
     assert_eq!(background("c1"), Some(true));
@@ -57,7 +57,7 @@ fn a_recovered_switched_away_console_session_holds_no_inhibitor_and_never_ends_u
     let mut run = Run::machine(config(remote));
     let found = vec![logind("c1", "anna", ANNA, 7, "user", "reprise-login")];
     assert_eq!(run.d.recover(found, Some("g1")), []);
-    assert_eq!(run.d.link_served(|_| true), [Effect::ReopenIntake { uid: ANNA }]);
+    assert_eq!(run.d.link_served(|_| true), [Effect::OpenIntake { uid: ANNA }]);
     assert_eq!(run.viewers(ANNA, 1), [Effect::Inhibit(Inhibit::SleepAndIdle)]);
     assert_eq!(run.viewers(ANNA, 0), [Effect::Inhibit(Inhibit::Nothing)], "no Disconnected timer");
 }
@@ -71,7 +71,7 @@ fn with_remote_logins_off_recovery_links_only_background_sessions() {
     ];
     assert_eq!(
         run.d.recover(found, Some("g1")),
-        [Effect::ReopenIntake { uid: ANNA }, Effect::Inhibit(Inhibit::Idle),]
+        [Effect::OpenIntake { uid: ANNA }, Effect::Inhibit(Inhibit::Idle),]
     );
 }
 
@@ -84,7 +84,7 @@ fn a_restart_links_a_console_session_only_while_its_hand_over_server_runs() {
             logind("c3", "bert", BERT, 8, "user", Mode::Login.service()),
         ];
         assert_eq!(run.d.recover(found, Some("c1")), []);
-        assert_eq!(run.d.link_served(|uid| uid == BERT), [Effect::ReopenIntake { uid: BERT }]);
+        assert_eq!(run.d.link_served(|uid| uid == BERT), [Effect::OpenIntake { uid: BERT }]);
         assert_eq!(run.on(Input::IntakeOpen { uid: BERT }), []);
         assert_eq!(
             run.viewers(BERT, 1),

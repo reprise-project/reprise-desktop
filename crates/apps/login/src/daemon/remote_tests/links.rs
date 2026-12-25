@@ -7,7 +7,7 @@ fn a_lost_intake_link_reopens_and_keeps_its_viewers_until_the_new_link_reports()
     run.anna_in_background(7, 2);
     run.on(Input::IntakeOpen { uid: ANNA });
     run.viewers(ANNA, 1);
-    assert_eq!(run.on(Input::IntakeLost { uid: ANNA }), [Effect::ReopenIntake { uid: ANNA }]);
+    assert_eq!(run.on(Input::IntakeLost { uid: ANNA }), [Effect::OpenIntake { uid: ANNA }]);
     assert_eq!(
         run.fire(Timer::Disconnected { id: "c2".into(), generation: 1 }),
         [],
@@ -17,7 +17,7 @@ fn a_lost_intake_link_reopens_and_keeps_its_viewers_until_the_new_link_reports()
     assert_eq!(run.viewers(ANNA, 1), []);
     assert_eq!(
         run.on(Input::IntakeLost { uid: ANNA }),
-        [Effect::ReopenIntake { uid: ANNA }],
+        [Effect::OpenIntake { uid: ANNA }],
         "a link lost after its reopen opens again"
     );
 }
@@ -131,23 +131,6 @@ fn intake_events_of_a_uid_without_a_session_do_nothing() {
 }
 
 #[test]
-fn a_failed_hand_over_opens_the_link_again_for_the_next_login() {
-    let mut run = remote_run(enabled());
-    run.anna_in_background(7, 2);
-    run.on(Input::IntakeOpen { uid: ANNA });
-    run.on(ready(7, "anna"));
-    run.on(Input::Forwarded { conn: 7, ok: false });
-    assert_eq!(
-        run.verify(8, 3, "anna", ANNA),
-        [
-            front(FrontEvent::Verified { conn: 8 }),
-            to_worker(3, ToWorker::Cancel),
-            Effect::OpenIntake { uid: ANNA },
-        ]
-    );
-}
-
-#[test]
 fn a_ready_for_a_login_whose_session_ended_is_denied_and_not_forwarded() {
     let mut run = remote_run(enabled());
     run.anna_in_background(7, 2);
@@ -158,21 +141,6 @@ fn a_ready_for_a_login_whose_session_ended_is_denied_and_not_forwarded() {
         [front(FrontEvent::Denied { conn: 7, backoff_s: 0 }), Effect::DropConn { conn: 7 },]
     );
     assert_eq!(run.after(HANDOVER_DEADLINE).fire(Timer::Handover(7)), [], "nothing left to deny");
-}
-
-#[test]
-fn a_login_waiting_as_a_viewed_link_drops_hurries_its_reopen() {
-    let mut run = remote_run(enabled());
-    run.anna_in_background(7, 2);
-    run.on(Input::IntakeOpen { uid: ANNA });
-    run.viewers(ANNA, 1);
-    run.on(ready(7, "anna"));
-    run.on(Input::Forwarded { conn: 7, ok: false });
-    run.verify(8, 3, "anna", ANNA);
-    assert_eq!(
-        run.on(Input::IntakeLost { uid: ANNA }),
-        [Effect::ReopenIntake { uid: ANNA }, Effect::OpenIntake { uid: ANNA },]
-    );
 }
 
 #[test]

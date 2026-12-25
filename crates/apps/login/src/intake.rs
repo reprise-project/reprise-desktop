@@ -1,8 +1,8 @@
 //! Links to each user's hand-over socket, `/run/user/<uid>/reprise-rdp/handover.sock`, whose
 //! peer must run as that user: hand-overs go out with their sockets, viewer counts come back.
 
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::CString;
 use std::future::Future;
 use std::io;
@@ -20,10 +20,9 @@ use repriselogin::frame;
 use repriselogin::handover::{HandOver, IntakeMessage, IntakeReport};
 use tokio::io::Interest;
 use tokio::net::UnixStream;
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
-use zeroize::Zeroizing;
 
 use crate::daemon::Input;
 use crate::running::Running;
@@ -31,25 +30,18 @@ use crate::running::Running;
 const RUNTIME: &str = "/run/user";
 const DIR: &str = "reprise-rdp";
 const SOCKET: &str = "handover.sock";
-/// Hand-overs one link holds at once, those being written or not yet taken included; past it a
-/// forward is refused.
-pub const MAX_FORWARDS: usize = 4;
+/// The wait before a hand-over is tried with the next server, and before a broken link is
+/// reported lost, so a server that closes each connection is not opened in a loop.
+const RETRY: Duration = Duration::from_millis(50);
 /// The wait before a link that did not open is tried again.
-pub const RETRY: Duration = Duration::from_millis(50);
-/// Reads of a broken link's last reports, enough for a full socket buffer and no more, so a
-/// server that keeps writing cannot hold the daemon.
-const DRAIN_READS: usize = 16;
+const LINK_RETRY: Duration = Duration::from_millis(250);
+/// How long a link is tried. Its session may have clients, which go uncounted without it.
+const LINK_WITHIN: Duration = Duration::from_secs(30);
 /// A link passes a viewer count on at most this often; meanwhile only the latest is kept.
 pub const VIEWERS_EVERY: Duration = Duration::from_millis(250);
-/// Reports a link may send within one `VIEWERS_EVERY`; a server past it is dropped.
+/// Reports a link may send within one `VIEWERS_EVERY`, and a server before it reports a hand-over
+/// taken; one past it is dropped.
 const MAX_REPORTS: u32 = 1024;
-pub const REOPEN: Retry = Retry { every: Duration::from_secs(1), within: Duration::from_secs(30) };
-
-#[derive(Clone, Copy, Debug)]
-pub struct Retry {
-    pub every: Duration,
-    pub within: Duration,
-}
 
 /// Whether `uid`'s hand-over server runs, which its unit's cgroup tells.
 pub fn serving(uid: u32) -> bool {
@@ -193,225 +185,60 @@ fn own_peer(stream: UnixStream, uid: u32) -> io::Result<UnixStream> {
     }
 }
 
-/// Opens a link; production passes [`open`].
+/// Connects to a uid's server; production passes [`open`].
 pub type Opener = Rc<dyn Fn(u32) -> Pin<Box<dyn Future<Output = io::Result<UnixStream>>>>>;
 
-/// One link per uid, each in a task of the current `LocalSet`. A link counts as open once its
-/// server's first report arrives; one that does not within `deadline` is reported lost. A
-/// hand-over counts as forwarded once its server reports it took it.
+/// Follows each uid's viewer count over one link, and gives each hand-over a connection of its
+/// own, which is the uid's link from when its server took it. In tasks of the current `LocalSet`.
+#[derive(Clone)]
 pub struct Links {
     state: Rc<RefCell<State>>,
     input: mpsc::Sender<Input>,
     open: Opener,
-    deadline: Duration,
-    reopen: Retry,
 }
 
 #[derive(Default)]
 struct State {
     links: HashMap<u32, Link>,
-    serials: u64,
-}
-
-impl State {
-    fn current(&mut self, uid: u32, serial: u64) -> Option<&mut Link> {
-        (self.links.get_mut(&uid)).filter(|l| l.serial == serial)
-    }
+    /// The hand-overs no server has taken yet, by conn.
+    forwards: HashMap<u64, AbortHandle>,
 }
 
 struct Link {
-    serial: u64,
-    /// False until its server first reports.
+    /// Its server has reported, and the link has not broken since.
     up: bool,
-    queue: Rc<Queue>,
-    pace: Rc<Pace>,
     task: AbortHandle,
 }
 
-/// The wait between an opening link's tries, which a waiting login shortens, and when it gives
-/// up, which a later open or reopen extends.
-struct Pace {
-    every: Cell<Duration>,
-    until: Cell<Instant>,
-    hurried: Notify,
-}
-
-impl Pace {
-    fn hurry(&self, every: Duration) {
-        if every < self.every.get() {
-            self.every.set(every);
-            self.hurried.notify_one();
-        }
-    }
-
-    fn extend(&self, until: Instant) {
-        if until > self.until.get() {
-            self.until.set(until);
-        }
-    }
-
-    async fn wait(&self) {
-        let _ = tokio::time::timeout(self.every.get(), self.hurried.notified()).await;
-    }
-}
-
-/// One link's hand-overs: those waiting, the one being written, and those written that its
-/// server has not reported taking.
-#[derive(Default)]
-struct Queue {
-    waiting: RefCell<VecDeque<Forward>>,
-    /// The conn being written, and the sender that stops its write.
-    writing: RefCell<Option<(u64, oneshot::Sender<()>)>>,
-    untaken: RefCell<Vec<Forward>>,
-    /// Hand-overs reported taken so far.
-    takes: Cell<u64>,
-    queued: Notify,
-}
-
-impl Queue {
-    fn len(&self) -> usize {
-        self.waiting.borrow().len()
-            + usize::from(self.writing.borrow().is_some())
-            + self.untaken.borrow().len()
-    }
-
-    /// Drops `conn` from those written, closing its socket; false when none is `conn`.
-    fn took(&self, conn: u64) -> bool {
-        let mut untaken = self.untaken.borrow_mut();
-        let at = untaken.iter().position(|f| f.conn == conn);
-        let took = at.map(|at| untaken.remove(at)).is_some();
-        if took {
-            self.takes.set(self.takes.get() + 1);
-        }
-        took
-    }
-
-    /// Puts those written but not taken back in front of those waiting, in the order written.
-    fn requeue(&self) {
-        let mut waiting = self.waiting.borrow_mut();
-        for f in self.untaken.take().into_iter().rev() {
-            waiting.push_front(f);
-        }
-    }
-}
-
-/// A link's viewer counts on their way to the daemon: one passes at once, and those within
-/// `VIEWERS_EVERY` of it wait, only the latest kept. Also the link's allowance of reports.
-struct Counts {
-    held: Option<u32>,
-    /// When the next count may pass.
-    next: tokio::time::Instant,
-    /// Reports the server may still send before `window` ends.
-    left: u32,
-    window: tokio::time::Instant,
-}
-
-impl Counts {
-    /// After the first report, which passed just now.
-    fn new() -> Counts {
-        let now = tokio::time::Instant::now();
-        Counts {
-            held: None,
-            next: now + VIEWERS_EVERY,
-            left: MAX_REPORTS,
-            window: now + VIEWERS_EVERY,
-        }
-    }
-
-    /// Spends one report of the allowance: false once the server is past `MAX_REPORTS`.
-    fn spend(&mut self, now: tokio::time::Instant) -> bool {
-        if now >= self.window {
-            self.left = MAX_REPORTS;
-            self.window = now + VIEWERS_EVERY;
-        }
-        let Some(left) = self.left.checked_sub(1) else {
-            return false;
-        };
-        self.left = left;
-        true
-    }
-
-    fn due(&mut self, now: tokio::time::Instant) -> Option<u32> {
-        if now < self.next {
-            return None;
-        }
-        let count = self.held.take()?;
-        self.next = now + VIEWERS_EVERY;
-        Some(count)
-    }
-}
-
-struct Forward {
-    conn: u64,
-    frame: Zeroizing<Vec<u8>>,
-    fd: OwnedFd,
-}
-
 impl Links {
-    pub fn new(input: mpsc::Sender<Input>, open: Opener, deadline: Duration) -> Links {
-        Links { state: Rc::default(), input, open, deadline, reopen: REOPEN }
+    pub fn new(input: mpsc::Sender<Input>, open: Opener) -> Links {
+        Links { state: Rc::default(), input, open }
     }
 
-    pub fn reopening(self, reopen: Retry) -> Links {
-        Links { reopen, ..self }
-    }
-
-    /// Opens `uid`'s link, trying every [`RETRY`]; answered once by `IntakeOpen` after the server's
-    /// first report or by `IntakeLost`, and at once by `IntakeOpen` when the link is up.
+    /// Opens `uid`'s link, trying for [`LINK_WITHIN`]; answered once by `IntakeOpen` after the
+    /// server's first report or by `IntakeLost`, and at once by `IntakeOpen` when the link is up.
     pub fn open(&self, uid: u32) {
-        let retry = Retry { every: RETRY, within: self.deadline };
-        self.open_with(uid, retry);
-    }
-
-    /// [`Links::open`] for a session that may have a client.
-    pub fn reopen(&self, uid: u32) {
-        self.open_with(uid, self.reopen);
-    }
-
-    fn open_with(&self, uid: u32, retry: Retry) {
+        let links = self.clone();
         let mut st = self.state.borrow_mut();
         match st.links.get(&uid) {
-            Some(Link { up: true, serial, .. }) => {
-                let (input, state, serial) = (self.input.clone(), self.state.clone(), *serial);
-                // A link that drops before this runs has sent its IntakeLost, the answer.
+            None => {
+                let task = tokio::task::spawn_local(links.follow(uid)).abort_handle();
+                st.links.insert(uid, Link { up: false, task });
+            }
+            Some(Link { up: true, .. }) => {
                 tokio::task::spawn_local(async move {
-                    if state.borrow_mut().current(uid, serial).is_some() {
-                        let _ = input.send(Input::IntakeOpen { uid }).await;
+                    // A link that breaks before this runs sends its IntakeLost, the answer.
+                    if links.state.borrow().links.get(&uid).is_some_and(|l| l.up) {
+                        let _ = links.input.send(Input::IntakeOpen { uid }).await;
                     }
                 });
-                return;
             }
-            Some(link) => {
-                link.pace.hurry(retry.every);
-                return link.pace.extend(Instant::now() + retry.within);
-            }
-            None => {}
+            Some(_) => {}
         }
-        st.serials += 1;
-        let serial = st.serials;
-        let pace = Rc::new(Pace {
-            every: Cell::new(retry.every),
-            until: Cell::new(Instant::now() + retry.within),
-            hurried: Notify::new(),
-        });
-        let queue = Rc::new(Queue::default());
-        let run = LinkTask {
-            uid,
-            serial,
-            queue: queue.clone(),
-            open: self.open.clone(),
-            pace: pace.clone(),
-            deadline: self.deadline,
-            input: self.input.clone(),
-            state: self.state.clone(),
-        };
-        let task = tokio::task::spawn_local(run.run()).abort_handle();
-        let link = Link { serial, up: false, queue, pace, task };
-        st.links.insert(uid, link);
     }
 
-    /// Queues `handover` with `fd` on `uid`'s link, opened if missing and tried every [`RETRY`] while
-    /// opening; false, closing `fd`, past [`MAX_FORWARDS`] or when it doesn't fit a frame.
+    /// Hands `handover` with `fd` to `uid`'s server or a later one, until [`Links::drop_conn`];
+    /// answered by `Forwarded`. False, closing `fd`, when it doesn't fit a frame.
     pub fn forward(&self, uid: u32, conn: u64, fd: OwnedFd, handover: Box<HandOver>) -> bool {
         let frame = match frame::encode(&IntakeMessage::HandOver(handover)) {
             Ok(frame) => frame,
@@ -420,43 +247,38 @@ impl Links {
                 return false;
             }
         };
-        if !self.state.borrow().links.contains_key(&uid) {
-            log::info!("uid {uid} has no hand-over link for conn {conn}; opening one");
-            self.open(uid);
-        }
-        let st = self.state.borrow();
-        let link = &st.links[&uid];
-        if link.queue.len() >= MAX_FORWARDS {
-            log::warn!("uid {uid}'s session reads no hand-overs; refusing conn {conn}");
-            return false;
-        }
-        if !link.up {
-            link.pace.hurry(RETRY);
-            link.pace.extend(Instant::now() + self.deadline);
-        }
-        (link.queue.waiting.borrow_mut()).push_back(Forward { conn, frame, fd });
-        link.queue.queued.notify_one();
+        let links = self.clone();
+        let task = tokio::task::spawn_local(async move {
+            let mut level = log::Level::Info;
+            let server = loop {
+                match links.hand_over(uid, conn, &frame, fd.as_fd()).await {
+                    Ok(server) => break server,
+                    Err(e) => log::log!(
+                        level,
+                        "uid {uid}'s hand-over server left conn {conn} untaken ({e}); \
+                         trying the next"
+                    ),
+                }
+                level = log::Level::Debug;
+                tokio::time::sleep(RETRY).await;
+            };
+            drop((frame, fd));
+            links.taken(uid, conn, server).await;
+        });
+        self.state.borrow_mut().forwards.insert(conn, task.abort_handle());
         true
     }
 
-    /// Closes its socket. One being written takes its link down, since part of its frame may be
-    /// out.
+    /// Closes its socket, unless a server took it.
     pub fn drop_conn(&self, conn: u64) {
-        let st = self.state.borrow();
-        for queue in st.links.values().map(|l| &l.queue) {
-            queue.waiting.borrow_mut().retain(|f| f.conn != conn);
-            queue.untaken.borrow_mut().retain(|f| f.conn != conn);
-            let writing = queue.writing.borrow_mut().take_if(|(c, _)| *c == conn);
-            if let Some((_, stop)) = writing {
-                let _ = stop.send(());
-            }
+        if let Some(task) = self.state.borrow_mut().forwards.remove(&conn) {
+            task.abort();
         }
     }
 
     /// None reports itself lost.
     pub fn close_all_but(&self, keep: &BTreeSet<u32>) {
-        let mut st = self.state.borrow_mut();
-        st.links.retain(|uid, link| {
+        self.state.borrow_mut().links.retain(|uid, link| {
             let kept = keep.contains(uid);
             if !kept {
                 link.task.abort();
@@ -464,264 +286,172 @@ impl Links {
             kept
         });
     }
-}
 
-struct LinkTask {
-    uid: u32,
-    serial: u64,
-    queue: Rc<Queue>,
-    open: Opener,
-    pace: Rc<Pace>,
-    deadline: Duration,
-    input: mpsc::Sender<Input>,
-    state: Rc<RefCell<State>>,
-}
-
-impl LinkTask {
-    /// Opens and serves the link. Hand-overs a server leaves untaken go first to the next one
-    /// socket activation starts, until `deadline` passes with no server taking one or, for a
-    /// hand-over queued since, until its own deadline.
-    async fn run(self) {
-        let LinkTask { uid, serial, queue, open, pace, deadline, input, state } = self;
-        let mut opened = false;
-        let mut give_up: Option<Instant> = None;
-        loop {
-            let takes = queue.takes.get();
-            match open_until(uid, &open, &pace).await {
-                Ok((stream, reader, count)) => {
-                    match state.borrow_mut().current(uid, serial) {
-                        Some(link) => link.up = true,
-                        None => return,
-                    }
-                    let told = opened || input.send(Input::IntakeOpen { uid }).await.is_ok();
-                    opened = true;
-                    if told
-                        && input.send(Input::Viewers { uid, count }).await.is_ok()
-                        && let Err(e) = relay(uid, &stream, reader, &queue, &input).await
-                    {
-                        log::warn!("dropped uid {uid}'s hand-over link: {e}");
-                    }
-                }
-                Err(e) => {
+    async fn follow(self, uid: u32) {
+        let until = Instant::now() + LINK_WITHIN;
+        let server = loop {
+            let tried = tokio::time::timeout_at(until, self.connect(uid)).await;
+            match tried.unwrap_or_else(|e| Err(e.into())) {
+                Ok(server) => break server,
+                Err(e) if Instant::now() + LINK_RETRY >= until => {
                     log::warn!("uid {uid}'s hand-over socket: {e}");
-                    break;
+                    return self.lost(uid).await;
                 }
-            }
-            match state.borrow_mut().current(uid, serial) {
-                Some(link) if !input.is_closed() => link.up = false,
-                _ => return,
-            }
-            queue.requeue();
-            let left = queue.waiting.borrow().len();
-            if left == 0 {
-                break;
-            }
-            log::info!(
-                "uid {uid}'s hand-over server left {left} hand-overs untaken; opening the next"
-            );
-            let now = Instant::now();
-            let at = match give_up {
-                Some(at) if queue.takes.get() == takes => at,
-                _ => now + deadline,
-            };
-            give_up = Some(at);
-            pace.extend(at);
-            pace.every.set(RETRY);
-        }
-        if state.borrow_mut().current(uid, serial).is_none() {
-            return;
-        }
-        state.borrow_mut().links.remove(&uid);
-        let failed: Vec<_> = queue.waiting.take().into_iter().map(|f| f.conn).collect();
-        for conn in failed {
-            if input.send(Input::Forwarded { conn, ok: false }).await.is_err() {
-                return;
-            }
-        }
-        let _ = input.send(Input::IntakeLost { uid }).await;
-    }
-}
-
-/// Waits for the server's first report, as a connect alone proves nothing: systemd holds the socket
-/// while the server is down or restarting.
-async fn open_until(
-    uid: u32,
-    open: &Opener,
-    pace: &Pace,
-) -> io::Result<(UnixStream, FdFrameReader, u32)> {
-    loop {
-        let mut tried = std::pin::pin!(async {
-            let stream = open(uid).await?;
-            let (reader, count) = first_report(&stream).await?;
-            Ok::<_, io::Error>((stream, reader, count))
-        });
-        let tried = loop {
-            let until = pace.until.get();
-            match tokio::time::timeout_at(until, &mut tried).await {
-                Ok(tried) => break tried,
-                Err(_) if pace.until.get() > until => {}
-                Err(_) => return Err(io::ErrorKind::TimedOut.into()),
+                Err(_) => tokio::time::sleep(LINK_RETRY).await,
             }
         };
-        match tried {
-            Ok(opened) => return Ok(opened),
-            Err(e) if Instant::now() + pace.every.get() >= pace.until.get() => return Err(e),
-            Err(_) => pace.wait().await,
+        self.set_up(uid, true);
+        self.serve(uid, server).await;
+    }
+
+    /// `server` took `conn`, so it counts the session's clients from here on: its connection
+    /// takes the place of `uid`'s link, which may lead to a server that is gone.
+    async fn taken(&self, uid: u32, conn: u64, server: Server) {
+        let older = {
+            let mut st = self.state.borrow_mut();
+            let task = st.forwards.remove(&conn).expect("drop_conn aborts the task it takes out");
+            st.links.insert(uid, Link { up: true, task })
+        };
+        if let Some(older) = older {
+            older.task.abort();
+        }
+        if self.input.send(Input::Forwarded { conn, ok: true }).await.is_ok() {
+            self.serve(uid, server).await;
         }
     }
-}
 
-/// The viewer count the server sends as it accepts.
-async fn first_report(stream: &UnixStream) -> io::Result<(FdFrameReader, u32)> {
-    let mut reader = FdFrameReader::new();
-    loop {
-        stream.readable().await?;
-        match stream.try_io(Interest::READABLE, || reader.read_from(stream.as_fd())) {
-            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-            Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
-            Err(e) => return Err(e),
+    /// Passes `server`'s counts on until its link breaks.
+    async fn serve(&self, uid: u32, server: Server) {
+        let count = server.count;
+        if self.input.send(Input::IntakeOpen { uid }).await.is_ok()
+            && self.input.send(Input::Viewers { uid, count }).await.is_ok()
+            && let Err(e) = relay(uid, server, &self.input).await
+        {
+            log::warn!("dropped uid {uid}'s hand-over link: {e}");
         }
-        match next_report(&mut reader)? {
-            Some(IntakeReport::Viewers { count }) => return Ok((reader, count)),
-            Some(IntakeReport::Took { conn }) => {
+        self.set_up(uid, false);
+        tokio::time::sleep(RETRY).await;
+        self.lost(uid).await;
+    }
+
+    fn set_up(&self, uid: u32, up: bool) {
+        if let Some(link) = self.state.borrow_mut().links.get_mut(&uid) {
+            link.up = up;
+        }
+    }
+
+    async fn lost(&self, uid: u32) {
+        self.state.borrow_mut().links.remove(&uid);
+        let _ = self.input.send(Input::IntakeLost { uid }).await;
+    }
+
+    /// Done once the server reports, as a connect alone proves nothing: systemd holds the socket
+    /// while the server is down or restarting.
+    async fn connect(&self, uid: u32) -> io::Result<Server> {
+        let stream = (self.open)(uid).await?;
+        let mut server = Server { stream, reader: FdFrameReader::new(), count: 0 };
+        match server.next().await? {
+            IntakeReport::Viewers { count } => server.count = count,
+            IntakeReport::Took { conn } => {
                 return Err(io::Error::other(format!("conn {conn} reported taken on a new link")));
             }
-            None => {}
+        }
+        Ok(server)
+    }
+
+    /// Done once the server reports it took `conn`.
+    async fn hand_over(
+        &self,
+        uid: u32,
+        conn: u64,
+        frame: &[u8],
+        fd: BorrowedFd<'_>,
+    ) -> io::Result<Server> {
+        let mut server = self.connect(uid).await?;
+        send_with_fd(&server.stream, frame, fd).await?;
+        for _ in 0..MAX_REPORTS {
+            match server.next().await? {
+                IntakeReport::Took { conn: took } if took == conn => return Ok(server),
+                IntakeReport::Took { .. } => {}
+                IntakeReport::Viewers { count } => server.count = count,
+            }
+        }
+        Err(io::Error::other(format!("{MAX_REPORTS} reports and none that it took it")))
+    }
+}
+
+/// A connection to a hand-over server that has reported.
+struct Server {
+    stream: UnixStream,
+    reader: FdFrameReader,
+    /// The viewer count it reported last.
+    count: u32,
+}
+
+impl Server {
+    async fn next(&mut self) -> io::Result<IntakeReport> {
+        let Server { stream, reader, .. } = self;
+        loop {
+            if let Some((body, fd)) = reader.next().map_err(io::Error::other)? {
+                if fd.is_some() {
+                    return Err(io::Error::other("a socket came with a report"));
+                }
+                return frame::decode(&body).map_err(io::Error::other);
+            }
+            stream.readable().await?;
+            match stream.try_io(Interest::READABLE, || reader.read_from(stream.as_fd())) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                // A socket that stays readable never makes this task wait, so each read spends
+                // from its budget to let the daemon's other tasks run.
+                Ok(_) => tokio::task::consume_budget().await,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(e),
+            }
         }
     }
 }
 
-fn next_report(reader: &mut FdFrameReader) -> io::Result<Option<IntakeReport>> {
-    let Some((body, fd)) = reader.next().map_err(io::Error::other)? else {
-        return Ok(None);
+/// Passes the counts after `server`'s first on until its link breaks: the latest, at most one
+/// each [`VIEWERS_EVERY`], and the one held at the end.
+async fn relay(uid: u32, mut server: Server, input: &mpsc::Sender<Input>) -> io::Result<()> {
+    let mut held = None;
+    let mut next = Instant::now() + VIEWERS_EVERY;
+    let (mut left, mut window) = (MAX_REPORTS, next);
+    let ended = loop {
+        tokio::select! {
+            biased;
+            () = tokio::time::sleep_until(next), if held.is_some() => {
+                if let Some(count) = held.take()
+                    && input.send(Input::Viewers { uid, count }).await.is_err()
+                {
+                    return Ok(());
+                }
+                next = Instant::now() + VIEWERS_EVERY;
+            }
+            report = server.next() => {
+                let now = Instant::now();
+                if now >= window {
+                    (left, window) = (MAX_REPORTS, now + VIEWERS_EVERY);
+                }
+                match report {
+                    Ok(_) if left == 0 => {
+                        break Err(io::Error::other(format!(
+                            "more than {MAX_REPORTS} reports within {VIEWERS_EVERY:?}"
+                        )));
+                    }
+                    Ok(IntakeReport::Viewers { count }) => held = Some(count),
+                    Ok(IntakeReport::Took { .. }) => {}
+                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break Ok(()),
+                    Err(e) => break Err(e),
+                }
+                left -= 1;
+            }
+        }
     };
-    if fd.is_some() {
-        return Err(io::Error::other("a socket came with a report"));
-    }
-    frame::decode(&body).map(Some).map_err(io::Error::other)
-}
-
-/// Writes `queue`'s hand-overs and feeds the reports after `reader`'s first to `input` until
-/// the link breaks, then those the server sent before it did.
-async fn relay(
-    uid: u32,
-    stream: &UnixStream,
-    mut reader: FdFrameReader,
-    queue: &Queue,
-    input: &mpsc::Sender<Input>,
-) -> io::Result<()> {
-    let mut counts = Counts::new();
-    let relayed = relay_until_broken(uid, stream, &mut reader, queue, &mut counts, input).await;
-    let mut reads = 0;
-    while matches!(feed(uid, &mut reader, queue, &mut counts, input).await, Ok(true))
-        && reads < DRAIN_READS
-        && matches!(reader.read_from(stream.as_fd()), Ok(1..))
-    {
-        reads += 1;
-    }
-    if let Some(count) = counts.held {
+    if let Some(count) = held {
         let _ = input.send(Input::Viewers { uid, count }).await;
     }
-    relayed
-}
-
-/// False once `input` is closed.
-async fn feed(
-    uid: u32,
-    reader: &mut FdFrameReader,
-    queue: &Queue,
-    counts: &mut Counts,
-    input: &mpsc::Sender<Input>,
-) -> io::Result<bool> {
-    while let Some(report) = next_report(reader)? {
-        if !counts.spend(tokio::time::Instant::now()) {
-            return Err(io::Error::other(format!(
-                "more than {MAX_REPORTS} reports within {VIEWERS_EVERY:?}"
-            )));
-        }
-        let fed = match report {
-            IntakeReport::Viewers { count } => {
-                counts.held = Some(count);
-                continue;
-            }
-            IntakeReport::Took { conn } if queue.took(conn) => Input::Forwarded { conn, ok: true },
-            IntakeReport::Took { .. } => continue,
-        };
-        if input.send(fed).await.is_err() {
-            return Ok(false);
-        }
-    }
-    match counts.due(tokio::time::Instant::now()) {
-        Some(count) => Ok(input.send(Input::Viewers { uid, count }).await.is_ok()),
-        None => Ok(true),
-    }
-}
-
-/// A hand-over whose write fails goes back in front of those waiting.
-async fn relay_until_broken(
-    uid: u32,
-    stream: &UnixStream,
-    reader: &mut FdFrameReader,
-    queue: &Queue,
-    counts: &mut Counts,
-    input: &mpsc::Sender<Input>,
-) -> io::Result<()> {
-    loop {
-        if !feed(uid, reader, queue, counts, input).await? {
-            return Ok(());
-        }
-        let next = queue.waiting.borrow_mut().pop_front();
-        if let Some(f) = next {
-            match write(stream, queue, &f).await {
-                Ok(true) => queue.untaken.borrow_mut().push(f),
-                Ok(false) => {
-                    let conn = f.conn;
-                    drop(f);
-                    if input.send(Input::Forwarded { conn, ok: false }).await.is_err() {
-                        return Ok(());
-                    }
-                    return Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        format!("conn {conn}'s hand-over was not read by its deadline"),
-                    ));
-                }
-                Err(e) => {
-                    queue.waiting.borrow_mut().push_front(f);
-                    return Err(e);
-                }
-            }
-            continue;
-        }
-        let turn = counts.held.map(|_| counts.next);
-        tokio::select! {
-            () = tokio::time::sleep_until(turn.unwrap_or(counts.next)), if turn.is_some() => {}
-            ready = stream.readable() => {
-                ready?;
-                match stream.try_io(Interest::READABLE, || reader.read_from(stream.as_fd())) {
-                    Ok(0) => return Ok(()),
-                    // A socket that stays readable never makes this task wait, so each read
-                    // spends from its budget to let the daemon's other tasks run.
-                    Ok(_) => tokio::task::consume_budget().await,
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
-                    Err(e) => return Err(e),
-                }
-            }
-            () = queue.queued.notified() => {}
-        }
-    }
-}
-
-/// True once done, false when [`Links::drop_conn`] stops it.
-async fn write(stream: &UnixStream, queue: &Queue, f: &Forward) -> io::Result<bool> {
-    let (stop, stopped) = oneshot::channel();
-    *queue.writing.borrow_mut() = Some((f.conn, stop));
-    let sent = tokio::select! {
-        sent = send_with_fd(stream, &f.frame, f.fd.as_fd()) => sent.map(|()| true),
-        Ok(()) = stopped => Ok(false),
-    };
-    queue.writing.borrow_mut().take();
-    sent
+    ended
 }
 
 /// Writes `frame` with `fd` on its first `sendmsg`.
@@ -742,6 +472,7 @@ async fn send_with_fd(stream: &UnixStream, frame: &[u8], fd: BorrowedFd<'_>) -> 
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::cell::Cell;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::os::unix::fs::{PermissionsExt, symlink};
@@ -749,6 +480,7 @@ pub(crate) mod tests {
     use repriselogin::handover::{Cipher, DirectionKeys, TlsState, TlsVersion};
     use tokio::net::UnixListener;
     use tokio::sync::mpsc::Receiver;
+    use zeroize::Zeroizing;
 
     use super::*;
     use crate::daemon::HANDOVER_DEADLINE;
@@ -925,14 +657,35 @@ pub(crate) mod tests {
             .expect("the channel is open")
     }
 
-    fn links_at(dir: &Path, deadline: Duration) -> (Links, Receiver<Input>) {
+    fn links_at(dir: &Path) -> (Links, Receiver<Input>) {
         let (tx, rx) = mpsc::channel(ipc::QUEUE);
         let dir = dir.to_path_buf();
         let open: Opener = Rc::new(move |uid| {
             let dir = dir.clone();
             Box::pin(async move { open_at(&dir, uid).await })
         });
-        (Links::new(tx, open, deadline), rx)
+        (Links::new(tx, open), rx)
+    }
+
+    type Ends = Rc<RefCell<Vec<UnixStream>>>;
+
+    /// Links to servers that report `first` as they accept; their ends are kept in the list.
+    fn paired_links(first: Option<u32>) -> (Links, Receiver<Input>, Ends) {
+        let (tx, rx) = mpsc::channel(ipc::QUEUE);
+        let ends = Ends::default();
+        let kept = ends.clone();
+        let open: Opener = Rc::new(move |_uid| {
+            let (ours, end) = UnixStream::pair().unwrap();
+            let kept = kept.clone();
+            Box::pin(async move {
+                if let Some(count) = first {
+                    report(&end, count).await;
+                }
+                kept.borrow_mut().push(end);
+                Ok(ours)
+            })
+        });
+        (Links::new(tx, open), rx, ends)
     }
 
     async fn report(stream: &UnixStream, count: u32) {
@@ -967,31 +720,16 @@ pub(crate) mod tests {
         (*got, fd)
     }
 
-    /// Links on `dir` and the server end of `uid`'s first link, opened with no viewers. The
-    /// open has [`WAIT`] and `deadline` holds from then on.
-    async fn linked_at(
-        dir: &Path,
-        listener: &UnixListener,
-        deadline: Duration,
-    ) -> (Links, Receiver<Input>, UnixStream) {
-        let (links, mut rx) = links_at(dir, deadline);
-        let uid = own_uid();
-        links.open_with(uid, Retry { every: RETRY, within: WAIT });
-        let (rdp, _) = listener.accept().await.unwrap();
-        report(&rdp, 0).await;
-        opened(&mut rx, uid).await;
-        links.state.borrow().links[&uid].pace.until.set(Instant::now());
-        (links, rx, rdp)
-    }
-
     #[tokio::test]
     async fn a_link_passes_on_its_latest_viewer_count_at_most_every_viewers_every() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let (dir, listener) = runtime_dir();
-                let (_links, mut rx, rdp) = linked_at(dir.path(), &listener, WAIT).await;
+                let (links, mut rx, ends) = paired_links(Some(0));
                 let uid = own_uid();
+                links.open(uid);
+                opened(&mut rx, uid).await;
+                let rdp = ends.borrow_mut().remove(0);
                 let mut flips = Vec::new();
                 for count in (0..400).map(|n| 1 - n % 2).chain([3]) {
                     flips.extend_from_slice(
@@ -1041,12 +779,12 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_handover_reaches_the_intake_with_its_fd() {
+    async fn a_link_opens_with_its_servers_first_report_and_answers_again_while_it_is_up() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
                 let (dir, listener) = runtime_dir();
-                let (links, mut rx) = links_at(dir.path(), WAIT);
+                let (links, mut rx) = links_at(dir.path());
                 let uid = own_uid();
                 links.open(uid);
                 let (rdp, _) = listener.accept().await.unwrap();
@@ -1055,56 +793,11 @@ pub(crate) mod tests {
                 assert_eq!(next(&mut rx).await, Input::IntakeOpen { uid });
                 assert_eq!(next(&mut rx).await, Input::Viewers { uid, count: 2 });
                 links.open(uid);
-                assert_eq!(
-                    next(&mut rx).await,
-                    Input::IntakeOpen { uid },
-                    "a link that is up answers again"
-                );
-
-                let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
-                let mut client = TcpStream::connect(tcp.local_addr().unwrap()).unwrap();
-                let (server, _) = tcp.accept().unwrap();
-                assert!(links.forward(uid, 9, server.into(), Box::new(hand_over(9))));
-
-                let (got, fd) = read_hand_over(&rdp).await;
-                assert_eq!(got, hand_over(9));
-                nothing_within(&mut rx, Duration::from_millis(100)).await;
-                took(&rdp, 9).await;
-                assert_eq!(next(&mut rx).await, Input::Forwarded { conn: 9, ok: true });
-                let mut handed = TcpStream::from(fd.expect("the client's socket came along"));
-                handed.write_all(b"hello").unwrap();
-                let mut text = [0u8; 5];
-                client.read_exact(&mut text).unwrap();
-                assert_eq!(&text, b"hello");
-
+                assert_eq!(next(&mut rx).await, Input::IntakeOpen { uid });
                 drop(rdp);
                 assert_eq!(next(&mut rx).await, Input::IntakeLost { uid });
             })
             .await;
-    }
-
-    /// Links whose every link has a full send buffer and a peer, kept in the returned list, that
-    /// reports no viewers and never reads, so no hand-over is ever written.
-    fn stalled_links() -> (Links, Receiver<Input>, Rc<RefCell<Vec<UnixStream>>>) {
-        let (tx, rx) = mpsc::channel(ipc::QUEUE);
-        let peers: Rc<RefCell<Vec<UnixStream>>> = Rc::default();
-        let open: Opener = {
-            let peers = peers.clone();
-            Rc::new(move |_uid| {
-                let (ours, peer) = std::os::unix::net::UnixStream::pair().unwrap();
-                ours.set_nonblocking(true).unwrap();
-                peer.set_nonblocking(true).unwrap();
-                let none = frame::encode(&IntakeReport::Viewers { count: 0 }).unwrap();
-                (&peer).write_all(&none).unwrap();
-                let chunk = [0u8; 4096];
-                while (&ours).write(&chunk).is_ok() {}
-                while (&ours).write(&chunk[..1]).is_ok() {}
-                peers.borrow_mut().push(UnixStream::from_std(peer).unwrap());
-                let ours = UnixStream::from_std(ours);
-                Box::pin(async move { ours })
-            })
-        };
-        (Links::new(tx, open, WAIT), rx, peers)
     }
 
     async fn opened(rx: &mut Receiver<Input>, uid: u32) {
@@ -1118,97 +811,38 @@ pub(crate) mod tests {
         }
     }
 
-    fn is_open(w: &mut io::PipeWriter) -> bool {
-        w.write(b"x").is_ok()
-    }
-
-    #[tokio::test]
-    async fn a_link_that_reads_nothing_holds_at_most_max_forwards() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let (links, mut rx, _peers) = stalled_links();
-                let uid = own_uid();
-                links.open(uid);
-                opened(&mut rx, uid).await;
-                let mut held = Vec::new();
-                for conn in 0..MAX_FORWARDS as u64 {
-                    let (pipe, w) = watched_pipe();
-                    assert!(links.forward(uid, conn, pipe, Box::new(hand_over(conn))));
-                    held.push(w);
-                }
-                let (pipe, mut w) = watched_pipe();
-                assert!(
-                    !links.forward(uid, 99, pipe, Box::new(hand_over(99))),
-                    "a forward past MAX_FORWARDS is refused"
-                );
-                assert_closed(&mut w);
-                nothing_within(&mut rx, Duration::from_millis(200)).await;
-                for w in &mut held {
-                    assert!(is_open(w), "every queued socket is still held");
-                }
-            })
-            .await;
-    }
-
     #[tokio::test]
     async fn a_forward_dropped_at_its_deadline_closes_its_socket() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let (links, mut rx, _peers) = stalled_links();
-                let uid = own_uid();
-                links.open(uid);
-                opened(&mut rx, uid).await;
-                let mut ends = Vec::new();
-                for conn in 1..=3 {
-                    let (pipe, w) = watched_pipe();
-                    assert!(links.forward(uid, conn, pipe, Box::new(hand_over(conn))));
-                    ends.push(w);
-                }
-                nothing_within(&mut rx, Duration::from_millis(100)).await;
-
-                links.drop_conn(2);
-                assert_closed(&mut ends[1]);
-                assert!(is_open(&mut ends[0]), "the one being written is held");
-                assert!(is_open(&mut ends[2]), "the one behind it is held");
+                let (links, mut rx, _ends) = paired_links(None);
+                let (pipe, mut dropped) = watched_pipe();
+                assert!(links.forward(own_uid(), 1, pipe, Box::new(hand_over(1))));
+                let (pipe, mut held) = watched_pipe();
+                assert!(links.forward(own_uid(), 2, pipe, Box::new(hand_over(2))));
                 nothing_within(&mut rx, Duration::from_millis(100)).await;
 
                 links.drop_conn(1);
-                assert_eq!(next(&mut rx).await, Input::Forwarded { conn: 1, ok: false });
-                assert_closed(&mut ends[0]);
-                assert_eq!(
-                    next(&mut rx).await,
-                    Input::Viewers { uid, count: 0 },
-                    "the one behind it goes on a new link"
-                );
-                assert!(is_open(&mut ends[2]));
                 nothing_within(&mut rx, Duration::from_millis(100)).await;
-
-                links.drop_conn(3);
-                assert_eq!(next(&mut rx).await, Input::Forwarded { conn: 3, ok: false });
-                assert_eq!(next(&mut rx).await, Input::IntakeLost { uid });
-                assert_closed(&mut ends[2]);
+                assert_closed(&mut dropped);
+                assert!(held.write(b"x").is_ok(), "the other one still waits for its server");
             })
             .await;
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_open_asked_as_its_link_drops_is_answered_lost_only() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let (links, mut rx, _peers) = stalled_links();
+                let (links, mut rx, ends) = paired_links(Some(0));
                 let uid = own_uid();
                 links.open(uid);
                 opened(&mut rx, uid).await;
-                let (pipe, _w) = watched_pipe();
-                assert!(links.forward(uid, 1, pipe, Box::new(hand_over(1))));
-                nothing_within(&mut rx, Duration::from_millis(100)).await;
-
-                links.drop_conn(1);
+                ends.borrow_mut().clear();
+                tokio::time::sleep(RETRY / 2).await;
                 links.open(uid);
-                assert_eq!(next(&mut rx).await, Input::Forwarded { conn: 1, ok: false });
                 assert_eq!(next(&mut rx).await, Input::IntakeLost { uid });
                 nothing_within(&mut rx, Duration::from_millis(200)).await;
             })
@@ -1216,80 +850,76 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_reopen_tries_for_longer_than_a_login_waits_then_is_lost() {
+    async fn a_link_that_does_not_open_is_tried_for_longer_than_a_login_waits_and_lost_once() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let (tx, mut rx) = mpsc::channel(ipc::QUEUE);
-                let tries = Rc::new(std::cell::Cell::new(0));
-                let open: Opener = {
-                    let tries = tries.clone();
-                    Rc::new(move |_uid| {
-                        tries.set(tries.get() + 1);
-                        Box::pin(async { Err(io::ErrorKind::NotFound.into()) })
-                    })
-                };
-                let links = Links::new(tx, open, HANDOVER_DEADLINE);
-                let uid = own_uid();
-                let asked = Instant::now();
-                links.reopen(uid);
-                assert_eq!(rx.recv().await, Some(Input::IntakeLost { uid }));
-                assert!(
-                    asked.elapsed() > 3 * HANDOVER_DEADLINE,
-                    "a client's session is given longer than a login's wait"
-                );
-                assert_eq!(tries.get(), 30, "one try a second");
+                let (tx, rx) = mpsc::channel(ipc::QUEUE);
+                let missing: Opener =
+                    Rc::new(|_uid| Box::pin(async { Err(io::ErrorKind::NotFound.into()) }));
+                let (silent, silent_rx, _ends) = paired_links(None);
+                for (links, mut rx) in [(Links::new(tx, missing), rx), (silent, silent_rx)] {
+                    let uid = own_uid();
+                    let asked = Instant::now();
+                    links.open(uid);
+                    links.open(uid);
+                    assert_eq!(rx.recv().await, Some(Input::IntakeLost { uid }));
+                    assert!(
+                        asked.elapsed() > 3 * HANDOVER_DEADLINE,
+                        "a session whose clients are not counted may end under them"
+                    );
+                    nothing_within(&mut rx, LINK_WITHIN * 2).await;
+                }
             })
             .await;
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_login_waiting_on_a_reopen_tries_every_retry() {
+    async fn a_server_that_closes_each_connection_gets_one_every_retry_at_most() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let (tx, _rx) = mpsc::channel(ipc::QUEUE);
-                let tries = Rc::new(std::cell::Cell::new(0));
-                let open: Opener = {
-                    let tries = tries.clone();
-                    Rc::new(move |_uid| {
-                        tries.set(tries.get() + 1);
-                        Box::pin(async { Err(io::ErrorKind::NotFound.into()) })
-                    })
-                };
-                let retry = Retry { every: Duration::from_secs(1), within: WAIT };
-                let links = Links::new(tx, open, WAIT).reopening(retry);
-                let uid = own_uid();
-                links.reopen(uid);
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                assert_eq!(tries.get(), 1, "the reopen waits a second");
-                links.open(uid);
-                tokio::time::sleep(Duration::from_millis(375)).await;
-                assert_eq!(
-                    tries.get(),
-                    9,
-                    "one try every 50 ms once a login waits, from 100 ms to 450 ms"
-                );
+                for hands_over in [false, true] {
+                    let (tx, mut rx) = mpsc::channel(ipc::QUEUE);
+                    let opens = Rc::new(Cell::new(0));
+                    let counted = opens.clone();
+                    let open: Opener = Rc::new(move |_uid| {
+                        counted.set(counted.get() + 1);
+                        let (ours, end) = UnixStream::pair().unwrap();
+                        Box::pin(async move {
+                            report(&end, 1).await;
+                            Ok(ours)
+                        })
+                    });
+                    let links = Links::new(tx, open);
+                    let uid = own_uid();
+                    if hands_over {
+                        let (pipe, _w) = watched_pipe();
+                        assert!(links.forward(uid, 1, pipe, Box::new(hand_over(1))));
+                    } else {
+                        links.open(uid);
+                    }
+                    let until = Instant::now() + Duration::from_secs(1);
+                    while let Ok(input) = tokio::time::timeout_at(until, rx.recv()).await {
+                        if input == Some(Input::IntakeLost { uid }) {
+                            links.open(uid);
+                        }
+                    }
+                    assert!((15..=21).contains(&opens.get()), "{hands_over}: {}", opens.get());
+                }
             })
             .await;
     }
 
     #[tokio::test]
-    async fn a_reopen_links_once_the_socket_comes_back() {
+    async fn a_link_opens_once_its_socket_is_there() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
-                let (tx, mut rx) = mpsc::channel(ipc::QUEUE);
-                let at = dir.path().to_path_buf();
-                let open: Opener = Rc::new(move |uid| {
-                    let at = at.clone();
-                    Box::pin(async move { open_at(&at, uid).await })
-                });
-                let retry = Retry { every: Duration::from_millis(100), within: WAIT };
-                let links = Links::new(tx, open, Duration::from_millis(100)).reopening(retry);
+                let (links, mut rx) = links_at(dir.path());
                 let uid = own_uid();
-                links.reopen(uid);
+                links.open(uid);
                 nothing_within(&mut rx, Duration::from_millis(300)).await;
                 let rdp = dir.path().join(DIR);
                 std::fs::create_dir(&rdp).unwrap();
@@ -1307,63 +937,19 @@ pub(crate) mod tests {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let (links, mut rx, peers) = stalled_links();
+                let (links, mut rx, ends) = paired_links(Some(0));
                 let uid = own_uid();
-                links.open(uid);
-                links.open(uid + 1);
-                let mut got = Vec::new();
-                for _ in 0..4 {
-                    got.push(next(&mut rx).await);
-                }
                 for uid in [uid, uid + 1] {
-                    assert!(got.contains(&Input::IntakeOpen { uid }), "{got:?}");
-                    assert!(got.contains(&Input::Viewers { uid, count: 0 }), "{got:?}");
+                    links.open(uid);
+                    opened(&mut rx, uid).await;
                 }
                 links.close_all_but(&BTreeSet::from([uid]));
-                let (pipe, mut w) = watched_pipe();
-                assert!(links.forward(uid, 1, pipe, Box::new(hand_over(1))));
-                assert!(is_open(&mut w));
-                nothing_within(&mut rx, Duration::from_millis(100)).await;
-                assert_eq!(peers.borrow().len(), 2, "the kept link serves its forward");
-
-                let (pipe, _w) = watched_pipe();
-                assert!(links.forward(uid + 1, 2, pipe, Box::new(hand_over(2))));
+                let kept = ends.borrow_mut().remove(0);
+                report(&kept, 1).await;
+                assert_eq!(next(&mut rx).await, Input::Viewers { uid, count: 1 });
+                links.open(uid + 1);
                 opened(&mut rx, uid + 1).await;
-                assert_eq!(peers.borrow().len(), 3, "the closed link's uid gets a new one");
-                drop(peers);
-            })
-            .await;
-    }
-
-    #[tokio::test]
-    async fn a_link_whose_server_never_reports_is_lost_at_the_deadline() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let (dir, _listening) = runtime_dir();
-                let (links, mut rx) = links_at(dir.path(), Duration::from_millis(300));
-                let uid = own_uid();
-                links.open(uid);
-                assert_eq!(next(&mut rx).await, Input::IntakeLost { uid });
-            })
-            .await;
-    }
-
-    #[tokio::test]
-    async fn a_link_that_never_opens_is_lost_once_at_the_deadline() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let dir = tempfile::tempdir().unwrap();
-                let (links, mut rx) = links_at(dir.path(), Duration::from_millis(300));
-                let uid = own_uid();
-                let asked = Instant::now();
-                links.open(uid);
-                links.open(uid);
-                assert_eq!(next(&mut rx).await, Input::IntakeLost { uid });
-                assert!(asked.elapsed() >= Duration::from_millis(250));
-                let again = tokio::time::timeout(Duration::from_millis(500), rx.recv()).await;
-                assert!(again.is_err(), "one answer for both asks: {again:?}");
+                assert_eq!(ends.borrow().len(), 2, "the closed link's uid gets a new one");
             })
             .await;
     }
@@ -1374,12 +960,14 @@ pub(crate) mod tests {
         local
             .run_until(async {
                 let (dir, listener) = runtime_dir();
-                let (links, mut rx, stopping) = linked_at(dir.path(), &listener, WAIT).await;
+                let (links, mut rx) = links_at(dir.path());
                 let uid = own_uid();
                 let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
                 let mut client = TcpStream::connect(tcp.local_addr().unwrap()).unwrap();
                 let (server, _) = tcp.accept().unwrap();
                 assert!(links.forward(uid, 9, server.into(), Box::new(hand_over(9))));
+                let (stopping, _) = listener.accept().await.unwrap();
+                report(&stopping, 1).await;
                 let (_, fd) = read_hand_over(&stopping).await;
                 drop(fd);
                 report(&stopping, 0).await;
@@ -1387,16 +975,15 @@ pub(crate) mod tests {
 
                 let (rdp, _) = tokio::time::timeout(WAIT, listener.accept())
                     .await
-                    .expect("the link opens again")
+                    .expect("the next server is asked")
                     .unwrap();
                 report(&rdp, 0).await;
-                assert_eq!(next(&mut rx).await, Input::Viewers { uid, count: 0 });
-                assert_eq!(next(&mut rx).await, Input::Viewers { uid, count: 0 });
                 let (got, fd) = read_hand_over(&rdp).await;
                 assert_eq!(got, hand_over(9));
                 nothing_within(&mut rx, Duration::from_millis(100)).await;
                 took(&rdp, 9).await;
                 assert_eq!(next(&mut rx).await, Input::Forwarded { conn: 9, ok: true });
+                opened(&mut rx, uid).await;
                 let mut handed = TcpStream::from(fd.expect("the client's socket came along"));
                 handed.write_all(b"hello").unwrap();
                 let mut text = [0u8; 5];
@@ -1407,72 +994,30 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_hand_over_no_server_takes_fails_at_the_deadline() {
+    async fn the_server_that_took_a_hand_over_counts_the_clients_from_then_on() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let (dir, listener) = runtime_dir();
-                let deadline = Duration::from_millis(300);
-                let (links, mut rx, stopping) = linked_at(dir.path(), &listener, deadline).await;
+                let (links, mut rx, ends) = paired_links(Some(0));
                 let uid = own_uid();
-                let (pipe, mut pipe_w) = watched_pipe();
+                links.open(uid);
+                opened(&mut rx, uid).await;
+                let older = ends.borrow_mut().remove(0);
+                let (pipe, _w) = watched_pipe();
                 assert!(links.forward(uid, 9, pipe, Box::new(hand_over(9))));
-                let (_, fd) = read_hand_over(&stopping).await;
-                drop(fd);
-                let stopped = Instant::now();
-                drop(stopping);
-                assert_eq!(next(&mut rx).await, Input::Forwarded { conn: 9, ok: false });
-                assert!(stopped.elapsed() >= Duration::from_millis(250));
-                assert_eq!(next(&mut rx).await, Input::IntakeLost { uid });
-                assert_closed(&mut pipe_w);
-            })
-            .await;
-    }
+                nothing_within(&mut rx, Duration::from_millis(100)).await;
+                let rdp = ends.borrow_mut().remove(0);
+                assert_eq!(read_hand_over(&rdp).await.0.conn, 9);
+                took(&rdp, 9).await;
+                assert_eq!(next(&mut rx).await, Input::Forwarded { conn: 9, ok: true });
+                opened(&mut rx, uid).await;
 
-    #[tokio::test]
-    async fn a_hand_over_every_server_drops_fails_within_one_deadline() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let (dir, listener) = runtime_dir();
-                let deadline = Duration::from_millis(300);
-                let (links, mut rx, first) = linked_at(dir.path(), &listener, deadline).await;
-                let uid = own_uid();
-                let (pipe, mut pipe_w) = watched_pipe();
-                assert!(links.forward(uid, 9, pipe, Box::new(hand_over(9))));
-                let servers = tokio::task::spawn_local(async move {
-                    let mut rdp = first;
-                    loop {
-                        let _ = rdp.readable().await;
-                        drop(rdp);
-                        let Ok((next, _)) = listener.accept().await else {
-                            return;
-                        };
-                        report(&next, 0).await;
-                        rdp = next;
-                    }
-                });
-                let started = Instant::now();
-                let ends = async {
-                    let mut ends = Vec::new();
-                    while ends.len() < 2 {
-                        match next(&mut rx).await {
-                            Input::Viewers { .. } => {}
-                            got => ends.push(got),
-                        }
-                    }
-                    ends
-                };
-                let ends = tokio::time::timeout(deadline * 4, ends)
-                    .await
-                    .expect("the reopens end within the deadline");
-                assert_eq!(
-                    ends,
-                    [Input::Forwarded { conn: 9, ok: false }, Input::IntakeLost { uid }]
-                );
-                assert!(started.elapsed() >= deadline - Duration::from_millis(50));
-                assert_closed(&mut pipe_w);
-                servers.abort();
+                drop(older);
+                report(&rdp, 1).await;
+                assert_eq!(next(&mut rx).await, Input::Viewers { uid, count: 1 });
+                nothing_within(&mut rx, RETRY * 4).await;
+                drop(rdp);
+                assert_eq!(next(&mut rx).await, Input::IntakeLost { uid });
             })
             .await;
     }
@@ -1482,271 +1027,23 @@ pub(crate) mod tests {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let (tx, mut rx) = mpsc::channel(ipc::QUEUE);
-                type Ends = Vec<(UnixStream, std::os::unix::net::UnixStream)>;
-                let ends: Rc<RefCell<Ends>> = Rc::default();
-                let open: Opener = {
-                    let ends = ends.clone();
-                    Rc::new(move |_uid| {
-                        let (ours, peer) = std::os::unix::net::UnixStream::pair().unwrap();
-                        ours.set_nonblocking(true).unwrap();
-                        peer.set_nonblocking(true).unwrap();
-                        let none = frame::encode(&IntakeReport::Viewers { count: 0 }).unwrap();
-                        (&peer).write_all(&none).unwrap();
-                        let filler = ours.try_clone().unwrap();
-                        let peer = UnixStream::from_std(peer).unwrap();
-                        ends.borrow_mut().push((peer, filler));
-                        let ours = UnixStream::from_std(ours);
-                        Box::pin(async move { ours })
-                    })
-                };
-                let links = Links::new(tx, open, WAIT);
+                let (links, mut rx, ends) = paired_links(Some(0));
                 let uid = own_uid();
-                links.open(uid);
-                opened(&mut rx, uid).await;
-                let (rdp, filler) = ends.borrow_mut().remove(0);
-                let (pipe, mut taken_w) = watched_pipe();
+                let (pipe, mut taken) = watched_pipe();
                 assert!(links.forward(uid, 9, pipe, Box::new(hand_over(9))));
+                nothing_within(&mut rx, Duration::from_millis(100)).await;
+                let rdp = ends.borrow_mut().remove(0);
                 assert_eq!(read_hand_over(&rdp).await.0.conn, 9);
-                let chunk = [0u8; 4096];
-                while (&filler).write(&chunk).is_ok() {}
-                while (&filler).write(&chunk[..1]).is_ok() {}
-                drop(filler);
-                let mut held = Vec::new();
-                for conn in [10, 11] {
-                    let (pipe, w) = watched_pipe();
-                    assert!(links.forward(uid, conn, pipe, Box::new(hand_over(conn))));
-                    held.push(w);
-                }
+                took(&rdp, 8).await;
                 nothing_within(&mut rx, Duration::from_millis(100)).await;
 
                 took(&rdp, 9).await;
-                took(&rdp, 11).await;
                 drop(rdp);
                 assert_eq!(next(&mut rx).await, Input::Forwarded { conn: 9, ok: true });
-                assert_closed(&mut taken_w);
-                assert_eq!(
-                    next(&mut rx).await,
-                    Input::Viewers { uid, count: 0 },
-                    "the link opens again"
-                );
-                let (rdp, _filler) = ends.borrow_mut().remove(0);
-                assert_eq!(read_hand_over(&rdp).await.0.conn, 10);
-                assert_eq!(
-                    read_hand_over(&rdp).await.0.conn,
-                    11,
-                    "a Took for a hand-over not yet written is ignored"
-                );
-                nothing_within(&mut rx, Duration::from_millis(100)).await;
-                for w in &mut held {
-                    assert!(is_open(w), "the hand-overs not taken are still held");
-                }
-            })
-            .await;
-    }
-
-    #[tokio::test]
-    async fn an_untaken_hand_over_counts_toward_max_forwards_until_dropped() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let (dir, listener) = runtime_dir();
-                let (links, mut rx, rdp) = linked_at(dir.path(), &listener, WAIT).await;
-                let uid = own_uid();
-                let mut ends = Vec::new();
-                for conn in 0..MAX_FORWARDS as u64 {
-                    let (pipe, w) = watched_pipe();
-                    assert!(links.forward(uid, conn, pipe, Box::new(hand_over(conn))));
-                    let (got, fd) = read_hand_over(&rdp).await;
-                    assert_eq!(got.conn, conn);
-                    drop(fd);
-                    ends.push(w);
-                }
-                let (pipe, mut refused) = watched_pipe();
-                assert!(
-                    !links.forward(uid, 99, pipe, Box::new(hand_over(99))),
-                    "hand-overs written but not taken count toward MAX_FORWARDS"
-                );
-                assert_closed(&mut refused);
-                assert!(is_open(&mut ends[1]), "an untaken hand-over's socket is held");
-
-                links.drop_conn(1);
-                assert_closed(&mut ends[1]);
-                took(&rdp, 1).await;
-                nothing_within(&mut rx, Duration::from_millis(100)).await;
-                let (pipe, _w) = watched_pipe();
-                assert!(links.forward(uid, 5, pipe, Box::new(hand_over(5))));
-                took(&rdp, 0).await;
-                assert_eq!(next(&mut rx).await, Input::Forwarded { conn: 0, ok: true });
-                assert_closed(&mut ends[0]);
-            })
-            .await;
-    }
-
-    #[tokio::test]
-    async fn a_hand_over_sent_after_its_link_closed_reaches_the_next_server() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let (dir, listener) = runtime_dir();
-                let (links, mut rx, stopped) = linked_at(dir.path(), &listener, WAIT).await;
-                let uid = own_uid();
-                drop(stopped);
-                assert_eq!(next(&mut rx).await, Input::IntakeLost { uid });
-
-                let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
-                let mut client = TcpStream::connect(tcp.local_addr().unwrap()).unwrap();
-                let (server, _) = tcp.accept().unwrap();
-                assert!(links.forward(uid, 9, server.into(), Box::new(hand_over(9))));
-                let (rdp, _) = tokio::time::timeout(WAIT, listener.accept())
-                    .await
-                    .expect("the hand-over opens the link again")
-                    .unwrap();
-                report(&rdp, 0).await;
+                assert_closed(&mut taken);
                 opened(&mut rx, uid).await;
-                let (got, fd) = read_hand_over(&rdp).await;
-                assert_eq!(got, hand_over(9));
-                took(&rdp, 9).await;
-                assert_eq!(next(&mut rx).await, Input::Forwarded { conn: 9, ok: true });
-                let mut handed = TcpStream::from(fd.expect("the client's socket came along"));
-                handed.write_all(b"hello").unwrap();
-                let mut text = [0u8; 5];
-                client.read_exact(&mut text).unwrap();
-                assert_eq!(&text, b"hello");
-            })
-            .await;
-    }
-
-    #[tokio::test]
-    async fn a_hand_over_sent_after_its_link_closed_fails_at_the_deadline_with_no_server() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let (dir, listener) = runtime_dir();
-                let deadline = Duration::from_millis(300);
-                let (links, mut rx, stopped) = linked_at(dir.path(), &listener, deadline).await;
-                let uid = own_uid();
-                drop(stopped);
                 assert_eq!(next(&mut rx).await, Input::IntakeLost { uid });
-                drop(listener);
-
-                let (pipe, mut pipe_w) = watched_pipe();
-                let sent = Instant::now();
-                assert!(links.forward(uid, 9, pipe, Box::new(hand_over(9))));
-                assert_eq!(next(&mut rx).await, Input::Forwarded { conn: 9, ok: false });
-                assert!(sent.elapsed() >= Duration::from_millis(250));
-                assert_eq!(next(&mut rx).await, Input::IntakeLost { uid });
-                assert_closed(&mut pipe_w);
-            })
-            .await;
-    }
-
-    #[tokio::test]
-    async fn a_hand_over_sent_while_its_link_reopens_waits_for_it_trying_every_retry() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let (dir, listener) = runtime_dir();
-                let (tx, mut rx) = mpsc::channel(ipc::QUEUE);
-                let (open, up) = gated_opener(dir.path());
-                let retry = Retry { every: Duration::from_secs(1), within: WAIT };
-                let links = Links::new(tx, open, WAIT).reopening(retry);
-                let uid = own_uid();
-                links.reopen(uid);
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                up.set(true);
-
-                let (pipe, _w) = watched_pipe();
-                assert!(links.forward(uid, 9, pipe, Box::new(hand_over(9))));
-                let (rdp, _) = tokio::time::timeout(Duration::from_millis(500), listener.accept())
-                    .await
-                    .expect("a waiting hand-over tries every RETRY, not every second")
-                    .unwrap();
-                report(&rdp, 0).await;
-                opened(&mut rx, uid).await;
-                let (got, _fd) = read_hand_over(&rdp).await;
-                assert_eq!(got, hand_over(9));
-            })
-            .await;
-    }
-
-    #[tokio::test]
-    async fn a_hand_over_queued_after_a_server_left_one_untaken_waits_its_own_deadline() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let (dir, listener) = runtime_dir();
-                let deadline = Duration::from_millis(3000);
-                let (links, _rx, first) = linked_at(dir.path(), &listener, deadline).await;
-                let uid = own_uid();
-                let (pipe, _w) = watched_pipe();
-                assert!(links.forward(uid, 9, pipe, Box::new(hand_over(9))));
-                let (_, fd) = read_hand_over(&first).await;
-                drop((fd, first));
-
-                tokio::time::sleep(Duration::from_millis(2000)).await;
-                let (pipe, _w) = watched_pipe();
-                assert!(links.forward(uid, 10, pipe, Box::new(hand_over(10))));
-                tokio::time::sleep(Duration::from_millis(1500)).await;
-                links.drop_conn(9);
-                let (second, _) =
-                    tokio::time::timeout(WAIT, listener.accept()).await.unwrap().unwrap();
-                report(&second, 0).await;
-                drop(second);
-
-                tokio::time::sleep(Duration::from_millis(300)).await;
-                let (third, _) =
-                    tokio::time::timeout(WAIT, listener.accept()).await.unwrap().unwrap();
-                report(&third, 0).await;
-                let (got, _fd) = read_hand_over(&third).await;
-                assert_eq!(got, hand_over(10), "hand-over 10 waits until 3000 ms after it came");
-            })
-            .await;
-    }
-
-    /// Opens at `dir` once the flag is set; NotFound before, as with no server's socket yet.
-    fn gated_opener(dir: &Path) -> (Opener, Rc<Cell<bool>>) {
-        let up = Rc::new(Cell::new(false));
-        let open: Opener = {
-            let (at, up) = (dir.to_path_buf(), up.clone());
-            Rc::new(move |uid| {
-                let (at, up) = (at.clone(), up.get());
-                Box::pin(async move {
-                    if !up {
-                        return Err(io::ErrorKind::NotFound.into());
-                    }
-                    open_at(&at, uid).await
-                })
-            })
-        };
-        (open, up)
-    }
-
-    #[tokio::test]
-    async fn a_reopen_asked_while_a_forward_opens_its_link_tries_as_long_as_a_reopen() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let (dir, listener) = runtime_dir();
-                let (tx, mut rx) = mpsc::channel(ipc::QUEUE);
-                let (open, up) = gated_opener(dir.path());
-                let retry = Retry { every: Duration::from_secs(1), within: WAIT };
-                let links = Links::new(tx, open, Duration::from_millis(300)).reopening(retry);
-                let uid = own_uid();
-                let (pipe, _w) = watched_pipe();
-                assert!(links.forward(uid, 9, pipe, Box::new(hand_over(9))));
-                links.reopen(uid);
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                up.set(true);
-
-                let (rdp, _) = tokio::time::timeout(WAIT, listener.accept())
-                    .await
-                    .expect("the link tries past the forward's 300 ms until the reopen's deadline")
-                    .unwrap();
-                report(&rdp, 0).await;
-                opened(&mut rx, uid).await;
-                let (got, _fd) = read_hand_over(&rdp).await;
-                assert_eq!(got, hand_over(9));
+                assert!(ends.borrow().is_empty(), "no other server is asked");
             })
             .await;
     }
@@ -1780,17 +1077,8 @@ pub(crate) mod tests {
                     }
                 });
                 let stream = UnixStream::from_std(ours).unwrap();
-                let (tx, mut rx) = mpsc::channel(ipc::QUEUE);
-                tokio::task::spawn_local(async move { while rx.recv().await.is_some() {} });
-                // Without MAX_REPORTS, so the flood goes on.
-                let mut counts = Counts::new();
-                counts.left = u32::MAX;
-                counts.window += Duration::from_secs(3600);
-                let mut reader = FdFrameReader::new();
-                let queue = Queue::default();
-                let relayed =
-                    relay_until_broken(1, &stream, &mut reader, &queue, &mut counts, &tx).await;
-                relayed.expect("the link outlasts the flood");
+                let mut server = Server { stream, reader: FdFrameReader::new(), count: 0 };
+                while server.next().await.is_ok() {}
             });
         });
         // A starved loop never ticks; a busy machine only ticks late, so wait for a few ticks
@@ -1808,35 +1096,40 @@ pub(crate) mod tests {
         stop.store(true, Ordering::Relaxed);
         writer.join().unwrap();
         drop(ticks);
-        daemon.join().expect("the relay ends at the server's hang-up");
+        daemon.join().expect("the reads end at the server's hang-up");
         assert_eq!(ticked, 3, "the loop ticks 3 times within 30 s while the server floods");
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_server_past_max_reports_within_viewers_every_is_dropped() {
+    async fn a_server_past_max_reports_is_dropped() {
         let (ours, theirs) = StdStream::pair().unwrap();
         ours.set_nonblocking(true).unwrap();
         let took = frame::encode(&IntakeReport::Took { conn: 0 }).unwrap();
-        (&theirs).write_all(&took.repeat(MAX_REPORTS as usize)).unwrap();
+        let flood = took.repeat(MAX_REPORTS as usize);
+        (&theirs).write_all(&flood).unwrap();
         let stream = UnixStream::from_std(ours).unwrap();
         let (tx, _rx) = mpsc::channel(ipc::QUEUE);
-        let queue = Queue::default();
-        let mut reader = FdFrameReader::new();
-        let mut counts = Counts::new();
-        let first = tokio::time::timeout(
-            Duration::from_millis(100),
-            relay_until_broken(1, &stream, &mut reader, &queue, &mut counts, &tx),
-        )
-        .await;
-        assert!(first.is_err(), "{MAX_REPORTS} reports keep the link");
-
+        let server = Server { stream, reader: FdFrameReader::new(), count: 0 };
+        let mut relayed = std::pin::pin!(relay(1, server, &tx));
+        let first = tokio::time::timeout(Duration::from_millis(100), &mut relayed).await;
+        assert!(first.is_err(), "{MAX_REPORTS} reports within {VIEWERS_EVERY:?} keep the link");
         (&theirs).write_all(&took).unwrap();
-        let relayed = tokio::time::timeout(
-            WAIT,
-            relay_until_broken(1, &stream, &mut reader, &queue, &mut counts, &tx),
-        )
-        .await
-        .expect("the link is dropped at once");
+        let relayed = tokio::time::timeout(WAIT, relayed).await.expect("dropped at once");
         assert!(relayed.is_err(), "one report more drops the link");
+
+        let (links, _rx, ends) = paired_links(Some(0));
+        let (pipe, _w) = watched_pipe();
+        let handing = links.hand_over(1, 9, b"a hand-over", pipe.as_fd());
+        let flooding = async {
+            while ends.borrow().is_empty() {
+                tokio::task::yield_now().await;
+            }
+            let end = ends.borrow_mut().remove(0);
+            end.writable().await.unwrap();
+            assert_eq!(end.try_write(&flood).unwrap(), flood.len());
+            end
+        };
+        let (handed, _end) = tokio::join!(tokio::time::timeout(WAIT, handing), flooding);
+        assert!(handed.expect("given up at once").is_err(), "none of them says it took conn 9");
     }
 }
