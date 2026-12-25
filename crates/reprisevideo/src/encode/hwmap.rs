@@ -419,7 +419,7 @@ pub(super) const SWAP_RED_BLUE: &str = "//!HOOK NATIVE\n//!BIND HOOKED\n//!DESC 
 pub struct Devices {
     pub(super) gpu: Gpu,
     pub(super) device: Ref,
-    node: PathBuf,
+    pub(super) node: PathBuf,
 }
 
 impl Devices {
@@ -602,30 +602,9 @@ enum Route {
 }
 
 impl Converter {
-    /// `size` and `target` are even. On the CPU without `devices`.
+    /// Codes the `size` part of each frame from `origin` on at `target`, both even. On the CPU
+    /// without `devices`.
     pub fn new(
-        devices: Option<&Devices>,
-        fourcc: u32,
-        size: (u32, u32),
-        target: (u32, u32),
-        frame_rate: u32,
-    ) -> Result<Converter, EncodeError> {
-        Converter::part(devices, fourcc, (0, 0), size, target, frame_rate)
-    }
-
-    /// Codes the `size` part (even) of each frame from `origin` on, unscaled, cut out on a GPU if
-    /// any.
-    pub fn cropped(
-        devices: Option<&Devices>,
-        fourcc: u32,
-        origin: (u32, u32),
-        size: (u32, u32),
-        frame_rate: u32,
-    ) -> Result<Converter, EncodeError> {
-        Converter::part(devices, fourcc, origin, size, size, frame_rate)
-    }
-
-    fn part(
         devices: Option<&Devices>,
         fourcc: u32,
         origin: (u32, u32),
@@ -1072,7 +1051,7 @@ mod tests {
     fn a_picture_handed_out_keeps_its_pixels_and_the_next_gets_its_own_buffer() {
         let size = (64, 48);
         let grey = |v: u8| Frame::detached(vec![v; 64 * 48 * 4], size, Vec::new());
-        let mut converter = Converter::new(None, XRGB8888, size, size, 30).unwrap();
+        let mut converter = Converter::new(None, XRGB8888, (0, 0), size, size, 30).unwrap();
         let first = converter.convert(&grey(0x20)).unwrap();
         let luma = first.data(0)[0];
         let second = converter.convert(&grey(0xe0)).unwrap();

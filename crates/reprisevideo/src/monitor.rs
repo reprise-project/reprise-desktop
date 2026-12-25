@@ -17,20 +17,8 @@ use std::time::{Duration, Instant};
 pub type Samples = Box<dyn FnMut(&[u8], Instant) + Send>;
 
 /// `body` gets a loop that quits on a stop from `stopped` or a core error, the core, and whether a
-/// stop came.
-pub fn on_pipewire(
-    stopped: pipewire::channel::Receiver<()>,
-    body: impl FnOnce(
-        &pipewire::main_loop::MainLoopRc,
-        &pipewire::core::CoreRc,
-        &Cell<bool>,
-    ) -> Result<(), String>,
-) -> Result<(), String> {
-    connect(stopped, log::Level::Warn, body)
-}
-
-/// [`on_pipewire`], logging an error on an object other than the core at `object_errors`.
-fn connect<E: From<String>>(
+/// stop came. An error on another object is logged at `object_errors`.
+pub fn on_pipewire<E: From<String>>(
     stopped: pipewire::channel::Receiver<()>,
     object_errors: log::Level,
     body: impl FnOnce(
@@ -129,7 +117,7 @@ pub fn capture(
     stopped: pipewire::channel::Receiver<()>,
 ) -> Result<(), Ended> {
     pipewire::init();
-    connect(stopped, log::Level::Debug, |main_loop, core, _| {
+    on_pipewire(stopped, log::Level::Debug, |main_loop, core, _| {
         let mut props = properties! {
             *pipewire::keys::MEDIA_TYPE => "Audio",
             *pipewire::keys::MEDIA_CATEGORY => "Capture",

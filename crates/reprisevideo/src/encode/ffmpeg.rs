@@ -11,7 +11,7 @@ use super::{Codec, EncodeError, Encoded, Encoder, rate};
 use crate::stream::{Frame, FrameBuffer, Rect};
 use ::ffmpeg::{Dictionary, ffi, frame};
 use repriseconf::remote::Quality;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// In pictures, when no keyframe is asked for.
 const IDR_INTERVAL: u32 = 300;
@@ -39,7 +39,6 @@ fn main_residue_bytes((width, height): (u32, u32)) -> usize {
 pub struct Ffmpeg {
     backend: Backend,
     devices: Option<Devices>,
-    node: PathBuf,
     frame_rate: u32,
     quality: Quality,
     avc444: bool,
@@ -120,14 +119,12 @@ impl Ffmpeg {
         Ok(Ffmpeg {
             backend,
             devices,
-            node: device.to_path_buf(),
             frame_rate: frame_rate.max(1),
             quality,
             avc444: false,
             no_views: None,
             target: None,
-            merge: matches!(backend, Backend::Vaapi { .. } | Backend::Nvenc | Backend::Software)
-                .then(Merge::default),
+            merge: backend.codes_avc444().then(Merge::default),
             open: None,
         })
     }
@@ -162,12 +159,12 @@ impl Ffmpeg {
                     true => AuxLayout::of(target),
                     false => AuxLayout::V1,
                 };
-                let views = Views::new(devices, &self.node, fourcc, size, target, layout)
-                    .map_err(Failed::Views)?;
+                let views =
+                    Views::new(devices, fourcc, size, target, layout).map_err(Failed::Views)?;
                 (Input::Avc444(views), avc444::view_size(target))
             }
             false => {
-                let c = Converter::new(devices, fourcc, size, target, self.frame_rate)?;
+                let c = Converter::new(devices, fourcc, (0, 0), size, target, self.frame_rate)?;
                 (Input::Avc420(c), target)
             }
         };
