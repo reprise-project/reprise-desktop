@@ -58,6 +58,7 @@ pub mod testbus;
 pub mod testsession;
 pub mod thread;
 pub mod tray;
+pub mod turns;
 pub mod units;
 pub mod view;
 pub mod wifi;

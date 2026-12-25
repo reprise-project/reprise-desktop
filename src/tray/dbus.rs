@@ -1360,6 +1360,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
                 icons: icons.clone(),
                 identities: identities.clone(),
                 apps: kept.apps.clone(),
+                turns: Default::default(),
             },
         )
         .await

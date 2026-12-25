@@ -7,6 +7,7 @@ use crate::tray::{
 };
 use repriseaudio::sounds::Sound;
 use reprisebus::peer::{AppIdentity, Identities};
+use reprisebus::turns::Turns;
 use reprisefs::apps::AppEntry;
 use reprisefs::names::shown_line;
 use reprisekit::elide::shorten;
@@ -129,6 +130,8 @@ pub(super) struct Notifications {
     pub(super) icons: Icons,
     pub(super) identities: Arc<Identities>,
     pub(super) apps: Apps,
+    /// By sender and notification.
+    pub(super) turns: Turns<(String, u32)>,
 }
 
 pub(super) const CAPABILITIES: [&str; 8] = [
@@ -159,6 +162,7 @@ impl Notifications {
         #[zbus(connection)] conn: &Connection,
     ) -> u32 {
         let sender = hdr.sender().map_or("", |s| s.as_str()).to_string();
+        let turn = (replaces_id != 0).then(|| self.turns.take((sender.clone(), replaces_id)));
         let mut hints = notify::hints(hints.0);
         let identity = self.identities.of(conn, &sender).await;
         let apps = lock(&self.apps).clone();
@@ -166,6 +170,18 @@ impl Notifications {
         let (app_name, app_icon) = as_sent_by(&identity, &mut hints, app_name, app_icon);
         let app_name = clip(app_name, notify::KEY_CHARS);
         let pid = owner_pid(conn, &sender).await;
+        let sound = hints.balloon_sound();
+        let entry = (hints.desktop_entry.as_deref()).and_then(|h| desktop_entry(&apps, h));
+        let (app_icon, image) =
+            notification_icons(&self.icons, &DECODERS, &sender, &hints, app_icon, entry.as_ref())
+                .await;
+        let _at_work = match &turn {
+            Some(turn) => match turn.begin().await {
+                None => return replaces_id,
+                at_work => at_work,
+            },
+            None => None,
+        };
         let other = lock(&self.senders).other_sender(replaces_id, &sender, pid, &app_name);
         let left = match other {
             Some(other) => reprisebus::on_bus(conn, &other).await == Some(false),
@@ -174,11 +190,6 @@ impl Notifications {
         let id = lock(&self.senders).claim(&sender, pid, &app_name, replaces_id, left, || {
             self.next_id.fetch_add(1, Ordering::Relaxed)
         });
-        let sound = hints.balloon_sound();
-        let entry = (hints.desktop_entry.as_deref()).and_then(|h| desktop_entry(&apps, h));
-        let (app_icon, image) =
-            notification_icons(&self.icons, &DECODERS, &sender, &hints, app_icon, entry.as_ref())
-                .await;
         let key =
             clip(notify::program_key(hints.desktop_entry.as_deref(), &app_name), notify::KEY_CHARS);
         let actions = notify::actions(&actions.0);
@@ -240,6 +251,10 @@ impl Notifications {
 
     async fn close_notification(&self, id: u32, #[zbus(header)] hdr: Header<'_>) {
         let sender = hdr.sender().map_or("", |s| s.as_str()).to_string();
+        let turn = self.turns.take((sender.clone(), id));
+        let Some(_at_work) = turn.begin().await else {
+            return;
+        };
         let event = match lock(&self.senders).owns(id, &sender) {
             true => TrayEvent::CloseRequest(id),
             false => TrayEvent::TakeBack { id, sender },
