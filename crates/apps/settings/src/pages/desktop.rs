@@ -50,7 +50,8 @@ pub fn window_behavior(a: Area) -> Form {
     ));
     let preview = Rect::new(GX, 178, PREVIEW_W, PREVIEW_H);
     items.extend([
-        Item::label_at("snap_distance_units", GX + 210, 126, 30, &tr!("units-px")),
+        Item::label_at("snap_distance_units", GX + 210, 126, 30, &tr!("units-px"))
+            .belongs_to("snap_distance"),
         Item::label_at("snap_layouts_label", GX, 154, 84, &tr!("pages-desktop-custom-layouts")),
         edit("snap_layouts", GX + 88, 150, gw - 88),
         Item::new(SNAP_PREVIEW, preview, Control::Picture { canvas: None, frame: 0, sharp: None }),
@@ -168,25 +169,17 @@ pub fn show_snap_preview(page: &mut Form, theme: &Theme, text: &str, scale: i32)
 /// The compositor drops every window place it kept, for every set of screens.
 pub const FORGET_FRAMES: &str = "forget_window_frames";
 
-pub(super) const DRAG_SNAP_CONTROLS: [&str; 4] =
-    ["snap_bar", "snap_distance_label", "snap_distance", "snap_distance_units"];
+pub(super) const DRAG_SNAP_CONTROLS: [&str; 2] = ["snap_bar", "snap_distance"];
 
 /// The duration's controls also grey without an animation.
-pub(super) const DESKTOP_CONTROLS: [&str; 10] = [
-    "desktop_names_label",
+pub(super) const DESKTOP_CONTROLS: [&str; 6] = [
     DESKTOP_NAMES,
     "desktop_names_note",
-    "desktops_label",
     "desktops",
-    "animation_label",
     "desktop_animation",
-    "pager_mark_label",
     "pager_mark",
     "wheel_on_desktop",
 ];
-
-pub(super) const DURATION_CONTROLS: [&str; 3] =
-    ["duration_label", "desktop_animation_ms", "duration_units"];
 
 /// Blank, or the note on why reduce motion greys the rows.
 pub(super) const DESKTOP_MOTION_NOTE: &str = "desktop_animation_note";
@@ -202,10 +195,6 @@ pub(super) fn motion_note() -> String {
 pub(super) fn slide_motion_text() -> String {
     tr!("pages-desktop-reduce-motion")
 }
-
-/// Greyed at the small bar's height while Glass's small icons decide it.
-pub(super) const TASKBAR_HEIGHT_CONTROLS: [&str; 3] =
-    ["taskbar_height_label", "taskbar_height", "taskbar_height_units"];
 
 /// A left or right bar's width, else the bar's height.
 pub(crate) fn follow_bar_size(page: &mut Form, s: &Settings) {
@@ -244,9 +233,6 @@ const BAR_HEIGHTS: (i32, i32) = (8, 256);
 /// A third of a 3840 px output: the desktop keeps a bar to a third of its own.
 const SIDE_WIDTH_MAX: i32 = 1280;
 
-/// Greyed while nothing shows a live picture.
-pub(super) const FPS_CONTROLS: [&str; 3] = ["fps_label", "previews_fps", "fps_units"];
-
 pub const DESKTOP_NAMES: &str = "desktop_names";
 
 pub fn virtual_desktops(a: Area) -> Form {
@@ -264,13 +250,10 @@ pub fn virtual_desktops(a: Area) -> Form {
         &tr!("pages-desktop-number-of-desktops"),
         (2, DESKTOPS_MAX as i32),
     ));
-    indented.push(Item::label_at(
-        "animation_label",
-        ix,
-        114,
-        110,
-        &tr!("pages-desktop-switch-animation"),
-    ));
+    indented.push(
+        Item::label_at("animation_label", ix, 114, 110, &tr!("pages-desktop-switch-animation"))
+            .belongs_to("desktop_animation"),
+    );
     indented.push(choice("desktop_animation", ix + 114, 110, 130, SWITCH_ANIMATIONS));
     indented.extend(spin(
         "duration_label",
@@ -281,14 +264,20 @@ pub fn virtual_desktops(a: Area) -> Form {
         &tr!("pages-desktop-duration"),
         (0, SWITCH_MS_MAX as i32),
     ));
-    indented.push(Item::label_at("duration_units", ix + 170, 140, 60, &tr!("units-ms")));
-    indented.push(Item::label_at(
-        "pager_mark_label",
-        ix,
-        166,
-        190,
-        &tr!("pages-desktop-current-desktop-on-the-glass-taskbar"),
-    ));
+    indented.push(
+        Item::label_at("duration_units", ix + 170, 140, 60, &tr!("units-ms"))
+            .belongs_to("desktop_animation_ms"),
+    );
+    indented.push(
+        Item::label_at(
+            "pager_mark_label",
+            ix,
+            166,
+            190,
+            &tr!("pages-desktop-current-desktop-on-the-glass-taskbar"),
+        )
+        .belongs_to("pager_mark"),
+    );
     indented.push(choice("pager_mark", ix, 184, 134, PAGER_MARKS));
     indented.push(Item::check(
         "wheel_on_desktop",
@@ -297,13 +286,10 @@ pub fn virtual_desktops(a: Area) -> Form {
         &tr!("pages-desktop-switch-desktops-with-the-wheel-over"),
     ));
     let iw = a.gw() - 18;
-    indented.push(Item::label_at(
-        "desktop_names_label",
-        ix,
-        242,
-        90,
-        &tr!("pages-desktop-desktop-names"),
-    ));
+    indented.push(
+        Item::label_at("desktop_names_label", ix, 242, 90, &tr!("pages-desktop-desktop-names"))
+            .belongs_to(DESKTOP_NAMES),
+    );
     indented.push(edit(DESKTOP_NAMES, ix + 94, 238, iw - 94));
     indented.push(Item::label_at(
         "desktop_names_note",
@@ -333,7 +319,8 @@ pub fn taskbar(a: Area) -> Form {
         BAR_HEIGHTS,
     ));
     items.extend([
-        Item::label_at("taskbar_height_units", X + 338 - under, 48, 20, &tr!("units-px")),
+        Item::label_at("taskbar_height_units", X + 338 - under, 48, 20, &tr!("units-px"))
+            .belongs_to("taskbar_height"),
         Item::label_at("buttons_label", X, 76, 100, &tr!("pages-desktop-taskbar-buttons")),
         choice("taskbar_buttons", X + 104, 72, 230, TASKBAR_BUTTONS),
     ]);
@@ -427,7 +414,8 @@ pub fn taskbar(a: Area) -> Form {
         low + 92,
         a.w - 188,
         &tr!("pages-desktop-times-a-second-alt-tab-too", keys = alt_tab()),
-    );
+    )
+    .belongs_to("previews_fps");
     items.extend([fps_label, fps, fps_units].map(Item::under_check));
     let glow_w = a.track(150);
     items.extend([
@@ -438,7 +426,8 @@ pub fn taskbar(a: Area) -> Form {
             low + 138,
             110,
             &tr!("pages-desktop-start-button-glow"),
-        ),
+        )
+        .belongs_to("glass_orb_glow"),
         Item::new(
             "glass_orb_glow",
             Rect::new(X + 114, low + 132, glow_w, trackbar::HEIGHT),
@@ -456,9 +445,6 @@ pub fn taskbar(a: Area) -> Form {
 }
 
 const GLOW_NOTE_X: i32 = 122;
-
-/// Greyed outside Glass.
-pub(super) const GLOW_CONTROLS: [&str; 2] = ["orb_glow_label", "glass_orb_glow"];
 
 /// Greyed while auto-hide is off.
 pub(super) const REVEAL_CONTROLS: [&str; 3] =
@@ -601,7 +587,8 @@ pub fn switcher(a: Area) -> Form {
             &tr!("pages-desktop-alt-tab-shows", keys = alt_tab()),
         ),
         choice("switcher_style", GX + 114, 64, 130, SWITCHER_STYLES),
-        Item::label_at("switcher_size_label", GX, 94, 110, &tr!("pages-desktop-picture-size")),
+        Item::label_at("switcher_size_label", GX, 94, 110, &tr!("pages-desktop-picture-size"))
+            .belongs_to("switcher_size"),
         choice("switcher_size", GX + 114, 90, 130, SWITCHER_SIZES),
         Item::check("switcher_preview", GX, 118, &tr!("pages-desktop-show-a-live-preview-of-the")),
         Item::check(

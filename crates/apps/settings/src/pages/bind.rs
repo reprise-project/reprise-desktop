@@ -1,13 +1,10 @@
 use super::appearance::{ANIM_CONTROLS, HOVER_CONTROLS, MOTION_CONTROLS, NL_CONTROLS, NL_TIMES};
 use super::desktop::{
-    DESKTOP_CONTROLS, DESKTOP_MOTION_NOTE, DRAG_SNAP_CONTROLS, DURATION_CONTROLS, FLIP_NOTE,
-    FPS_CONTROLS, GLOW_CONTROLS, OVERVIEW_NOTE, REVEAL_CONTROLS, SEARCH_NOTE, SLIDE_MOTION_NOTE,
-    TASKBAR_HEIGHT_CONTROLS, TASKBAR_HEIGHT_NOTE, flip_note, follow_bar_size, follow_contents,
-    motion_note, overview_note, search_note, slide_motion_text,
+    DESKTOP_CONTROLS, DESKTOP_MOTION_NOTE, DRAG_SNAP_CONTROLS, FLIP_NOTE, OVERVIEW_NOTE,
+    REVEAL_CONTROLS, SEARCH_NOTE, SLIDE_MOTION_NOTE, TASKBAR_HEIGHT_NOTE, flip_note,
+    follow_bar_size, follow_contents, motion_note, overview_note, search_note, slide_motion_text,
 };
-use super::input::{
-    BOUNCE_CONTROLS, MOUSE_KEYS_CONTROLS, SLOW_CONTROLS, STICKY_CONTROLS, TOUCHPAD_CONTROLS,
-};
+use super::input::{MOUSE_KEYS_CONTROLS, STICKY_CONTROLS, TOUCHPAD_CONTROLS};
 use super::system::{
     ALLOW_BOOST, BELL, CLIPBOARD_HISTORY, NOTIFICATION_SOUND, QUALITY_VALUE, REMOTE_BORDER,
     REMOTE_ENCODER, REMOTE_FRAME_RATE, REMOTE_LOCK_GRACE, REMOTE_LOCK_ON_LEAVE, REMOTE_PORT,
@@ -20,8 +17,8 @@ use super::{
     DOUBLE_CLICK, GTK_FIXED_ROWS, KB_ADD, KB_CAPS, KB_COMPOSE, KB_DOWN, KB_LAYOUTS, KB_MODEL,
     KB_OPTIONS_NOTE, KB_REMOVE, KB_SWITCH_NOTE, KB_UP, KELVIN_MAX, KELVIN_MIN, KELVIN_STEP,
     MK_ACCEL, MK_SPEED, PRIVACY_LOCATION, SCROLL_SPEED, SHM_GPU_COPY, SHM_GPU_COPY_WHY,
-    SPEED_STEPS, Steps, THUMBNAILERS, THUMBS, THUMBS_MB, THUMBS_SIZE, TRAY_CUSTOMIZE, WATER,
-    WATER_STYLE, X11_NATIVE_SCALE, speed_text,
+    SPEED_STEPS, Steps, THUMBNAILERS, THUMBS, THUMBS_MB, TRAY_CUSTOMIZE, WATER, WATER_STYLE,
+    X11_NATIVE_SCALE, speed_text,
 };
 use crate::capturepage as cap;
 use crate::notifypage::{AUTO_DND, QUIET, QUIET_DEFAULT, QUIET_TIMES};
@@ -817,7 +814,6 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let many = s.desktops > 1;
     let sp = &mut sheet.pages[Page::Switcher.index()];
     sp.set_enabled("switcher_preview", !thumbnails);
-    sp.set_enabled("switcher_size_label", thumbnails);
     sp.set_enabled("switcher_size", thumbnails);
     sp.set_enabled("switcher_flip", s.interface == "glass");
     let wp = &mut sheet.pages[Page::WindowBehavior.index()];
@@ -829,19 +825,13 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in DESKTOP_CONTROLS {
         dp.set_enabled(id, many);
     }
-    for id in ["pager_mark_label", "pager_mark"] {
-        dp.set_enabled(id, many && s.interface == "glass");
-    }
+    dp.set_enabled("pager_mark", many && s.interface == "glass");
     let moving = !s.reduce_motion;
-    for id in ["animation_label", "desktop_animation"] {
-        dp.set_enabled(id, many && moving);
-    }
-    for id in DURATION_CONTROLS {
-        dp.set_enabled(id, many && moving && s.desktop_animation != "none");
-    }
+    dp.set_enabled("desktop_animation", many && moving);
+    dp.set_enabled("desktop_animation_ms", many && moving && s.desktop_animation != "none");
     dp.set_text(DESKTOP_MOTION_NOTE, &if moving { String::new() } else { motion_note() });
     let fonts = &mut sheet.pages[Page::FontsAndIcons.index()];
-    for id in ["subpixel_label", "font_subpixel", "contrast_label", "font_contrast"] {
+    for id in ["font_subpixel", "font_contrast"] {
         fonts.set_enabled(id, s.font_antialias);
     }
     let nl = &mut sheet.pages[Page::NightLight.index()];
@@ -884,12 +874,8 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in STICKY_CONTROLS {
         ax.set_enabled(id, s.sticky_keys);
     }
-    for id in SLOW_CONTROLS {
-        ax.set_enabled(id, s.slow_keys);
-    }
-    for id in BOUNCE_CONTROLS {
-        ax.set_enabled(id, s.bounce_keys);
-    }
+    ax.set_enabled("slow_keys_delay", s.slow_keys);
+    ax.set_enabled("bounce_keys_delay", s.bounce_keys);
     let seconds = |tenths: i64| tr!("pages-bind-seconds", n = tenths as f64 / 10.0);
     ax.set_text("slow_delay_value", &seconds(s.slow_keys_delay));
     ax.set_text("bounce_delay_value", &seconds(s.bounce_keys_delay));
@@ -905,7 +891,6 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in MOTION_CONTROLS {
         fx.set_enabled(id, moving);
     }
-    fx.set_enabled("menu_animation", moving);
     for id in ANIM_CONTROLS {
         fx.set_enabled(id, moving && s.window_animation);
     }
@@ -916,9 +901,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in QUIET_TIMES {
         np.set_enabled(id, s.quiet_hours.len() == 2);
     }
-    for id in ["notify_style_label", "glass_notification_style"] {
-        np.set_enabled(id, s.interface == "glass");
-    }
+    np.set_enabled("glass_notification_style", s.interface == "glass");
     let note = match s.interface == "glass" {
         true => String::new(),
         false => tr!("pages-system-only-glass-draws-balloons-in-a"),
@@ -933,22 +916,16 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     tb.set_enabled("taskbar_per_monitor", s.taskbar_all_displays);
     tb.set_enabled("taskbar_slide", moving);
     tb.set_text(SLIDE_MOTION_NOTE, &if moving { String::new() } else { slide_motion_text() });
-    for id in FPS_CONTROLS {
-        tb.set_enabled(id, live);
-    }
+    tb.set_enabled("previews_fps", live);
     let glass = s.interface == "glass";
-    for id in GLOW_CONTROLS {
-        tb.set_enabled(id, glass);
-    }
+    tb.set_enabled("glass_orb_glow", glass);
     tb.set_enabled("taskbar_small_icons", glass);
     let sized = tb.item("taskbar_height").is_some();
     let small_bar = crate::appearancepage::small_bar_height(s).filter(|_| sized);
     if let Some(Control::UpDown(u)) = tb.item_mut("taskbar_height").map(|i| &mut i.control) {
         u.set(small_bar.unwrap_or(s.taskbar_height as i32));
     }
-    for id in TASKBAR_HEIGHT_CONTROLS {
-        tb.set_enabled(id, small_bar.is_none());
-    }
+    tb.set_enabled("taskbar_height", small_bar.is_none());
     for id in TERMINAL_APPS {
         sheet.pages[Page::Privacy.index()].set_enabled(id, s.clipboard_history);
     }
@@ -967,9 +944,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     adv.set_enabled(DEBUG_IN_CAPTURES, s.debug_overlay);
     let here = reprisefs::gpucopy::here(s.display_gpu.as_deref());
     show_gpu_copy(adv, s.shm_gpu_copy, here);
-    for id in THUMBS_SIZE {
-        adv.set_enabled(id, s.thumbnail_cache);
-    }
+    adv.set_enabled(THUMBS_MB, s.thumbnail_cache);
     show_keys(sheet, &s.shortcuts);
     let count = s.layouts().len();
     let picked = layout_selection(sheet);

@@ -52,7 +52,10 @@ pub fn page(a: Area) -> Form {
         Item::button_at(PREVIEW, RX + rw - bw, 89, bw, &tr!("saverpage-preview"), true),
     ];
     items.extend(spin("wait_label", WAIT, RX, 126, 40, &tr!("saverpage-wait"), (1, 1440)));
-    items.push(Item::label_at("wait_units", RX + 100, 126, rw - 100, &tr!("units-minutes")));
+    items.push(
+        Item::label_at("wait_units", RX + 100, 126, rw - 100, &tr!("units-minutes"))
+            .belongs_to(WAIT),
+    );
 
     items.push(Item::group("lock_group", Rect::new(X, 222, a.w, 166), &tr!("saverpage-lock")));
     let gw = a.gw();
@@ -100,7 +103,10 @@ pub fn page(a: Area) -> Form {
         &tr!("saverpage-after"),
         (0, 3600),
     ));
-    items.push(Item::label_at("away_units", GX + 260, 332, 60, &tr!("units-seconds")));
+    items.push(
+        Item::label_at("away_units", GX + 260, 332, 60, &tr!("units-seconds"))
+            .belongs_to(AWAY_AFTER),
+    );
     items.push(Item::label_at("lock_media_label", GX, 360, 90, &tr!("saverpage-now-playing")));
     items.push(choice(LOCK_MEDIA_ID, GX + 90, 356, 170, LOCK_MEDIA));
     Form::new(items)
@@ -167,9 +173,7 @@ pub fn follow(form: &mut Form, s: &Settings) {
     let on = at > 0;
     form.set_enabled(SETTINGS, on && kind(s) != Kind::Blank);
     form.set_enabled(PREVIEW, on);
-    for id in ["wait_label", WAIT, "wait_units"] {
-        form.set_enabled(id, on);
-    }
+    form.set_enabled(WAIT, on);
     if let Some(Control::UpDown(u)) = form.item_mut(WAIT).map(|i| &mut i.control) {
         u.set(((s.blank_after.max(60)) / 60).min(i32::MAX as i64) as i32);
     }
@@ -219,9 +223,7 @@ pub fn follow_away(form: &mut Form, devices: &[Device], s: &Settings) {
         }
     }
     form.set_combo(AWAY, at);
-    for id in ["away_after_label", AWAY_AFTER, "away_units"] {
-        form.set_enabled(id, at > 0);
-    }
+    form.set_enabled(AWAY_AFTER, at > 0);
 }
 
 pub struct Preview {
