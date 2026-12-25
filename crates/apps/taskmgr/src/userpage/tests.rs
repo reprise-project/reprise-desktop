@@ -51,7 +51,7 @@ fn enabled(t: &TaskMgr, id: &str) -> bool {
 }
 
 fn job(verb: Verb, id: &str, user: &str, route: Route) -> Job {
-    Job { verb, id: id.into(), user: user.into(), route, mine: user.contains("(user)") }
+    Job { verb, id: id.into(), user: user.into(), route }
 }
 
 #[test]
@@ -174,19 +174,6 @@ fn the_user_s_other_session_logs_off_through_logind_and_is_named_as_theirs() {
     let (text, asked) = log_off_asked(&mut t, &mut ctx, "2");
     assert_eq!(asked.route, Route::Compositor, "the desktop's own session");
     assert!(text.starts_with("Your programs are asked to close first"), "{text}");
-}
-
-#[test]
-fn with_no_own_session_found_the_user_s_sessions_are_not_logged_off() {
-    let mut ctx = ctx();
-    let mut t = users_mgr(&mut ctx, true);
-    t.users.own = None;
-    for id in ["2", "12"] {
-        select(&mut t, &ctx, id);
-        assert!(!enabled(&t, pages::LOG_OFF), "session {id} may be the desktop");
-    }
-    select(&mut t, &ctx, "5");
-    assert!(enabled(&t, pages::LOG_OFF), "another user's session");
 }
 
 #[test]

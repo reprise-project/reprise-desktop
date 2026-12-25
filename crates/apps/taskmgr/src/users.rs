@@ -118,23 +118,13 @@ pub fn sort_key(row: &Row, col: usize) -> (String, u64) {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Allowed {
-    pub log_off: bool,
-    pub disconnect: bool,
-}
-
 /// What polkit may let this user do to other users' sessions, at once or after a password.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct May {
     /// `org.freedesktop.login1.manage`, for Log Off.
     pub log_off: bool,
     /// `org.freedesktop.login1.lock-sessions`, for Disconnect.
     pub lock: bool,
-}
-
-impl May {
-    pub const ALL: May = May { log_off: true, lock: true };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,37 +139,25 @@ pub enum Route {
     Compositor,
     /// logind: polkit's check for another user's session, none for one of this user's own.
     Logind,
-    /// Not offered: logind would end a desktop of this user without asking its programs.
-    Refused,
 }
 
-/// Another desktop of `uid` is not logged off, as only its own compositor asks its programs to
-/// close; with `own` unknown, any session of `uid` may be one. Locking loses nothing.
-pub fn route(s: &Session, verb: Verb, own: Option<&str>, uid: u32) -> Route {
-    let another_desktop = own.is_none() || s.is_graphical();
-    match own {
-        Some(own) if own == s.id => Route::Compositor,
-        _ if verb == Verb::LogOff && s.uid == uid && another_desktop => Route::Refused,
-        _ => Route::Logind,
+/// How `verb` reaches `s`; None where it is not offered. Another desktop of `uid` is not logged
+/// off, as only its own compositor asks its programs to close; with `own` unknown, any session of
+/// `uid` may be one.
+pub fn route(s: &Session, verb: Verb, own: Option<&str>, uid: u32, may: May) -> Option<Route> {
+    if own == Some(s.id.as_str()) {
+        // Disconnect needs reprise-login's login screen to go to.
+        let offered =
+            verb == Verb::LogOff || repriselogin::USER_SERVICES.contains(&s.service.as_str());
+        return offered.then_some(Route::Compositor);
     }
-}
-
-/// The desktop's own session disconnects only when reprise-login opened it, which has a login
-/// screen to go to. logind lets a user end and lock their own other sessions.
-pub fn allowed(row: &Row, own: Option<&str>, uid: u32, may: May) -> Allowed {
-    let s = &row.session;
     let mine = s.uid == uid;
-    let log_off = match route(s, Verb::LogOff, own, uid) {
-        Route::Compositor => true,
-        Route::Logind => mine || may.log_off,
-        Route::Refused => false,
+    let offered = match verb {
+        Verb::LogOff if mine => own.is_some() && !s.is_graphical(),
+        Verb::LogOff => may.log_off,
+        Verb::Disconnect => !s.locked && (mine || may.lock),
     };
-    let disconnect = match route(s, Verb::Disconnect, own, uid) {
-        Route::Compositor => repriselogin::USER_SERVICES.contains(&s.service.as_str()),
-        Route::Logind => !s.locked && (mine || may.lock),
-        Route::Refused => false,
-    };
-    Allowed { log_off, disconnect }
+    offered.then_some(Route::Logind)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,7 +166,6 @@ pub struct Job {
     pub id: String,
     pub user: String,
     pub route: Route,
-    pub mine: bool,
 }
 
 pub enum Msg {
@@ -263,7 +240,6 @@ pub fn run(job: Job, post: Post) {
             }
             (Route::Logind, Verb::LogOff) => reprisebus::sessions::terminate_session(&job.id),
             (Route::Logind, Verb::Disconnect) => reprisebus::sessions::lock_session(&job.id),
-            (Route::Refused, _) => Err(Some(Told::NotAllowed)),
         };
         post.send(Msg::Done(job, r));
     });
