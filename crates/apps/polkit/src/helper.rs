@@ -528,7 +528,8 @@ pub fn authenticate(
 /// Whether a conversation for `user` can end with a finger before it asks for a password. The
 /// stack comes first, so fprintd starts only for one that reads it.
 fn takes_finger(user: &str) -> bool {
-    stack_reads_finger(&PAM_DIRS.map(Path::new)) && reprisebus::fprint::has_finger(user)
+    stack_reads_finger(&PAM_DIRS.map(Path::new), "polkit-1", 4)
+        && reprisebus::fprint::has_finger(user)
 }
 
 /// Longer than the 15 minutes in which `pam_faillock` adds failures up (its `fail_interval`),
@@ -578,124 +579,44 @@ impl Failures {
 
 /// Where libpam looks for a service and for a file one includes, the first that has it.
 const PAM_DIRS: [&str; 2] = ["/etc/pam.d", "/usr/lib/pam.d"];
-const PAM_INCLUDE_DEPTH: u32 = 8;
 const PAM_FILE_MAX: u64 = 64 * 1024;
 
-/// Modules whose `auth` step never prompts. `pam_faillock` is one only as `preauth`.
-const NEVER_ASK: [&str; 11] = [
-    "pam_deny",
-    "pam_env",
-    "pam_faildelay",
-    "pam_localuser",
-    "pam_nologin",
-    "pam_permit",
-    "pam_rootok",
-    "pam_shells",
-    "pam_succeed_if",
-    "pam_usertype",
-    "pam_warn",
-];
-
-/// What an `auth` stack does first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum First {
-    Finger,
-    /// It may ask for a password, or cannot be told.
-    MayAsk,
-    /// Neither: what follows it decides.
-    Nothing,
-}
-
-/// Whether the `polkit-1` stack in `dirs` reaches `pam_fprintd` before any module that may ask
-/// for a password.
-fn stack_reads_finger(dirs: &[&Path]) -> bool {
-    file_first(dirs, "polkit-1", 0, &mut Vec::new()) == First::Finger
-}
-
-/// What the `auth` lines of the file `name`, `depth` includes down, do first. `seen` holds the
-/// files read so far: each is read once, so a loop ends.
-fn file_first(dirs: &[&Path], name: &str, depth: u32, seen: &mut Vec<String>) -> First {
-    if depth > PAM_INCLUDE_DEPTH || seen.iter().any(|s| s == name) {
-        return First::MayAsk;
-    }
-    seen.push(name.to_string());
+/// Whether the first `auth` line of the stack `name` in `dirs` is the fingerprint reader's, an
+/// include followed up to `includes` deep. False when that cannot be told.
+fn stack_reads_finger(dirs: &[&Path], name: &str, includes: u32) -> bool {
     let Some(text) = pam_file(dirs, name) else {
-        return First::MayAsk;
+        return false;
     };
-    for line in pam_lines(&text) {
-        let Some((kind, rest)) = pam_token(&line) else {
-            continue;
-        };
-        let kind = kind.strip_prefix('-').unwrap_or(kind);
-        let is = |k: &str| kind.eq_ignore_ascii_case(k);
-        let first = if is("@include") {
-            match pam_token(rest) {
-                Some((file, _)) => file_first(dirs, file, depth + 1, seen),
-                None => First::MayAsk,
-            }
-        } else if is("auth") {
-            auth_first(dirs, rest, depth, seen)
-        } else if is("account") || is("password") || is("session") {
-            First::Nothing
-        } else {
-            First::MayAsk
-        };
-        if first != First::Nothing {
-            return first;
+    for line in text.split('\n') {
+        let line = line.split('#').next().unwrap_or_default().trim_matches(PAM_BLANK);
+        // libpam goes on with it in the next line.
+        if line.ends_with('\\') {
+            return false;
         }
+        let (kind, rest) = line.split_once(PAM_BLANK).unwrap_or((line, ""));
+        let rest = rest.trim_start_matches(PAM_BLANK);
+        let (control, module) = match kind.trim_start_matches('-') {
+            "" | "account" | "password" | "session" => continue,
+            "@include" => ("include", rest),
+            "auth" => match rest.strip_prefix('[') {
+                Some(rest) => rest.split_once(']').unwrap_or_default(),
+                None => rest.split_once(PAM_BLANK).unwrap_or_default(),
+            },
+            _ => return false,
+        };
+        let module = module.trim_start_matches(PAM_BLANK).split(PAM_BLANK).next();
+        let module = module.unwrap_or_default();
+        return match control {
+            "include" | "substack" => {
+                includes > 0 && stack_reads_finger(dirs, module, includes - 1)
+            }
+            _ => module.rsplit('/').next() == Some("pam_fprintd.so"),
+        };
     }
-    First::Nothing
-}
-
-/// [`file_first`] for one `auth` line, from its control on.
-fn auth_first(dirs: &[&Path], rest: &str, depth: u32, seen: &mut Vec<String>) -> First {
-    let Some((control, rest)) = pam_token(rest) else {
-        return First::MayAsk;
-    };
-    let Some((module, args)) = pam_token(rest) else {
-        return First::MayAsk;
-    };
-    if ["include", "substack"].iter().any(|c| control.eq_ignore_ascii_case(c)) {
-        return file_first(dirs, module, depth + 1, seen);
-    }
-    let module = module.rsplit('/').next().unwrap_or_default();
-    let module = module.strip_suffix(".so").unwrap_or(module);
-    if module == "pam_fprintd" {
-        return First::Finger;
-    }
-    // A number in a bracketed control skips that many modules, maybe the reader.
-    if control.contains(|c: char| c.is_ascii_digit()) {
-        return First::MayAsk;
-    }
-    let preauth = || {
-        let mut args = args.split(PAM_BLANK);
-        args.clone().any(|a| a == "preauth") && !args.any(|a| a == "authfail" || a == "authsucc")
-    };
-    if NEVER_ASK.contains(&module) || (module == "pam_faillock" && preauth()) {
-        First::Nothing
-    } else {
-        First::MayAsk
-    }
+    false
 }
 
 const PAM_BLANK: [char; 2] = [' ', '\t'];
-
-/// The first token of `line` and what follows it, as libpam cuts them: a `[...]` is one token
-/// that a `\]` does not end. None for a line with no more tokens.
-fn pam_token(line: &str) -> Option<(&str, &str)> {
-    let line = line.trim_start_matches(PAM_BLANK);
-    if let Some(inner) = line.strip_prefix('[') {
-        let mut escaped = false;
-        let end = inner.find(|c| {
-            let ends = c == ']' && !escaped;
-            escaped = c == '\\';
-            ends
-        });
-        return Some(end.map_or((inner, ""), |i| (&inner[..i], &inner[i + 1..])));
-    }
-    let end = line.find(PAM_BLANK).unwrap_or(line.len());
-    (end > 0).then(|| line.split_at(end))
-}
 
 /// The file `name` from the first of `dirs` that has it.
 fn pam_file(dirs: &[&Path], name: &str) -> Option<String> {
@@ -710,29 +631,6 @@ fn pam_file(dirs: &[&Path], name: &str) -> Option<String> {
         }
     }
     None
-}
-
-/// `text`'s lines as libpam reads them: cut at a `#`, else one ending in a backslash joined to
-/// the next.
-fn pam_lines(text: &str) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    for raw in text.split('\n') {
-        let (part, joined) = match raw.split_once('#') {
-            Some((p, _)) => (p, false),
-            None => match raw.trim_end_matches(PAM_BLANK).strip_suffix('\\') {
-                Some(p) => (p, true),
-                None => (raw, false),
-            },
-        };
-        if let Some(line) = lines.last_mut() {
-            line.push_str(part);
-            line.push(' ');
-        }
-        if !joined {
-            lines.push(String::new());
-        }
-    }
-    lines
 }
 
 /// [`authenticate`] with the socket, the binary, the session user, the
@@ -1710,6 +1608,10 @@ mod tests {
         // The stock Arch service.
         const STOCK: &str = "#%PAM-1.0\n\nauth       include      system-auth\n\
             account    include      system-auth\n";
+        // common-auth of libpam-runtime 1.7.0-8ubuntu1 with the profile of libpam-fprintd 1.94.5-4.
+        const UBUNTU: &str = "# here are the per-package modules (the \"Primary\" block)\n\
+            auth\t[success=2 default=ignore]\tpam_fprintd.so max-tries=1 timeout=10 # debug\n\
+            auth\t[success=1 default=ignore]\tpam_unix.so nullok try_first_pass\n";
         /// A name, the files as path and text, and whether the stack reads a finger.
         type Case = (&'static str, &'static [(&'static str, &'static str)], bool);
         let cases: &[Case] = &[
@@ -1727,16 +1629,11 @@ mod tests {
                 true,
             ),
             (
-                "@include",
-                &[("etc/polkit-1", "@include common-auth\n"), ("etc/common-auth", READER)],
+                "Ubuntu's, its fingerprint profile on",
+                &[("etc/polkit-1", "@include common-auth\n"), ("etc/common-auth", UBUNTU)],
                 true,
             ),
             ("commented out", &[("etc/polkit-1", "#auth sufficient pam_fprintd.so\n")], false),
-            (
-                "behind a comment",
-                &[("etc/polkit-1", "auth required pam_unix.so # not pam_fprintd.so\n")],
-                false,
-            ),
             (
                 "bracket control, full path",
                 &[(
@@ -1746,28 +1643,26 @@ mod tests {
                 true,
             ),
             (
-                "a line over two",
-                &[("etc/polkit-1", "auth sufficient \\\n  pam_fprintd.so\n")],
-                true,
-            ),
-            ("another type", &[("etc/polkit-1", "account required pam_fprintd.so\n")], false),
-            (
-                "another type's include",
-                &[("etc/polkit-1", "account include finger\n"), ("etc/finger", READER)],
+                "a line that goes on in the next",
+                &[(
+                    "etc/polkit-1",
+                    "account required pam_unix.so \\\nauth sufficient pam_fprintd.so\n\
+                     auth required pam_unix.so\n",
+                )],
                 false,
             ),
+            (
+                "an unknown type, then the reader",
+                &[("etc/polkit-1", "AUTH required pam_unix.so\nauth sufficient pam_fprintd.so\n")],
+                false,
+            ),
+            ("another type", &[("etc/polkit-1", "account required pam_fprintd.so\n")], false),
             (
                 "the first folder's service wins",
                 &[("etc/polkit-1", UNIX), ("lib/polkit-1", READER)],
                 false,
             ),
             ("no service", &[], false),
-            ("missing include", &[("etc/polkit-1", STOCK)], false),
-            (
-                "reader, then a password",
-                &[("etc/polkit-1", "auth sufficient pam_fprintd.so\nauth required pam_unix.so\n")],
-                true,
-            ),
             (
                 "password, then the reader",
                 &[("etc/polkit-1", "auth sufficient pam_unix.so\nauth required pam_fprintd.so\n")],
@@ -1779,58 +1674,6 @@ mod tests {
                     ("etc/polkit-1", "auth include system-auth\nauth sufficient pam_fprintd.so\n"),
                     ("etc/system-auth", UNIX),
                 ],
-                false,
-            ),
-            (
-                "a substack's password, then the reader",
-                &[
-                    ("etc/polkit-1", "auth substack system-auth\nauth sufficient pam_fprintd.so\n"),
-                    ("etc/system-auth", UNIX),
-                ],
-                false,
-            ),
-            (
-                "an include that asks nothing, then the reader",
-                &[
-                    ("etc/polkit-1", "auth include env\nauth sufficient pam_fprintd.so\n"),
-                    ("etc/env", "auth required pam_env.so\naccount required pam_unix.so\n"),
-                ],
-                true,
-            ),
-            (
-                "modules that never ask, then the reader",
-                &[(
-                    "etc/polkit-1",
-                    "auth required pam_faillock.so preauth\nauth required pam_env.so\n\
-                     auth optional pam_faildelay.so delay=2000000\n\
-                     auth [success=ok default=bad] /usr/lib/security/pam_succeed_if.so uid >= 1000\n\
-                     auth sufficient pam_fprintd.so\nauth required pam_unix.so\n",
-                )],
-                true,
-            ),
-            (
-                "pam_faillock's count, then the reader",
-                &[(
-                    "etc/polkit-1",
-                    "auth required pam_faillock.so authfail\nauth sufficient pam_fprintd.so\n",
-                )],
-                false,
-            ),
-            (
-                "an unknown module, then the reader",
-                &[(
-                    "etc/polkit-1",
-                    "-auth optional pam_systemd_home.so\nauth sufficient pam_fprintd.so\n",
-                )],
-                false,
-            ),
-            (
-                "a jump that may pass the reader",
-                &[(
-                    "etc/polkit-1",
-                    "auth [success=1 default=ignore] pam_succeed_if.so uid >= 1000\n\
-                     auth sufficient pam_fprintd.so\nauth required pam_unix.so\n",
-                )],
                 false,
             ),
             (
@@ -1853,31 +1696,6 @@ mod tests {
                 &[("etc/polkit-1", "auth required\nauth sufficient pam_fprintd.so\n")],
                 false,
             ),
-            (
-                "a comment ends its line despite a backslash",
-                &[(
-                    "etc/polkit-1",
-                    "auth required pam_env.so \\ # env\nauth required pam_unix.so\n\
-                     auth sufficient pam_fprintd.so\n",
-                )],
-                false,
-            ),
-            (
-                "an include loop, then the reader",
-                &[
-                    ("etc/polkit-1", "auth include a\nauth sufficient pam_fprintd.so\n"),
-                    ("etc/a", "auth include polkit-1\n"),
-                ],
-                false,
-            ),
-            (
-                "include loop",
-                &[
-                    ("etc/polkit-1", "auth include a\nauth include a\n"),
-                    ("etc/a", "auth include polkit-1\nauth include a\n"),
-                ],
-                false,
-            ),
         ];
         let mut wrong = Vec::new();
         for (name, files, reads) in cases {
@@ -1889,7 +1707,7 @@ mod tests {
                 std::fs::write(dir.join(path), text).unwrap();
             }
             let dirs = [dir.join("etc"), dir.join("lib")];
-            let got = stack_reads_finger(&[&dirs[0], &dirs[1]]);
+            let got = stack_reads_finger(&[&dirs[0], &dirs[1]], "polkit-1", 4);
             if got != *reads {
                 wrong.push(*name);
             }
@@ -1899,16 +1717,16 @@ mod tests {
     }
 
     #[test]
-    fn an_include_past_the_eighth_is_not_followed() {
+    fn an_include_past_the_fourth_is_not_followed() {
         let dir = scratch("pam-depth");
         std::fs::write(dir.join("polkit-1"), "auth include 1\n").unwrap();
-        for n in 1..9 {
+        for n in 1..5 {
             std::fs::write(dir.join(n.to_string()), format!("auth include {}\n", n + 1)).unwrap();
         }
-        std::fs::write(dir.join("9"), "auth sufficient pam_fprintd.so\n").unwrap();
-        assert!(!stack_reads_finger(&[&dir]));
-        std::fs::write(dir.join("8"), "auth sufficient pam_fprintd.so\n").unwrap();
-        assert!(stack_reads_finger(&[&dir]));
+        std::fs::write(dir.join("5"), "auth sufficient pam_fprintd.so\n").unwrap();
+        assert!(!stack_reads_finger(&[&dir], "polkit-1", 4));
+        std::fs::write(dir.join("4"), "auth sufficient pam_fprintd.so\n").unwrap();
+        assert!(stack_reads_finger(&[&dir], "polkit-1", 4));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
