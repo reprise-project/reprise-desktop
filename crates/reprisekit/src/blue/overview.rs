@@ -1,6 +1,6 @@
 //! The window overview in Reprise Blue; the layout is the shared `crate::overview`.
 
-use crate::overview::{Cell, OverviewLayout, STAND_IN_PX, title_run};
+use crate::overview::{Cell, OverviewLayout, draw_stand_in, title_run};
 use crate::raster::{Canvas, Rect, rounded_border, rounded_fill};
 use crate::text::TextRenderer;
 use crate::theme::{Color, Theme};
@@ -43,14 +43,7 @@ pub fn draw(
             let b = face.bounds();
             rounded_fill(&mut face, b, RADIUS * s, cs.button_face);
             canvas.blit_over(pic.x, pic.y, &face);
-            let icon = match c.stand_in {
-                Some(icon) => icon,
-                None => {
-                    &*fallback.get_or_insert_with(|| crate::icon::fallback(theme, STAND_IN_PX * s))
-                }
-            };
-            let (w, h) = (icon.width as i32, icon.height as i32);
-            canvas.blit_over(pic.x + (pic.width - w) / 2, pic.y + (pic.height - h) / 2, icon);
+            draw_stand_in(canvas, theme, c, pic, s, &mut fallback);
         }
         let (ix, tx, title) = title_run(
             row,

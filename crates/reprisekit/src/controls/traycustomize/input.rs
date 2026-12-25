@@ -71,15 +71,8 @@ impl TrayCustomize {
                         return Event::Redraw;
                     }
                 }
-                let n = TAB_ORDER.len();
-                let mut at = TAB_ORDER.iter().position(|&f| f == self.focus).unwrap_or(0);
-                loop {
-                    at = (if back { at + n - 1 } else { at + 1 }) % n;
-                    if self.focusable(TAB_ORDER[at]) {
-                        break;
-                    }
-                }
-                self.focus = TAB_ORDER[at];
+                let next = form::next_focus(&TAB_ORDER, self.focus, back, |f| self.focusable(f));
+                self.focus = next;
                 if self.focus == Focus::List && self.selected.is_none() {
                     self.select(0);
                 }

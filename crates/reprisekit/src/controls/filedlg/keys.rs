@@ -1,3 +1,4 @@
+use super::chrome::edit_key;
 use super::{CHROME_ORDER, DlgMode, Event, FOCUS_ORDER, FileDlg, Focus, TOOLBAR_VIEWS};
 use crate::controls::combo;
 use crate::controls::form;
@@ -469,7 +470,7 @@ impl FileDlg {
 
     /// The rename box takes every key.
     fn rename_key(&mut self, key: form::Key) -> Event {
-        let ek = match key {
+        match key {
             form::Key::Enter | form::Key::NewLine | form::Key::Tab { .. } => {
                 return self.commit_rename();
             }
@@ -477,15 +478,10 @@ impl FileDlg {
                 self.shell.edit = None;
                 return Event::Redraw;
             }
-            form::Key::Edit(ek) => ek,
-            form::Key::Backspace => EditKey::Backspace { word: false },
-            form::Key::Space => EditKey::Insert(" ".into()),
-            form::Key::Char(c) => EditKey::Insert(c.to_string()),
-            form::Key::Left => EditKey::Left { select: false, word: false },
-            form::Key::Right => EditKey::Right { select: false, word: false },
-            form::Key::Home => EditKey::Home { select: false },
-            form::Key::End => EditKey::End { select: false },
-            _ => return Event::None,
+            _ => {}
+        }
+        let Some(ek) = edit_key(key) else {
+            return Event::None;
         };
         let changed = self.shell.edit.as_mut().is_some_and(|(_, ed)| ed.key(ek).changed());
         if changed { Event::Redraw } else { Event::None }

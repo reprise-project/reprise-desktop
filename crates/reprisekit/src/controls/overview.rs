@@ -42,14 +42,7 @@ pub fn draw(
         }
         if c.picture.is_none() {
             canvas.fill_rect(pic, cs.button_face);
-            let icon = match c.stand_in {
-                Some(icon) => icon,
-                None => {
-                    &*fallback.get_or_insert_with(|| crate::icon::fallback(theme, STAND_IN_PX * s))
-                }
-            };
-            let (w, h) = (icon.width as i32, icon.height as i32);
-            canvas.blit_over(pic.x + (pic.width - w) / 2, pic.y + (pic.height - h) / 2, icon);
+            draw_stand_in(canvas, theme, c, pic, s, &mut fallback);
         }
         let (ix, tx, title) = title_run(
             row,

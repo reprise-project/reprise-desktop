@@ -7,6 +7,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::raster::{Canvas, Rect};
+use crate::theme::Theme;
 use accesskit::{Node, NodeId, Role};
 
 /// Round the grid, inside the area.
@@ -851,6 +852,22 @@ pub struct Cell<'a> {
     pub icon: Option<&'a Canvas>,
     pub picture: Option<Rect>,
     pub stand_in: Option<&'a Canvas>,
+}
+
+/// `c`'s icon centred in its box `pic`. `kept` holds the common one from cell to cell.
+pub(crate) fn draw_stand_in(
+    canvas: &mut Canvas,
+    theme: &Theme,
+    c: &Cell,
+    pic: Rect,
+    s: i32,
+    kept: &mut Option<Canvas>,
+) {
+    let icon = c.stand_in.unwrap_or_else(|| {
+        &*kept.get_or_insert_with(|| crate::icon::fallback(theme, STAND_IN_PX * s))
+    });
+    let (w, h) = (icon.width as i32, icon.height as i32);
+    canvas.blit_over(pic.x + (pic.width - w) / 2, pic.y + (pic.height - h) / 2, icon);
 }
 
 /// From the icon's x to the title's, at scale `s`.
