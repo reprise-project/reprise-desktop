@@ -363,9 +363,8 @@ pub(crate) mod tests {
         send(sock, lock, ENDED, &reason.to_ne_bytes());
     }
 
-    /// A compositor that hands each `set_layout` to `answer` with the lock-screen object it
-    /// came on, until a `create_keys` marks the end or `answer` says to stop. Returns every
-    /// layout it was sent.
+    /// Hands each `set_layout` to `answer` with its lock-screen object, until a `create_keys` marks
+    /// the end or `answer` says to stop. Returns every layout it was sent.
     fn compositor(
         theirs: UnixStream,
         answer: impl FnMut(&mut UnixStream, u32, usize) -> bool + Send + 'static,
