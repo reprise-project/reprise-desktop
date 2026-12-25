@@ -76,10 +76,6 @@ struct Calculator {
     bar: Bar,
     alt_arm: AltArm,
     about: AboutBox,
-    app_icon: Option<Canvas>,
-    /// The forms theme of the last event, which the About box's window is sized for.
-    forms: Theme,
-    asked: (i32, i32),
 }
 
 impl Calculator {
@@ -93,9 +89,6 @@ impl Calculator {
             bar: Bar::new(menus()),
             alt_arm: AltArm::default(),
             about: AboutBox::default(),
-            app_icon: None,
-            forms: Theme::default(),
-            asked: (0, 0),
         };
         c.sync_menus();
         c
@@ -129,13 +122,8 @@ impl Calculator {
         set(&mut view[row::HISTORY], self.history);
     }
 
-    fn size(&self, ctx: &Ctx) -> (i32, i32) {
-        let (w, h) = ctx.forms().text.size(calculator::client(self.calc.mode, self.history));
-        (w, h + menubar::bar_h(&ctx.theme.controls()))
-    }
-
     /// At the largest text size that fits the window, which the compositor may hold smaller than
-    /// [`Calculator::size`].
+    /// [`App::initial_size`].
     fn pad(&self, ctx: &Ctx) -> (Theme, (i32, i32)) {
         let bar = menubar::bar_h(&ctx.theme.controls());
         let client = calculator::client(self.calc.mode, self.history);
@@ -185,7 +173,8 @@ impl Calculator {
                 Reply::redraw()
             }
             (title::HELP, row::ABOUT) => {
-                (self.about).open(tr!("title-about"), &tr!("name"), self.app_icon.clone());
+                let icon = repriseapp::program_icon("accessories-calculator");
+                self.about.open(tr!("title-about"), &tr!("name"), icon);
                 Reply::redraw()
             }
             _ => Reply::redraw(),
@@ -330,8 +319,9 @@ impl App for Calculator {
         "reprise.calc".into()
     }
 
-    fn initial_size(&self, _ctx: &Ctx) -> (i32, i32) {
-        self.asked
+    fn initial_size(&self, ctx: &Ctx) -> (i32, i32) {
+        let (w, h) = ctx.form_units().size(calculator::client(self.calc.mode, self.history));
+        (w, h + menubar::bar_h(&ctx.theme.controls()))
     }
 
     fn children(&self, ctx: &Ctx) -> Vec<Child> {
@@ -339,15 +329,11 @@ impl App for Calculator {
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        self.forms = ctx.forms();
-        if self.app_icon.is_none() {
-            self.app_icon = ctx.icons.get("accessories-calculator", 32);
-        }
         if self.about.owns(win) {
-            return self.about.event(&ev, &ctx.text, &self.forms);
+            return self.about.event(&ev, &ctx.text, &ctx.forms());
         }
         self.form.origin = self.pad(ctx).1;
-        let mut reply = match &ev {
+        match &ev {
             Event::Key(k) => self.key(k, &ev, ctx),
             Event::KeyUp(k) => self.key_up(k, ctx),
             Event::Pointer(p) => self.pointer(p, &ev, ctx),
@@ -365,15 +351,11 @@ impl App for Calculator {
                 self.bar.close();
                 Reply::redraw()
             }
-            Event::Resized | Event::Focus(_) => Reply::redraw(),
             _ => match form_input(&mut self.form, &ev, ctx) {
                 Some(e) => self.form_event(e),
                 None => Reply::none(),
             },
-        };
-        let size = self.size(ctx);
-        reply.ask_size(&mut self.asked, size);
-        reply
+        }
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
@@ -416,11 +398,6 @@ pub fn main(_args: Vec<std::ffi::OsString>) {
     reprisebus::journal::init_logger(reprisebus::journal::PROGRAM_FILTER);
     let mut calc = Calculator::new();
     calc.restore(repriseconf::statefile::path("calc"));
-    let forms = repriseapp::start_forms();
-    calc.asked = {
-        let (w, h) = forms.text.size(calculator::client(calc.calc.mode, calc.history));
-        (w, h + menubar::bar_h(&forms.controls()))
-    };
     repriseapp::run(Box::new(calc)).unwrap_or_else(|e| e.exit());
 }
 
