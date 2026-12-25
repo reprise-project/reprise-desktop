@@ -2,7 +2,7 @@
 
 use reprisekit::tr;
 use reprisekit::trayart::{Source, TrayArt};
-use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
+use reprisetray::{Config, Msg, Node, Raise, Rows, Shown};
 
 use crate::profiles::{self, Profiles};
 use crate::upower::{Battery, Power, State};
@@ -90,25 +90,10 @@ pub fn tooltip(p: &Power) -> String {
     }
 }
 
-/// The theme icon a host without Reprise's pictures shows for `src`.
-fn icon_name(src: Source) -> &'static str {
-    match src {
-        Source::Ac => "ac-adapter",
-        Source::Battery { critical: true, .. } => "battery-caution",
-        Source::Battery { low: true, .. } => "battery-low",
-        Source::Battery { .. } => "battery",
-    }
-}
-
-/// The item's icon: the [`TrayArt`] the Reprise compositor draws, over [`icon_name`].
-pub fn icon(src: Source) -> Icon {
-    Icon::Art(TrayArt::Power(src).id(), Box::new(Icon::Name(icon_name(src).into())))
-}
-
 /// While Keep Awake holds (`awake`) the item shows and its tooltip says so.
-pub fn shown(icon: Icon, tip: String, active: bool, profiles: &Profiles, awake: bool) -> Shown {
+pub fn shown(src: Source, tip: String, active: bool, profiles: &Profiles, awake: bool) -> Shown {
     Shown {
-        icon,
+        art: TrayArt::Power(src),
         tip: match awake {
             true => format!("{tip}\n{}", tr!("tip-awake")),
             false => tip,
@@ -129,7 +114,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
         // A second instance raises the sheet on its first tab; Activate would open the Power Meter tab instead.
         raise: Raise::MenuRow(Rows::id(&TrayMsg::OpenProperties)),
     };
-    let initial = shown(icon(Source::Ac), tr!("tip-ac"), false, &Profiles::default(), false);
+    let initial = shown(Source::Ac, tr!("tip-ac"), false, &Profiles::default(), false);
     reprisetray::start(config, initial, std::sync::Arc::new(move || waker.wake()))
 }
 
@@ -212,10 +197,10 @@ mod tests {
     #[test]
     fn keep_awake_shows_the_item_and_says_so() {
         let tip = || "On AC power".to_string();
-        let off = shown(Icon::Pixmaps(Vec::new()), tip(), false, &Profiles::default(), false);
+        let off = shown(Source::Ac, tip(), false, &Profiles::default(), false);
         assert!(!off.active);
         assert_eq!(off.tip, "On AC power");
-        let on = shown(Icon::Pixmaps(Vec::new()), tip(), false, &Profiles::default(), true);
+        let on = shown(Source::Ac, tip(), false, &Profiles::default(), true);
         assert!(on.active, "shown on a machine without a battery");
         assert_eq!(on.tip, "On AC power\nKeep Awake is on");
     }

@@ -1,9 +1,9 @@
 //! The updates tray icon: shown only while there are updates, one installs or a restart waits.
 
-use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
+use reprisetray::{Config, Msg, Node, Raise, Rows, Shown};
 
 use reprisekit::tr;
-use reprisekit::trayart::{TrayArt, Updates};
+use reprisekit::trayart::TrayArt;
 
 use crate::model::TrayLook;
 
@@ -45,14 +45,8 @@ pub fn rows() -> Rows<TrayMsg> {
 }
 
 pub fn shown(look: &TrayLook) -> Shown {
-    let art = match look.icon {
-        "software-update-urgent" => Updates::Urgent,
-        "system-reboot" => Updates::Restart,
-        "system-log-out" => Updates::LogOff,
-        _ => Updates::Available,
-    };
     Shown {
-        icon: Icon::Art(TrayArt::Updates(art).id(), Box::new(Icon::Name(look.icon.into()))),
+        art: TrayArt::Updates(look.icon),
         tip: look.tip.clone(),
         active: look.active,
         nodes: rows().into_nodes(),
@@ -95,25 +89,5 @@ mod tests {
         assert_eq!(translate(Msg::BalloonButton(RESTART_BALLOON, 1)), None);
         assert_eq!(translate(Msg::Clicked(0)), None);
         assert_eq!(translate(Msg::Scroll(1)), None);
-    }
-
-    #[test]
-    fn the_icon_carries_the_art_for_its_theme_icon() {
-        let art = |icon| {
-            let look = TrayLook { icon, tip: String::new(), active: true };
-            match shown(&look).icon {
-                Icon::Art(id, own) => (TrayArt::parse(&id), *own),
-                other => panic!("no art: {other:?}"),
-            }
-        };
-        let urgent = art("software-update-urgent");
-        assert_eq!(urgent.0, Some(TrayArt::Updates(Updates::Urgent)));
-        assert_eq!(urgent.1, Icon::Name("software-update-urgent".into()));
-        let reboot = Some(TrayArt::Updates(Updates::Restart));
-        assert_eq!(art("system-reboot").0, reboot);
-        let log_off = Some(TrayArt::Updates(Updates::LogOff));
-        assert_eq!(art("system-log-out").0, log_off);
-        let available = Some(TrayArt::Updates(Updates::Available));
-        assert_eq!(art("software-update-available").0, available);
     }
 }

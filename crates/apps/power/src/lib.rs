@@ -166,7 +166,7 @@ pub fn icon_for(p: &Power, s: &Settings) -> Source {
 impl PowerApp {
     fn push_state(&mut self) {
         let next = tray::shown(
-            tray::icon(icon_for(&self.power, &self.settings)),
+            icon_for(&self.power, &self.settings),
             tray::tooltip(&self.power),
             self.power.battery.is_some() || self.settings.always_show_icon,
             &self.profiles,

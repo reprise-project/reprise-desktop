@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use reprisefs::flatpak::Added;
 use reprisefs::sysinfo::Family;
-use reprisekit::tr;
+use reprisekit::{tr, trayart};
 
 use crate::access::{self, Access};
 use crate::restart::Due;
@@ -451,7 +451,7 @@ pub fn progress_line(phase: &Phase, skipped: Skipped) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrayLook {
-    pub icon: &'static str,
+    pub icon: trayart::Updates,
     pub tip: String,
     pub active: bool,
 }
@@ -459,10 +459,10 @@ pub struct TrayLook {
 /// An empty list does not read as up to date while system packages were not checked.
 pub fn tray_look(phase: &Phase, updates: &[Update], skipped: Skipped) -> TrayLook {
     let urgent = has_security(updates);
-    let available = if urgent { "software-update-urgent" } else { "software-update-available" };
+    let available = if urgent { trayart::Updates::Urgent } else { trayart::Updates::Available };
     match phase {
         Phase::Installing { fraction, .. } => TrayLook {
-            icon: "software-update-available",
+            icon: trayart::Updates::Available,
             tip: match fraction {
                 Some(f) => tr!(
                     "tip-installing-percent",
@@ -473,19 +473,19 @@ pub fn tray_look(phase: &Phase, updates: &[Update], skipped: Skipped) -> TrayLoo
             active: true,
         },
         Phase::Installed(Restart::System) => {
-            TrayLook { icon: "system-reboot", tip: tr!("tip-restart"), active: true }
+            TrayLook { icon: trayart::Updates::Restart, tip: tr!("tip-restart"), active: true }
         }
         Phase::RestartDue(Due::System) => {
-            TrayLook { icon: "system-reboot", tip: tr!("tip-due-system"), active: true }
+            TrayLook { icon: trayart::Updates::Restart, tip: tr!("tip-due-system"), active: true }
         }
         Phase::RestartDue(Due::Reprise) => {
-            TrayLook { icon: "system-reboot", tip: tr!("tip-due-reprise"), active: true }
+            TrayLook { icon: trayart::Updates::Restart, tip: tr!("tip-due-reprise"), active: true }
         }
         Phase::Installed(Restart::Session) => {
-            TrayLook { icon: "system-log-out", tip: tr!("tip-logoff"), active: true }
+            TrayLook { icon: trayart::Updates::LogOff, tip: tr!("tip-logoff"), active: true }
         }
         _ if updates.is_empty() => TrayLook {
-            icon: "software-update-available",
+            icon: trayart::Updates::Available,
             tip: match skipped.packages {
                 true => tr!("tip-none-found"),
                 false => tr!("tip-up-to-date"),
@@ -810,10 +810,10 @@ mod tests {
         let look = tray_look(&Phase::Ready, &[pkg("a", Kind::Normal)], Skipped::default());
         assert!(look.active);
         assert_eq!(look.tip, "1 update is available");
-        assert_eq!(look.icon, "software-update-available");
+        assert_eq!(look.icon, trayart::Updates::Available);
         let urgent =
             tray_look(&Phase::Ready, &[pkg("openssl", Kind::Security)], Skipped::default());
-        assert_eq!(urgent.icon, "software-update-urgent");
+        assert_eq!(urgent.icon, trayart::Updates::Urgent);
         assert!(tray_look(&Phase::Installed(Restart::System), &[], Skipped::default()).active);
     }
 

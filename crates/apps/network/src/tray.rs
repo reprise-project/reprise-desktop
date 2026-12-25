@@ -1,7 +1,7 @@
 //! What the network icon in the notification area shows, and what its clicks and menu mean.
 
 use reprisebus::airplane::Mode;
-use reprisetray::{Config, Icon, Msg, Node, Raise, Rows, Shown};
+use reprisetray::{Config, Msg, Node, Raise, Rows, Shown};
 
 use reprisekit::tr;
 
@@ -369,23 +369,8 @@ impl Edges {
     }
 }
 
-/// The theme icon a host without Reprise's pictures shows for `icon`.
-fn icon_name(icon: NetIcon, limited: bool) -> &'static str {
-    match icon {
-        _ if limited => "network-error",
-        NetIcon::Wired => "network-wired",
-        NetIcon::Wireless(_) => "network-wireless",
-        NetIcon::WiredUnplugged | NetIcon::WirelessOff | NetIcon::Connecting => "network-offline",
-    }
-}
-
-pub fn icon(icon: NetIcon, vpn: bool, limited: bool) -> Icon {
-    let art = TrayArt::Net { icon, vpn, limited };
-    Icon::Art(art.id(), Box::new(Icon::Name(icon_name(icon, limited).into())))
-}
-
-pub fn shown(icon: Icon, tip: String, active: bool, menu: &MenuShape) -> Shown {
-    Shown { icon, tip, active, nodes: menu_nodes(menu) }
+pub fn shown(art: TrayArt, tip: String, active: bool, menu: &MenuShape) -> Shown {
+    Shown { art, tip, active, nodes: menu_nodes(menu) }
 }
 
 /// Passive until the first snapshot, so a machine with no adapter never flashes the icon. A second
@@ -400,7 +385,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
         raise: Raise::MenuRow(Rows::id(&TrayMsg::Folder)),
     };
     let initial = shown(
-        icon(NetIcon::WiredUnplugged, false, false),
+        TrayArt::Net { icon: NetIcon::WiredUnplugged, vpn: false, limited: false },
         tr!("tray-no-adapters"),
         false,
         &MenuShape::default(),
@@ -411,19 +396,6 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_icon_goes_out_as_its_art_over_a_theme_icon() {
-        let Icon::Art(art, under) = icon(NetIcon::Wireless(3), true, false) else {
-            panic!("an icon with art");
-        };
-        assert_eq!(art, "net-wireless-3+vpn");
-        assert_eq!(*under, Icon::Name("network-wireless".into()));
-        let Icon::Art(_, under) = icon(NetIcon::Wired, false, true) else {
-            panic!("an icon with art");
-        };
-        assert_eq!(*under, Icon::Name("network-error".into()), "limited");
-    }
 
     fn wired(state: nm::State, carrier: bool, speed: u32) -> nm::Device {
         nm::Device {

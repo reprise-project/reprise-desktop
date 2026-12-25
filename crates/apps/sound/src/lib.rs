@@ -45,7 +45,6 @@ use reprisekit::controls::propsheet;
 use reprisekit::controls::tooltip;
 use reprisekit::controls::volumepopup::{self, VolumePopup};
 use reprisekit::controls::{listbox, peakmeter};
-use reprisekit::icontheme::IconCache;
 use reprisekit::look::Paint;
 use reprisekit::raster::{Canvas, Rect, ReportedTip};
 use reprisekit::taskbar::Edge;
@@ -65,10 +64,7 @@ struct Sound {
     msgs: Option<std::sync::mpsc::Receiver<reprisetray::Msg>>,
     snapshots: Option<pipewire::Watch>,
     snapshot: pipewire::Snapshot,
-    /// Icon name, tip, mute and [`Sound::speaker_missing`].
-    tray_state: Option<(Option<&'static str>, String, bool, bool)>,
-    /// The icon theme has no [`tray::NO_DEVICE_BASE`], so the no-device icon is Reprise's speaker.
-    speaker_missing: bool,
+    tray_state: Option<reprisetray::Shown>,
     /// Until a snapshot arrives the tray keeps its start state.
     snapped: bool,
     no_device: tray::NoDeviceHold,
@@ -269,7 +265,7 @@ impl Sound {
         self.snapshot.default_output()
     }
 
-    fn push_state(&mut self, now: Instant, icons: &IconCache) {
+    fn push_state(&mut self, now: Instant) {
         let level = self.default_sink().map(|d| (d.volume, d.mute));
         let level = match self.no_device.settle(level, now) {
             tray::Settled::Show(level) => level,
@@ -283,19 +279,14 @@ impl Sound {
                 return;
             }
         };
-        if level.is_none() {
-            self.speaker_missing = !icons.has(tray::NO_DEVICE_BASE);
-        }
-        let mute = level.is_some_and(|(_, mute)| mute);
-        let next = (tray::icon_name(level), tray::tooltip_text(level), mute, self.speaker_missing);
+        let next = tray::shown(level);
         // `pw-dump -m` reports every property change; re-sending what did not change would have the
         // tray redraw for nothing.
         if self.tray_state.as_ref() == Some(&next) {
             return;
         }
         if let Some(tray) = &self.tray {
-            let icon = tray::icon(next.0, self.speaker_missing);
-            tray.set_state(tray::shown(icon, next.1.clone(), mute, level.is_some()));
+            tray.set_state(next.clone());
         }
         self.tray_state = Some(next);
     }
@@ -731,7 +722,7 @@ impl Sound {
         }
         // Every wake, not only a fresh snapshot's: the one ending a no-device hold has none.
         if self.snapped {
-            self.push_state(Instant::now(), &ctx.icons);
+            self.push_state(Instant::now());
         }
         if resync {
             let mix = self.popup_mix();
@@ -1107,6 +1098,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::icontheme::{IconCache, IconTheme};
 
     #[test]
     fn a_failed_write_names_the_program_it_needed() {
@@ -1369,17 +1361,13 @@ mod tests {
         Ctx::new(
             reprisekit::theme::Theme::default(),
             reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default()).into(),
-            reprisekit::icontheme::IconCache::new(reprisekit::icontheme::IconTheme::load(
-                "test",
-                &[],
-            )),
+            IconCache::new(IconTheme::load("test", &[])),
             repriseapp::Waker::noop(),
         )
     }
 
     #[test]
     fn a_login_s_devices_and_start_sound_leave_the_icon_theme_unread() {
-        use reprisekit::icontheme::IconTheme;
         use std::sync::atomic::AtomicUsize;
         let reads = Arc::new(AtomicUsize::new(0));
         let mut ctx = test_ctx();
@@ -1397,14 +1385,12 @@ mod tests {
         s.snapshot_in(pipewire::Snapshot::default(), &mut ctx);
         s.wake(&mut ctx);
         assert_eq!(reads.load(Ordering::Relaxed), 0, "held while the list is empty");
-        s.push_state(Instant::now() + tray::NO_DEVICE_HOLD, &ctx.icons);
-        assert_eq!(reads.load(Ordering::Relaxed), 1, "the no-device icon asks what the theme has");
-        assert!(s.speaker_missing);
+        s.push_state(Instant::now() + tray::NO_DEVICE_HOLD);
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
     }
 
     #[test]
     fn a_click_reads_the_fonts_and_icons_while_it_waits_out_a_double_click() {
-        use reprisekit::icontheme::IconTheme;
         use std::sync::atomic::AtomicUsize;
         let reads = Arc::new(AtomicUsize::new(0));
         let mut ctx = test_ctx();
@@ -1428,20 +1414,19 @@ mod tests {
     #[test]
     fn a_moment_without_a_device_keeps_the_trays_state() {
         let mut s = Sound { snapshot: snap(), ..Default::default() };
-        let tip = |s: &Sound| s.tray_state.as_ref().map(|t| t.1.clone()).unwrap_or_default();
-        let icons = &test_ctx().icons;
+        let tip = |s: &Sound| s.tray_state.as_ref().map(|t| t.tip.clone()).unwrap_or_default();
         let t0 = Instant::now();
-        s.push_state(t0, icons);
+        s.push_state(t0);
         assert_eq!(tip(&s), "Volume: 50%");
         s.snapshot = pipewire::Snapshot::default();
         let emptied = t0 + Duration::from_millis(500);
-        s.push_state(emptied, icons);
-        s.push_state(emptied + tray::NO_DEVICE_HOLD / 2, icons);
+        s.push_state(emptied);
+        s.push_state(emptied + tray::NO_DEVICE_HOLD / 2);
         assert_eq!(tip(&s), "Volume: 50%", "held while the list is empty");
-        s.push_state(emptied + tray::NO_DEVICE_HOLD, icons);
+        s.push_state(emptied + tray::NO_DEVICE_HOLD);
         assert_eq!(tip(&s), "Volume: No audio device");
         s.snapshot = snap();
-        s.push_state(emptied + tray::NO_DEVICE_HOLD * 2, icons);
+        s.push_state(emptied + tray::NO_DEVICE_HOLD * 2);
         assert_eq!(tip(&s), "Volume: 50%", "a device back shows at once");
     }
 
