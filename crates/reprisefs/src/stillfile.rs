@@ -9,7 +9,7 @@ use std::time::Duration;
 use image::ImageEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 pub use reprise_encode::Jxl;
-use reprise_encode::{BadReply, Channels, Limits, Reply, Request};
+use reprise_encode::{BadReply, Channels, Reply, Request};
 use repriseconfine::helper::{self, signal_name};
 
 reprisexdg::names! {
@@ -276,13 +276,14 @@ fn jxl_encode(
         h,
         channels: px.channels(),
         jxl,
-        profile: u32::try_from(profile.len()).unwrap_or(u32::MAX),
+        profile: profile.len(),
+        budget: budget as u64,
+        deadline: JXL_DEADLINE,
     };
-    let limits = Limits { budget: budget as u64, deadline: JXL_DEADLINE };
     let encoded = helper::find("reprise-encode").map_err(Failed::Codec).and_then(|path| {
         let mut c = helper::command(&path);
-        c.args(limits.to_args());
-        in_child(c, request, profile, px.bytes(), limits)
+        c.args(request.to_args());
+        in_child(c, request, profile, px.bytes())
     });
     if let Err(e) = &encoded {
         log::warn!("still: no JPEG XL: {e}");
@@ -304,26 +305,23 @@ fn in_child(
     request: Request,
     profile: &[u8],
     px: &[u8],
-    limits: Limits,
 ) -> Result<Coded, Failed> {
     use std::io::Read;
     use std::os::unix::process::ExitStatusExt;
     let program = c.get_program().to_string_lossy().into_owned();
     let cap = reply_cap(px.len().saturating_add(profile.len()));
-    let head = request.to_bytes();
-    let input = head.as_slice().chain(profile).chain(px);
-    let ran = helper::run(c, input, helper::ReplyCap::growing(cap), limits.deadline)
+    let ran = helper::run(c, profile.chain(px), helper::ReplyCap::growing(cap), request.deadline)
         .map_err(|e| Failed::Codec(format!("cannot start {program}: {e}")))?;
     let ok = ran.status.as_ref().is_ok_and(|s| s.success());
     let failed = match Reply::parse(ran.reply) {
-        _ if ran.late => Failed::Late(limits.deadline),
+        _ if ran.late => Failed::Late(request.deadline),
         _ if ran.past_cap => Failed::Codec(format!("reprise-encode replied past {cap} bytes")),
         Ok(Reply::File(file)) if ok => return Ok(file.into()),
         Ok(Reply::Untagged(bytes)) if ok => {
             log::warn!("still: libjxl refused the color profile, so the file is without it");
             return Ok(Coded { bytes, profile_refused: true });
         }
-        Ok(Reply::Memory) => Failed::Memory(limits.budget as usize),
+        Ok(Reply::Memory) => Failed::Memory(request.budget as usize),
         Ok(Reply::Codec(why)) => Failed::Codec(why),
         Ok(Reply::Unavailable(why)) => Failed::Unavailable(why),
         Err(BadReply::Tag(tag)) => Failed::Codec(format!("reprise-encode replied {tag}")),
@@ -645,17 +643,15 @@ mod tests {
         channels: Channels::Rgb,
         jxl: Jxl { lossless: true, quality: 90, effort: 7 },
         profile: 0,
+        budget: 1 << 20,
+        deadline: Duration::from_secs(30),
     };
-
-    fn limits(deadline: Duration) -> Limits {
-        Limits { budget: 1 << 20, deadline }
-    }
 
     fn child(script: &str) -> Result<Coded, Failed> {
         let mut c = std::process::Command::new("sh");
         // A 1-byte core limit skips the core dump handler; a limit of 0 still runs it.
         c.args(["-c", &format!("prlimit --core=1 --pid $$; {script}")]);
-        in_child(c, REQUEST, &[], &[0; 6], limits(Duration::from_secs(30)))
+        in_child(c, REQUEST, &[], &[0; 6])
     }
 
     #[test]
@@ -682,7 +678,6 @@ mod tests {
             REQUEST,
             &[],
             &[0; 6],
-            limits(Duration::from_secs(30)),
         ) else {
             panic!("no helper is an error")
         };
@@ -715,7 +710,7 @@ mod tests {
         let deadline = Duration::from_millis(500);
         let start = std::time::Instant::now();
         assert_eq!(
-            in_child(c, REQUEST, &[], &[0; 6], limits(deadline)),
+            in_child(c, Request { deadline, ..REQUEST }, &[], &[0; 6]),
             Err(Failed::Late(deadline))
         );
         assert!(start.elapsed() < Duration::from_secs(10));
@@ -732,7 +727,7 @@ mod tests {
             c.args(["-c", script]);
             let start = std::time::Instant::now();
             assert_eq!(
-                in_child(c, REQUEST, &[], &[0; 6], limits(deadline)),
+                in_child(c, Request { deadline, ..REQUEST }, &[], &[0; 6]),
                 Err(Failed::Late(deadline)),
                 "{script}"
             );

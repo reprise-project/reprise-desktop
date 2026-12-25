@@ -2,18 +2,20 @@ use std::process::ExitCode;
 
 use reprise_encode::codec::JxlCodec;
 use reprise_encode::confine::{self, Plan};
-use reprise_encode::{Limits, serve};
+use reprise_encode::{Request, serve};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(limits) = Limits::from_args(&args) else {
-        eprintln!("usage: reprise-encode --budget BYTES --deadline SECONDS");
+    let Some(request) = Request::from_args(&args) else {
+        eprintln!(
+            "usage: reprise-encode WIDTH HEIGHT CHANNELS LOSSLESS QUALITY EFFORT PROFILE_LEN BUDGET SECONDS"
+        );
         return ExitCode::from(2);
     };
     // The OOM killer's first pick, so it takes the encoder rather than the compositor. Raising
     // one's own score needs no privilege.
     let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
-    let plan = Plan::new(limits);
+    let plan = Plan::new(request);
     let jxl = JxlCodec::load();
     match confine::confine(&plan) {
         Ok(c) => {
@@ -33,7 +35,7 @@ fn main() -> ExitCode {
         &mut std::io::stdin().lock(),
         &mut std::io::stdout().lock(),
         &jxl,
-        limits.budget,
+        request,
         plan.threads,
     );
     match served {

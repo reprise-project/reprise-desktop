@@ -9,9 +9,17 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use reprise_encode::confine::{self, Plan};
-use reprise_encode::{Channels, Jxl, Limits, Reply, Request};
+use reprise_encode::{Channels, Jxl, Reply, Request};
 
-const LIMITS: Limits = Limits { budget: 512 << 20, deadline: Duration::from_secs(120) };
+const REQUEST: Request = Request {
+    w: 1,
+    h: 1,
+    channels: Channels::Rgb,
+    jxl: Jxl { lossless: true, quality: 90, effort: 3 },
+    profile: 0,
+    budget: 512 << 20,
+    deadline: Duration::from_secs(120),
+};
 
 /// Cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
 /// unit reused from another checkout names that checkout.
@@ -25,10 +33,10 @@ fn bin_path() -> std::path::PathBuf {
         .expect("the reprise-encode program path")
 }
 
-fn helper() -> Command {
+fn helper(request: Request) -> Command {
     let bin = std::env::var_os("REPRISE_ENCODE_BIN").unwrap_or_else(|| bin_path().into());
     let mut c = Command::new(bin);
-    c.args(LIMITS.to_args()).stdin(Stdio::piped()).stdout(Stdio::piped());
+    c.args(request.to_args()).stdin(Stdio::piped()).stdout(Stdio::piped());
     c
 }
 
@@ -53,10 +61,9 @@ fn encode_px(w: u32, h: u32, channels: Channels, profile: &[u8], px: &[u8], jxl:
 }
 
 fn reply_px(w: u32, h: u32, channels: Channels, profile: &[u8], px: &[u8], jxl: Jxl) -> Reply {
-    let mut child = helper().spawn().unwrap();
+    let request = Request { w, h, channels, jxl, profile: profile.len(), ..REQUEST };
+    let mut child = helper(request).spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    let request = Request { w, h, channels, jxl, profile: profile.len() as u32 };
-    stdin.write_all(&request.to_bytes()).unwrap();
     stdin.write_all(profile).unwrap();
     stdin.write_all(px).unwrap();
     drop(stdin);
@@ -140,10 +147,10 @@ fn spawned_a_lossy_encode_through_the_confined_helper_stays_close() {
 
 #[test]
 fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_first_pick() {
-    let mut child = helper().spawn().unwrap();
+    let mut child = helper(REQUEST).spawn().unwrap();
     let pid = child.id();
     let read = |f: &str| std::fs::read_to_string(format!("/proc/{pid}/{f}")).unwrap();
-    // No new privileges comes first and the blocking read of the request last, with nothing that
+    // No new privileges comes first and the blocking read of the pixels last, with nothing that
     // sleeps in between.
     let reading = |status: &str| status.contains("NoNewPrivs:\t1") && status.contains("State:\tS");
     let start = Instant::now();
@@ -155,7 +162,7 @@ fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_firs
     assert!(status.contains("Seccomp:\t2"), "{status}");
     assert_eq!(read("oom_score_adj"), "1000\n");
     assert_eq!(read("comm"), "reprise-encode\n");
-    let plan = Plan::new(LIMITS);
+    let plan = Plan::new(REQUEST);
     let limits = read("limits");
     let row = |name: &str| {
         let line = limits.lines().find(|l| l.starts_with(name)).unwrap();
@@ -164,7 +171,7 @@ fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_firs
     assert_eq!(row("Max address space"), plan.address_space.to_string());
     assert_eq!(row("Max cpu time"), plan.cpu_seconds.to_string());
     drop(child.stdin.take());
-    assert!(!child.wait().unwrap().success(), "no request is an error");
+    assert!(!child.wait().unwrap().success(), "no pixels are an error");
 }
 
 /// Runs `child` in a forked child, the one thread of its process, which exits with its code.
@@ -189,7 +196,7 @@ fn forked(child: impl FnOnce() -> i32) -> ExitStatus {
 /// Forks a child that confines itself as the helper does, then runs `attempt`; the child exits 0
 /// when `attempt` returns true.
 fn confined(attempt: impl FnOnce() -> bool) -> ExitStatus {
-    let plan = Plan::new(LIMITS);
+    let plan = Plan::new(REQUEST);
     forked(|| match confine::confine(&plan) {
         Ok(c) if c.seccomp => i32::from(!attempt()),
         Ok(_) => 3,
@@ -208,7 +215,7 @@ fn confinement() -> Vec<String> {
 
 #[test]
 fn spawned_a_process_running_a_second_thread_is_not_confined() {
-    let plan = Plan::new(LIMITS);
+    let plan = Plan::new(REQUEST);
     let before = confinement();
     assert_eq!(before.len(), 2, "{before:?}");
     let status = forked(|| {
@@ -253,7 +260,7 @@ fn spawned_the_confined_helper_dies_of_its_own_abort() {
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_the_confined_helper_aborts_past_its_address_space() {
-    let all = Plan::new(LIMITS).address_space as usize;
+    let all = Plan::new(REQUEST).address_space as usize;
     let status = confined(|| std::hint::black_box(Vec::<u8>::with_capacity(all)).capacity() > 0);
     assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
 }

@@ -1,8 +1,8 @@
 //! reprise-encode turns a screenshot's pixels into a file in a process of its own, confined before
 //! it reads them, so a codec bug or a broken codec library costs one screenshot and never the
-//! session. The compositor starts it as `reprise-encode --budget BYTES --deadline SECONDS`,
-//! writes a [`Request`] and the pixels to its stdin and reads a [`Reply`] from its stdout.
-//! Its stderr is for the compositor's log only.
+//! session. The compositor starts it with a [`Request`] as its arguments, writes the color profile
+//! and the pixels to its stdin and reads a [`Reply`] from its stdout. Its stderr is for the
+//! compositor's log only.
 
 pub mod codec;
 pub mod confine;
@@ -11,25 +11,22 @@ use std::io::{self, Read, Write};
 use std::time::Duration;
 
 use codec::JxlCodec;
-use repriseconfine::helper::{PROFILE_MAX, TEXT_MAX, printable};
+use repriseconfine::helper::{TEXT_MAX, printable};
 
-/// A request's first byte; the compositor and reprise-encode of one build agree on it.
-pub const PROTOCOL: u8 = 4;
-
-/// The bytes ahead of the color profile: [`PROTOCOL`], the width and height (little-endian), the
-/// channel count, the three [`Jxl`] settings and the profile's length (little-endian).
-pub const REQUEST_LEN: usize = 17;
-
-/// What to encode; the color profile, then 8-bit pixels of `channels`, row by row, follow it on
-/// stdin.
+/// What to encode and what the encode may take, all of it reprise-encode's command line. Stdin is
+/// the color profile, then 8-bit pixels of `channels`, row by row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request {
     pub w: u32,
     pub h: u32,
     pub channels: Channels,
     pub jxl: Jxl,
-    /// The bytes of the ICC profile the pixels are in, at most [`PROFILE_MAX`]; 0 for sRGB.
-    pub profile: u32,
+    /// The bytes of the ICC profile the pixels are in; 0 for sRGB.
+    pub profile: usize,
+    /// The bytes the codec may allocate.
+    pub budget: u64,
+    /// When the compositor kills the helper.
+    pub deadline: Duration,
 }
 
 /// A pixel's 8-bit channels, in order.
@@ -66,51 +63,42 @@ pub struct Jxl {
 }
 
 impl Request {
-    pub fn to_bytes(self) -> [u8; REQUEST_LEN] {
-        let mut b = [0; REQUEST_LEN];
-        b[0] = PROTOCOL;
-        b[1..5].copy_from_slice(&self.w.to_le_bytes());
-        b[5..9].copy_from_slice(&self.h.to_le_bytes());
-        b[9] = self.channels.count();
-        b[10] = self.jxl.lossless.into();
-        b[11] = self.jxl.quality;
-        b[12] = self.jxl.effort;
-        b[13..].copy_from_slice(&self.profile.to_le_bytes());
-        b
+    pub fn to_args(self) -> [String; 9] {
+        [
+            self.w.to_string(),
+            self.h.to_string(),
+            self.channels.count().to_string(),
+            self.jxl.lossless.to_string(),
+            self.jxl.quality.to_string(),
+            self.jxl.effort.to_string(),
+            self.profile.to_string(),
+            self.budget.to_string(),
+            self.deadline.as_secs().to_string(),
+        ]
     }
 
-    pub fn from_bytes(b: &[u8; REQUEST_LEN]) -> Result<Request, Unknown> {
-        if b[0] != PROTOCOL {
-            return Err(Unknown::Protocol(b[0]));
-        }
-        let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-        let profile = word(13);
-        if profile as usize > PROFILE_MAX {
-            return Err(Unknown::Profile(profile));
-        }
-        Ok(Request {
-            w: word(1),
-            h: word(5),
-            channels: Channels::of_count(b[9]).ok_or(Unknown::Channels(b[9]))?,
-            jxl: Jxl { lossless: b[10] != 0, quality: b[11], effort: b[12] },
-            profile,
+    pub fn from_args(args: &[String]) -> Option<Request> {
+        let [w, h, channels, lossless, quality, effort, profile, budget, seconds] = args else {
+            return None;
+        };
+        Some(Request {
+            w: w.parse().ok()?,
+            h: h.parse().ok()?,
+            channels: Channels::of_count(channels.parse().ok()?)?,
+            jxl: Jxl {
+                lossless: lossless.parse().ok()?,
+                quality: quality.parse().ok()?,
+                effort: effort.parse().ok()?,
+            },
+            profile: profile.parse().ok()?,
+            budget: budget.parse().ok()?,
+            deadline: Duration::from_secs(seconds.parse().ok()?),
         })
     }
 
     pub fn pixels_len(&self) -> Option<usize> {
         (self.w as usize).checked_mul(self.h as usize)?.checked_mul(self.channels.count().into())
     }
-}
-
-/// A request this build cannot read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unknown {
-    /// The protocol version of another build.
-    Protocol(u8),
-    /// A channel count no [`Channels`] has.
-    Channels(u8),
-    /// A profile of this many bytes, past [`PROFILE_MAX`].
-    Profile(u32),
 }
 
 /// The first byte of a reply: the file follows.
@@ -178,70 +166,27 @@ pub enum BadReply {
     Tag(u8),
 }
 
-/// What the compositor allows one encode, fixed before the helper reads its request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limits {
-    /// The bytes the codec may allocate.
-    pub budget: u64,
-    /// When the compositor kills the helper.
-    pub deadline: Duration,
-}
-
-impl Limits {
-    pub fn to_args(self) -> [String; 4] {
-        [
-            "--budget".into(),
-            self.budget.to_string(),
-            "--deadline".into(),
-            self.deadline.as_secs().to_string(),
-        ]
-    }
-
-    pub fn from_args(args: &[String]) -> Option<Limits> {
-        let [budget_flag, budget, deadline_flag, deadline] = args else {
-            return None;
-        };
-        if budget_flag != "--budget" || deadline_flag != "--deadline" {
-            return None;
-        }
-        Some(Limits {
-            budget: budget.parse().ok()?,
-            deadline: Duration::from_secs(deadline.parse().ok()?),
-        })
-    }
-}
-
-/// Answers the request on `input` on `output`. Pixels past `budget` are refused unread: the codec
-/// copies them into memory it counts against the budget anyway.
+/// Answers `r`, whose profile and pixels are on `input`, on `output`. Pixels past the budget are
+/// refused unread: the codec copies them into memory it counts against the budget anyway.
 pub fn serve(
     input: &mut impl Read,
     output: &mut impl Write,
     jxl: &Result<JxlCodec, String>,
-    budget: u64,
+    r: Request,
     threads: usize,
 ) -> io::Result<()> {
-    let mut head = [0; REQUEST_LEN];
-    input.read_exact(&mut head)?;
-    let reply = match Request::from_bytes(&head) {
-        Err(Unknown::Protocol(p)) => Reply::Codec(format!(
-            "the encoder is from another version (protocol {p} asked, reprise-encode speaks \
-             {PROTOCOL})"
-        )),
-        Err(Unknown::Channels(n)) => Reply::Codec(format!("no pixels of {n} channels")),
-        Err(Unknown::Profile(n)) => Reply::Codec(format!("a color profile of {n} bytes")),
-        Ok(r) => match r.pixels_len() {
-            Some(len) if (len as u64).saturating_add(r.profile.into()) <= budget => {
-                let mut profile = vec![0; r.profile as usize];
-                input.read_exact(&mut profile)?;
-                let mut px = vec![0; len];
-                input.read_exact(&mut px)?;
-                match jxl {
-                    Ok(codec) => codec.encode(r, &profile, &px, budget, threads as u32),
-                    Err(why) => Reply::Unavailable(why.clone()),
-                }
+    let reply = match r.pixels_len() {
+        Some(len) if (len as u64).saturating_add(r.profile as u64) <= r.budget => {
+            let mut profile = vec![0; r.profile];
+            input.read_exact(&mut profile)?;
+            let mut px = vec![0; len];
+            input.read_exact(&mut px)?;
+            match jxl {
+                Ok(codec) => codec.encode(r, &profile, &px, r.budget, threads as u32),
+                Err(why) => Reply::Unavailable(why.clone()),
             }
-            _ => Reply::Memory,
-        },
+        }
+        _ => Reply::Memory,
     };
     reply.write_to(output)
 }
@@ -251,29 +196,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_request_reads_back_as_written() {
+    fn a_request_reads_back_from_its_arguments() {
         let r = Request {
             w: 1920,
             h: 1080,
             channels: Channels::Rgb,
             jxl: Jxl { lossless: false, quality: 90, effort: 7 },
             profile: 3144,
+            budget: 512 << 20,
+            deadline: Duration::from_secs(600),
         };
-        let b = r.to_bytes();
-        assert_eq!(Request::from_bytes(&b), Ok(r));
-        assert_eq!(r.pixels_len(), Some(1920 * 1080 * 3));
         let rgba = Request { channels: Channels::Rgba, ..r };
-        assert_eq!(Request::from_bytes(&rgba.to_bytes()), Ok(rgba));
-        assert_eq!(rgba.pixels_len(), Some(1920 * 1080 * 4));
-        let mut two = b;
-        two[9] = 2;
-        assert_eq!(Request::from_bytes(&two), Err(Unknown::Channels(2)));
-        let mut long = b;
-        long[13..].copy_from_slice(&(PROFILE_MAX as u32 + 1).to_le_bytes());
-        assert_eq!(Request::from_bytes(&long), Err(Unknown::Profile(PROFILE_MAX as u32 + 1)));
-        let mut newer = b;
-        newer[0] = PROTOCOL + 1;
-        assert_eq!(Request::from_bytes(&newer), Err(Unknown::Protocol(PROTOCOL + 1)));
+        for (r, pixels) in [(r, 1920 * 1080 * 3), (rgba, 1920 * 1080 * 4)] {
+            assert_eq!(Request::from_args(&r.to_args()), Some(r));
+            assert_eq!(r.pixels_len(), Some(pixels));
+        }
+        let other = ["--budget", "1", "--deadline", "1"].map(String::from);
+        assert_eq!(Request::from_args(&other), None);
     }
 
     #[test]
@@ -306,13 +245,6 @@ mod tests {
         };
         assert_eq!(why.len(), TEXT_MAX);
     }
-
-    #[test]
-    fn the_limits_read_back_from_the_arguments() {
-        let l = Limits { budget: 512 << 20, deadline: Duration::from_secs(600) };
-        assert_eq!(Limits::from_args(&l.to_args()), Some(l));
-        assert_eq!(Limits::from_args(&["--budget".into(), "1".into()]), None);
-    }
 }
 
 #[cfg(test)]
@@ -329,10 +261,8 @@ mod serve_tests {
     }
 
     fn ask(r: Request, rgb: &[u8], jxl: &Result<JxlCodec, String>, budget: u64) -> Reply {
-        let mut input = r.to_bytes().to_vec();
-        input.extend_from_slice(rgb);
         let mut out = Vec::new();
-        serve(&mut input.as_slice(), &mut out, jxl, budget, 2).unwrap();
+        serve(&mut &rgb[..], &mut out, jxl, Request { budget, ..r }, 2).unwrap();
         Reply::parse(out).unwrap()
     }
 
@@ -347,6 +277,8 @@ mod serve_tests {
         channels: Channels::Rgb,
         jxl: Jxl { lossless: true, quality: 90, effort: 3 },
         profile: 0,
+        budget: 256 << 20,
+        deadline: Duration::from_secs(60),
     };
 
     #[test]
@@ -426,15 +358,5 @@ mod serve_tests {
             ask(LOSSLESS, &rgb(64, 48), &Err(why.into()), 256 << 20),
             Reply::Unavailable(why.into())
         );
-    }
-
-    #[test]
-    fn a_request_of_another_protocol_version_is_a_codec_error() {
-        let mut input = LOSSLESS.to_bytes().to_vec();
-        input[0] = PROTOCOL + 1;
-        let mut out = Vec::new();
-        serve(&mut input.as_slice(), &mut out, &jxl(), 1 << 20, 1).unwrap();
-        let Ok(Reply::Codec(why)) = Reply::parse(out) else { panic!("a codec error") };
-        assert!(why.starts_with("the encoder is from another version"), "{why}");
     }
 }
