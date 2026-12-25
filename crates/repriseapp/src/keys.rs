@@ -409,6 +409,30 @@ pub fn form_input(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event>
     out
 }
 
+/// [`form_input`] for a dialog's window: its close box is Cancel, and its caret blinks.
+pub fn dialog_input(form: &mut Form, ev: &Event, ctx: &Ctx) -> form::Event {
+    match ev {
+        Event::CloseRequest => form::Event::Cancel,
+        Event::Blink => {
+            form.blink(ctx.caret_on);
+            form::Event::Redraw
+        }
+        ev => form_input(form, ev, ctx).unwrap_or(form::Event::None),
+    }
+}
+
+/// [`dialog_input`] for a property sheet.
+pub fn sheet_dialog_input(sheet: &mut PropSheet, ev: &Event, ctx: &Ctx) -> propsheet::Event {
+    match ev {
+        Event::CloseRequest => propsheet::Event::Cancel,
+        Event::Blink => {
+            sheet.open_mut().blink(ctx.caret_on);
+            propsheet::Event::Redraw
+        }
+        ev => sheet_input(sheet, ev, ctx).unwrap_or(propsheet::Event::None),
+    }
+}
+
 /// What `form` shows before its window takes `ev`, for [`name_fields`] after it; `None` when the
 /// answer to `ev` stays as it is.
 pub fn fields_before(form: &Form, ev: &Event, ctx: &Ctx) -> Option<form::Shown> {
