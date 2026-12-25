@@ -101,7 +101,6 @@ const BAR: BarInks = BarInks {
         (17.0, 0xEDEFF2),
     ],
     line: 0xB9C0C6,
-    under: 0xF0F0F0,
 };
 
 const TITLE_HOT: Title = Title {

@@ -63,7 +63,7 @@ pub fn draw_taskbar(
     }
 
     let st = layout.start;
-    if style.taskbar.orb {
+    if style.taskbar.orb_rise.is_some() {
         if layout.start_orb(state.start_pressed) == layout.start_above {
             draw_orb(canvas, style, layout, state, 0, 0, s);
         }

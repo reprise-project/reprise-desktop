@@ -51,11 +51,7 @@ fn build(fg: u32, bg: u32, ansi: [u32; 16], cursor: u32, selection: (u32, u32)) 
         fg: rgb(fg),
         bg: rgb(bg),
         ansi: ansi.map(rgb),
-        accents: Accents {
-            cursor: rgb(cursor),
-            selection: (rgb(selection.0), rgb(selection.1)),
-            ..Accents::default()
-        },
+        accents: Accents { cursor: rgb(cursor), selection: (rgb(selection.0), rgb(selection.1)) },
     }
 }
 

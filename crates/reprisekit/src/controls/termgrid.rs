@@ -86,13 +86,15 @@ pub enum CursorShape {
     Hidden,
 }
 
+/// Pairs are (fg, bg), as in [`Accents`].
+const FOUND: (Rgb, Rgb) = (Color::rgb(0x00, 0x00, 0x00), Color::rgb(0xC0, 0xA0, 0x40));
+const FOUND_CURRENT: (Rgb, Rgb) = (Color::rgb(0x00, 0x00, 0x00), Color::rgb(0xF0, 0x90, 0x30));
+
 /// Pairs are (fg, bg).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Accents {
     pub cursor: Rgb,
     pub selection: (Rgb, Rgb),
-    pub found: (Rgb, Rgb),
-    pub found_current: (Rgb, Rgb),
 }
 
 impl Default for Accents {
@@ -100,8 +102,6 @@ impl Default for Accents {
         Accents {
             cursor: Color::rgb(0xC0, 0xC0, 0xC0),
             selection: (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0x30, 0x50, 0x90)),
-            found: (Color::rgb(0x00, 0x00, 0x00), Color::rgb(0xC0, 0xA0, 0x40)),
-            found_current: (Color::rgb(0x00, 0x00, 0x00), Color::rgb(0xF0, 0x90, 0x30)),
         }
     }
 }
@@ -341,9 +341,9 @@ fn colours(snap: &Snapshot, cell: &Cell) -> (Rgb, Rgb, bool) {
     let marked = if f.contains(Flags::SELECTED) {
         Some(a.selection)
     } else if f.contains(Flags::MATCH_CURRENT) {
-        Some(a.found_current)
+        Some(FOUND_CURRENT)
     } else if f.contains(Flags::MATCH) {
-        Some(a.found)
+        Some(FOUND)
     } else {
         None
     };
@@ -890,8 +890,8 @@ mod tests {
         draw(&mut c, &TextRenderer::fontless(), &M, Rect::new(0, 0, 24, 16), &snap, 13);
         let a = snap.accents;
         assert_eq!(px(&c, 2, 2), a.selection.1.argb());
-        assert_eq!(px(&c, 10, 2), a.found.1.argb());
-        assert_eq!(px(&c, 18, 2), a.found_current.1.argb());
+        assert_eq!(px(&c, 10, 2), FOUND.1.argb());
+        assert_eq!(px(&c, 18, 2), FOUND_CURRENT.1.argb());
     }
 
     fn cursor_canvas(text: &TextRenderer, shape: CursorShape, flags: Flags, s: i32) -> Canvas {

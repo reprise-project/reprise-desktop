@@ -59,8 +59,8 @@ pub(super) struct Sky {
     pub(super) cloud_dark: C,
     /// Height band the cloud streaks live in.
     pub(super) cloud_v: [f32; 2],
-    pub(super) stars: f32,
-    pub(super) milky: f32,
+    /// Stars and the milky band.
+    pub(super) night: bool,
     pub(super) seed: u32,
 }
 
@@ -90,7 +90,7 @@ impl Sky {
             let streak = fbm(u * 0.5, v * 2.0, 2, s + 33) * 0.5 + 0.5;
             band * smooth(0.02, 0.45, n + streak * 0.25 - 0.1)
         });
-        let milky = (self.milky > 0.0).then(|| {
+        let milky = self.night.then(|| {
             Field::new(w, h, step, |x, y| {
                 let (u, v) = ((x - w as f32 * 0.5) / hf, y / hf);
                 // A band tilted across the sky, dusty, split by a dark lane.
@@ -159,11 +159,9 @@ impl Sky {
         if let Some(m) = &f.milky {
             let mv = m.at(x, y);
             let tint = mix(hex(0x9AAAD8), hex(0xE8D8C8), sat(mv - 0.4));
-            c = screen(c, mul(tint, mv * self.milky * 0.3));
-            c = add(c, mul(self.stars_at(u, v, px, 0.0045, 0.45 * mv, 7), self.milky * 0.8));
-        }
-        if self.stars > 0.0 {
-            c = add(c, mul(self.stars_at(u, v, px, 0.018, 0.3, 3), self.stars));
+            c = screen(c, mul(tint, mv * 0.3));
+            c = add(c, mul(self.stars_at(u, v, px, 0.0045, 0.45 * mv, 7), 0.8));
+            c = add(c, self.stars_at(u, v, px, 0.018, 0.3, 3));
         }
         let cov = sat((self.sun_r - ds) / px + 0.5);
         if cov > 0.0 {

@@ -12,7 +12,7 @@ fn a_glass_start_is_the_orb_in_any_colour_and_intensity() {
         ..crate::glass::Settings::default()
     };
     let s = crate::glass::style(&other);
-    assert!(s.taskbar.orb, "an orb at intensity 80");
+    assert!(s.taskbar.orb_rise.is_some(), "an orb at intensity 80");
     let (c, _) = glass_bar_in(&s, 40, "", None);
     let (d, _) = glass_bar("", None);
     assert_ne!(c.get(26, 25), d.get(26, 25), "the orb takes the glass colour");

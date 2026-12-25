@@ -311,7 +311,7 @@ impl TaskbarLayout {
             (shape.start.height + shape.line_growth).min(row_h - shape.start.y)
         };
         let start_w = m.start_button_width.min(width - shape.start.x);
-        let orb_inside = shape.orb && rows > 1;
+        let orb_inside = shape.orb_rise.is_some() && rows > 1;
         let start = if orb_inside {
             Rect::new(shape.start.x, 0, start_w, height)
         } else {
@@ -574,7 +574,7 @@ impl TaskbarLayout {
         let room = (t - left - right).max(1);
         let (s_out, s_h) = shape.start_across(m);
         let sw = m.start_button_width.min(t);
-        let sx = if shape.orb {
+        let sx = if shape.orb_rise.is_some() {
             (t - sw) / 2
         } else {
             let x = if span.edge == Edge::Left { s_out } else { t - s_out - sw };
@@ -614,11 +614,16 @@ impl TaskbarLayout {
         let clock_r = Rect::new(left, (end - cb.right - clock_h).max(band_y), room, clock_h);
         // The widest row centred with an orb, else on the row's left.
         let grid_x = |n: i32, per: i32, pitch: i32, gap: i32| {
-            if shape.orb { left + (room - n.min(per) * pitch + gap) / 2 } else { left }
+            if shape.orb_rise.is_some() {
+                left + (room - n.min(per) * pitch + gap) / 2
+            } else {
+                left
+            }
         };
         let icon = shape.tray_icon();
         let pitch = icon + shape.tray_gap;
-        let margin = if shape.orb { SIDE_TRAY_MARGIN } else { shape.side_tray_inset };
+        let margin =
+            if shape.orb_rise.is_some() { SIDE_TRAY_MARGIN } else { shape.side_tray_inset };
         let per_row = ((room - 2 * margin + shape.tray_gap) / pitch).max(1);
         let (tail, gap) = tray_tail(shape, clock_h == 0, clock_r.y, end);
         let meter = meter_size.map(|(_, h)| Rect::new(left, tail - gap - h, room, h));
@@ -658,7 +663,7 @@ impl TaskbarLayout {
             })
             .filter(|r| r.bottom() <= foot);
         let mut tray = Vec::with_capacity(cells as usize);
-        let inset = if shape.orb { 0 } else { shape.side_tray_inset };
+        let inset = if shape.orb_rise.is_some() { 0 } else { shape.side_tray_inset };
         if cells > 0 {
             let top = match (arrow, arrow_r) {
                 (Some(a), Some(r)) => r.bottom() + a.side_gap,

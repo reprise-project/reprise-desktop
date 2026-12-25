@@ -42,7 +42,7 @@ pub fn draw_frame(
 }
 
 pub fn hung_veil(theme: &Theme) -> Veil {
-    theme.look.style().map_or(classic::frame::HUNG_VEIL, |s| s.hung_veil)
+    theme.look.style().map_or(Veil::HALF_WHITE, |s| s.hung_veil)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -329,7 +329,7 @@ fn every_interface_spans_its_rows_with_its_bands_show_desktop_and_start() {
             };
             assert_eq!(rows_of(&l.tray), used(4), "{name}: the tray takes the rows");
             assert_eq!(rows_of(&l.quick), used(3), "{name}: Quick Launch too");
-            if theme.taskbar_shape().orb {
+            if theme.taskbar_shape().orb_rise.is_some() {
                 let d = l.start_disc.expect("the disc inside the bar");
                 assert!(
                     (2 * d.y + d.height - l.height).abs() <= 1,

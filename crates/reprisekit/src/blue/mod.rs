@@ -200,7 +200,6 @@ fn build(v: Tone, scale: i32) -> Style {
     .with_task_progress(taskprogress::painter(v))
     .with_task_badge(&taskbadge::ART)
     .with_flat_menus()
-    .with_hung_veil(frame::HUNG_VEIL)
     .with_desktop_label_edge(DESKTOP_LABEL_EDGE)
     .with_workspace([inks.workspace; 2])
     .with_painted_group(&[Part::MenuFrame, Part::MenuItem], move || menus::parts(v.scheme(), scale))
@@ -417,7 +416,6 @@ fn taskbar_shape() -> TaskbarShape {
         icon_button: None,
         stack_room: 0,
         show_desktop_width: None,
-        orb: false,
         orb_rise: None,
         two_line_clock: None,
         line_growth: 0,

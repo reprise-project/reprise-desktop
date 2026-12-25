@@ -99,8 +99,8 @@ enum Ring {
     ClientCorner,
 }
 
-/// Pixel (`x`, `y`) of a `w` x `h` frame with corners `cut`, its client starting `band` rows down.
-fn ring(cut: &'static [i32], band: i32, x: i32, y: i32, w: i32, h: i32) -> Ring {
+/// Pixel (`x`, `y`) of a `w` x `h` frame with corners `cut`, its client starting [`BAND`] rows down.
+fn ring(cut: &'static [i32], x: i32, y: i32, w: i32, h: i32) -> Ring {
     let corners = Corners::Cut { rows: cut, bottom: true };
     let rings = |x, y| panel::rings(corners, x, y, w, h);
     match rings(x, y) {
@@ -129,7 +129,7 @@ fn ring(cut: &'static [i32], band: i32, x: i32, y: i32, w: i32, h: i32) -> Ring 
             0
         }
     };
-    client_ring(out(x, SIDE, w - SIDE), out(y, band, h - SIDE))
+    client_ring(out(x, SIDE, w - SIDE), out(y, BAND, h - SIDE))
 }
 
 /// The ring `dx` columns and `dy` rows outside the client, 0 being inside it.
@@ -156,7 +156,6 @@ fn layer(line: u32, plain: u32) -> Px {
 #[derive(Clone, Copy)]
 struct Whole {
     cut: &'static [i32],
-    band: i32,
     w: i32,
     h: i32,
     client: bool,
@@ -164,7 +163,7 @@ struct Whole {
 
 impl Whole {
     fn ring(&self, x: i32, y: i32) -> Ring {
-        let r = ring(self.cut, self.band, x, y, self.w, self.h);
+        let r = ring(self.cut, x, y, self.w, self.h);
         if self.client {
             return r;
         }
@@ -245,7 +244,7 @@ impl Paint {
         let plain = self.glass.plain;
         let glass = self.glass.at(sheen, 0.0);
         let [outline, light, client_light, client_dark] = self.layers;
-        let inner = match ring(&[], f.band, x / d, y / d, f.w, f.h) {
+        let inner = match ring(&[], x / d, y / d, f.w, f.h) {
             _ if !f.client => glass,
             Ring::Off => (0.0, [0.0; 3]),
             Ring::ClientLight => over(client_light, glass),
@@ -342,7 +341,7 @@ impl Under {
 /// Ends stay fixed and the middle stretches; a rect narrower than both ends shares them.
 pub fn caption(s: &Settings, d: i32) -> PartImage {
     let w = 2 * END + 2;
-    let f = Whole { cut: cut(s), band: BAND, w, h: BAND + SIDE + 2, client: true };
+    let f = Whole { cut: cut(s), w, h: BAND + SIDE + 2, client: true };
     frames(s, (w, BAND), d, |p, x, y| {
         let sheen = caption_sheen(centre(x, d), centre(y, d), w);
         p.px_at(f, d, x, y, sheen)
@@ -393,7 +392,7 @@ fn side(s: &Settings, right: bool, d: i32) -> PartImage {
     let x0 = if right { w - SIDE } else { 0 };
     frames(s, (SIDE, SIDE_ROWS), d, |p, x, y| {
         let t = (f64::from(y) + 0.5) / f64::from(SIDE_ROWS * d);
-        p.px(ring(&[], BAND, x0 + x / d, BAND, w, h), p.side.at(t))
+        p.px(ring(&[], x0 + x / d, BAND, w, h), p.side.at(t))
     })
     .fill(Fill::StretchCentred)
 }
@@ -408,7 +407,7 @@ pub fn frame_right(s: &Settings, d: i32) -> PartImage {
 
 pub fn frame_bottom(s: &Settings, d: i32) -> PartImage {
     let (w, h) = (2 * SIDE + 2, BAND + SIDE + 2);
-    let f = Whole { cut: cut(s), band: BAND, w, h, client: true };
+    let f = Whole { cut: cut(s), w, h, client: true };
     frames(s, (w, SIDE), d, |p, x, y| p.px_at(f, d, x, y + (h - SIDE) * d, 0.0))
         .sizing(Insets::new(SIDE, 0, SIDE, 0))
         .clip_ends()
@@ -416,7 +415,7 @@ pub fn frame_bottom(s: &Settings, d: i32) -> PartImage {
 
 /// Plain glass with no caption, sheen or client edges: a peek at one window shows the others so.
 pub fn sheet(s: &Settings, d: i32) -> PartImage {
-    let f = Whole { cut: cut(s), band: BAND, w: SHEET, h: SHEET, client: false };
+    let f = Whole { cut: cut(s), w: SHEET, h: SHEET, client: false };
     frames(s, (SHEET, SHEET), d, |p, x, y| p.px_at(f, d, x, y, 0.0))
         .sizing(Insets::new(SIDE, SIDE, SIDE, SIDE))
 }
