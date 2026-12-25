@@ -244,7 +244,7 @@ impl Calculator {
         let bar_key = Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt);
         if let Some(bk) = bar_key {
             match self.bar.key(bk, &lay, &ctx.text, &ctx.theme, px) {
-                Action::Chosen { title, row, .. } => return self.command(title, row),
+                Action::Chosen { title, path } => return self.command(title, path[0]),
                 Action::Redraw => return Reply::redraw(),
                 Action::Ignored | Action::Passed => {}
             }
@@ -292,7 +292,7 @@ impl Calculator {
         match *p {
             PointerInput::Press { x, y, .. } => {
                 match self.bar.press(x, y, &lay, &ctx.text, &ctx.theme, px) {
-                    Action::Chosen { title, row, .. } => return self.command(title, row),
+                    Action::Chosen { title, path } => return self.command(title, path[0]),
                     Action::Redraw => return Reply::redraw(),
                     Action::Passed => {
                         return Reply { redraw: true, ..self.pointer(p, ev, ctx) };

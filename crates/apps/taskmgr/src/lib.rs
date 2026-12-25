@@ -2053,7 +2053,7 @@ impl TaskMgr {
         let px = ctx.theme.fonts.size_px;
         if button == BTN_LEFT {
             match self.bar.press(x, y, &lay.bar, &ctx.text, &ctx.theme, px) {
-                Action::Chosen { title, path, .. } => {
+                Action::Chosen { title, path } => {
                     return match self.menu_act(title, &path) {
                         Some(a) => self.act(a),
                         None => Reply::redraw(),
@@ -2199,7 +2199,7 @@ impl TaskMgr {
             let lay = pages::layout(self, ctx);
             let px = ctx.theme.fonts.size_px;
             match self.bar.key(bk, &lay.bar, &ctx.text, &ctx.theme, px) {
-                Action::Chosen { title, path, .. } => {
+                Action::Chosen { title, path } => {
                     return match self.menu_act(title, &path) {
                         Some(a) => self.act(a),
                         None => Reply::redraw(),

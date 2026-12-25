@@ -42,20 +42,20 @@ fn enter_runs_the_default_row_when_nothing_is_highlighted() {
     };
     let act =
         |items: &[MenuItem], current| key_act(items, current, MenuKey::Enter, KeyStops::Enabled);
-    assert_eq!(act(&rows(true), None), KeyAct::SelectAnd(1, Box::new(KeyAct::Activate(1))));
+    assert_eq!(act(&rows(true), None), KeyAct::Activate(1));
     assert_eq!(act(&rows(true), Some(0)), KeyAct::Activate(0));
     assert_eq!(act(&rows(false), None), KeyAct::Nothing);
     let plain = [MenuItem::item("&Open"), MenuItem::item("&Delete")];
     assert_eq!(act(&plain, None), KeyAct::Nothing);
     let sub = [MenuItem::item("Send &To").bold(true).submenu(true)];
-    assert_eq!(act(&sub, None), KeyAct::SelectAnd(0, Box::new(KeyAct::OpenSubmenu(0))));
+    assert_eq!(act(&sub, None), KeyAct::OpenSubmenu(0));
 }
 
 #[test]
 fn access_keys_pick_or_cycle_and_escape_closes() {
     let items = [MenuItem::item("&Open"), MenuItem::item("&Delete"), MenuItem::item("&Details")];
     let act = |current, key| key_act(&items, current, key, KeyStops::Enabled);
-    assert_eq!(act(None, MenuKey::Char('o')), KeyAct::SelectAnd(0, Box::new(KeyAct::Activate(0))));
+    assert_eq!(act(None, MenuKey::Char('o')), KeyAct::Activate(0));
     assert_eq!(act(None, MenuKey::Char('d')), KeyAct::Select(Some(1)));
     assert_eq!(act(Some(1), MenuKey::Char('d')), KeyAct::Select(Some(2)));
     assert_eq!(act(Some(2), MenuKey::Char('D')), KeyAct::Select(Some(1)));

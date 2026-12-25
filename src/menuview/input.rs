@@ -229,10 +229,6 @@ impl State {
         match act {
             KeyAct::Nothing => {}
             KeyAct::Select(row) => self.set_menu_hover(depth, row),
-            KeyAct::SelectAnd(row, then) => {
-                self.set_menu_hover(depth, Some(row));
-                self.apply_menu_key(depth, *then);
-            }
             KeyAct::CloseTopmost => self.close_topmost_menu(),
             KeyAct::CloseSubmenu => {
                 if depth > 0 {
@@ -241,8 +237,14 @@ impl State {
                     self.close_menu();
                 }
             }
-            KeyAct::OpenSubmenu(row) => self.key_open_submenu(depth, row),
-            KeyAct::Activate(row) => self.menu_activate(depth, row),
+            KeyAct::OpenSubmenu(row) => {
+                self.set_menu_hover(depth, Some(row));
+                self.key_open_submenu(depth, row);
+            }
+            KeyAct::Activate(row) => {
+                self.set_menu_hover(depth, Some(row));
+                self.menu_activate(depth, row);
+            }
         }
     }
 

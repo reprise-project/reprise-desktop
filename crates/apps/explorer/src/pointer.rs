@@ -294,7 +294,7 @@ impl Explorer {
             false => Action::Ignored,
         };
         match bar {
-            Action::Chosen { title, path, .. } => {
+            Action::Chosen { title, path } => {
                 let cmd = self.bar_command(title, &path);
                 return self.run(cmd, ctx);
             }

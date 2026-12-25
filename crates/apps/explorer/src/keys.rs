@@ -249,7 +249,7 @@ impl Explorer {
             self.fill_bar(ctx);
         }
         match self.bar.key(bar_key, &lay, &ctx.text, &m, px) {
-            Action::Chosen { title, path, .. } => {
+            Action::Chosen { title, path } => {
                 let cmd = self.bar_command(title, &path);
                 Some(self.run(cmd, ctx))
             }
@@ -265,7 +265,7 @@ impl Explorer {
         }
         match Key::from_input(k.sym, k.utf8.as_deref(), k.mods.shift, k.mods.alt) {
             Some(Key::Activate) => true,
-            Some(key @ Key::Char(_, true)) => self.bar.opens(key),
+            Some(key @ Key::Menu { key: MenuKey::Char(_), alt: true }) => self.bar.opens(key),
             _ => false,
         }
     }

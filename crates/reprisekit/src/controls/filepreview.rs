@@ -278,7 +278,7 @@ impl FilePreview {
             return false;
         };
         if let Some((bar, hit)) = multiedit::bar_hit(mono, m, edit, &lay, self.view, at.0, at.1) {
-            self.thumb.press(bar.axis(), hit);
+            self.thumb.press(bar, hit);
             let to = self.view.press_bar(mono, m, edit, &lay, bar, hit);
             return std::mem::replace(&mut self.view, to) != to;
         }

@@ -1554,23 +1554,6 @@ impl Layout {
     }
 }
 
-/// Which of the control's scrollbars a point is on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScrollBar {
-    Vertical,
-    Horizontal,
-}
-
-impl ScrollBar {
-    /// Which of the view's bars this is.
-    pub fn axis(self) -> Axis {
-        match self {
-            ScrollBar::Vertical => Axis::Vertical,
-            ScrollBar::Horizontal => Axis::Horizontal,
-        }
-    }
-}
-
 fn vextent(text: &TextRenderer, m: &Metrics, body: Body, lay: &Layout) -> (usize, usize) {
     (lay.rows, body.total(text, m, lay.wrap))
 }
@@ -1591,14 +1574,14 @@ pub fn bar_parts(
     edit: &MultiEdit,
     lay: &Layout,
     view: View,
-    bar: ScrollBar,
+    bar: Axis,
 ) -> Option<ScrollParts> {
     match bar {
-        ScrollBar::Vertical => {
+        Axis::Vertical => {
             let (visible, total) = vextent(text, m, edit.into(), lay);
             Some(scrollbar_parts(lay.vscroll?, 1, view.top, visible, total, false, m.thumb_min))
         }
-        ScrollBar::Horizontal => {
+        Axis::Horizontal => {
             let (visible, total) = hextent(text, m, edit.into(), lay, 1);
             let pos = view.left.max(0) as usize;
             Some(scrollbar_parts(lay.hscroll?, 1, pos, visible, total, true, m.thumb_min))
@@ -1621,9 +1604,9 @@ pub fn bar_hit(
     view: View,
     x: i32,
     y: i32,
-) -> Option<(ScrollBar, BarHit)> {
-    for bar in [ScrollBar::Vertical, ScrollBar::Horizontal] {
-        let horizontal = bar == ScrollBar::Horizontal;
+) -> Option<(Axis, BarHit)> {
+    for bar in [Axis::Vertical, Axis::Horizontal] {
+        let horizontal = bar == Axis::Horizontal;
         let rect = if horizontal { lay.hscroll } else { lay.vscroll };
         if !rect.is_some_and(|r| r.contains(x, y)) {
             continue;
@@ -1648,11 +1631,7 @@ pub fn drag_bar(
     thumb: &ThumbDrag,
     at: (i32, i32),
 ) -> Option<View> {
-    let bar = if thumb.grab(Axis::Vertical).is_some() {
-        ScrollBar::Vertical
-    } else {
-        ScrollBar::Horizontal
-    };
+    let bar = if thumb.grab(Axis::Vertical).is_some() { Axis::Vertical } else { Axis::Horizontal };
     bar_span(text, m, edit, lay, view, bar)?.drag(view, thumb, at)
 }
 
@@ -1661,7 +1640,7 @@ pub fn drag_bar(
 /// `TextRenderer` at hand keeps the press's span and drags with [`BarSpan::drag`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BarSpan {
-    bar: ScrollBar,
+    bar: Axis,
     parts: ScrollParts,
     visible: usize,
     total: usize,
@@ -1674,19 +1653,19 @@ pub fn bar_span(
     edit: &MultiEdit,
     lay: &Layout,
     view: View,
-    bar: ScrollBar,
+    bar: Axis,
 ) -> Option<BarSpan> {
     let parts = bar_parts(text, m, edit, lay, view, bar)?;
     let (visible, total) = match bar {
-        ScrollBar::Vertical => vextent(text, m, edit.into(), lay),
-        ScrollBar::Horizontal => hextent(text, m, edit.into(), lay, 1),
+        Axis::Vertical => vextent(text, m, edit.into(), lay),
+        Axis::Horizontal => hextent(text, m, edit.into(), lay, 1),
     };
     Some(BarSpan { bar, parts, visible, total })
 }
 
 impl BarSpan {
     pub fn axis(&self) -> Axis {
-        self.bar.axis()
+        self.bar
     }
 
     /// The view this bar's thumb, held in `thumb`, scrolls `view` to with the pointer at (`x`,
@@ -1695,8 +1674,8 @@ impl BarSpan {
         let pos = thumb.pos(self.axis(), &self.parts, at, self.visible, self.total)?;
         let mut v = view;
         match self.bar {
-            ScrollBar::Vertical => v.top = pos,
-            ScrollBar::Horizontal => v.left = pos as i32,
+            Axis::Vertical => v.top = pos,
+            Axis::Horizontal => v.left = pos as i32,
         }
         Some(v)
     }
@@ -1711,20 +1690,20 @@ impl View {
         m: &Metrics,
         edit: &MultiEdit,
         lay: &Layout,
-        bar: ScrollBar,
+        bar: Axis,
         hit: BarHit,
     ) -> View {
         let (line, page) = match bar {
-            ScrollBar::Vertical => (1, lay.rows as i32),
-            ScrollBar::Horizontal => (text.measure("M", m.bold, m.font_px).max(1), lay.inner.width),
+            Axis::Vertical => (1, lay.rows as i32),
+            Axis::Horizontal => (text.measure("M", m.bold, m.font_px).max(1), lay.inner.width),
         };
         let by = Press::of(hit).by(line as i64, page as i64) as i32;
         let mut v = self;
         match bar {
-            ScrollBar::Vertical => {
+            Axis::Vertical => {
                 v.scroll_lines(by as i64, lay);
             }
-            ScrollBar::Horizontal => {
+            Axis::Horizontal => {
                 let max = (widest_px(text, m, edit) + 2 - lay.inner.width).max(0);
                 v.left = (v.left + by).clamp(0, max);
             }

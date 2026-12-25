@@ -569,28 +569,25 @@ fn scrollbar_presses_map_to_parts_and_a_thumb_drag_scrolls() {
     let hb = l.hscroll.unwrap();
     let view = View::default();
     let hit = |x, y| bar_hit(&text, &m, &t, &l, view, x, y).and_then(|(b, h)| Some((b, h.part()?)));
-    assert_eq!(hit(vb.x + 8, vb.y + 8), Some((ScrollBar::Vertical, ScrollHit::Back)));
-    assert_eq!(hit(vb.x + 8, vb.bottom() - 8), Some((ScrollBar::Vertical, ScrollHit::Forward)));
-    let vp = bar_parts(&text, &m, &t, &l, view, ScrollBar::Vertical).unwrap();
+    assert_eq!(hit(vb.x + 8, vb.y + 8), Some((Axis::Vertical, ScrollHit::Back)));
+    assert_eq!(hit(vb.x + 8, vb.bottom() - 8), Some((Axis::Vertical, ScrollHit::Forward)));
+    let vp = bar_parts(&text, &m, &t, &l, view, Axis::Vertical).unwrap();
     let thumb = vp.thumb.unwrap();
     assert_eq!(thumb.y, vp.track.y, "at the top the thumb leads the track");
-    assert_eq!(
-        hit(vb.x + 8, thumb.bottom() + 1),
-        Some((ScrollBar::Vertical, ScrollHit::PageForward))
-    );
-    assert_eq!(hit(hb.x + 8, hb.y + 8), Some((ScrollBar::Horizontal, ScrollHit::Back)));
-    assert_eq!(hit(hb.right() - 8, hb.y + 8), Some((ScrollBar::Horizontal, ScrollHit::Forward)));
+    assert_eq!(hit(vb.x + 8, thumb.bottom() + 1), Some((Axis::Vertical, ScrollHit::PageForward)));
+    assert_eq!(hit(hb.x + 8, hb.y + 8), Some((Axis::Horizontal, ScrollHit::Back)));
+    assert_eq!(hit(hb.right() - 8, hb.y + 8), Some((Axis::Horizontal, ScrollHit::Forward)));
     assert_eq!(hit(100, 30), None);
     let (bar, h) = bar_hit(&text, &m, &t, &l, view, vb.x + 8, thumb.y + 2).unwrap();
-    assert_eq!((bar, h), (ScrollBar::Vertical, BarHit::Thumb(2)));
+    assert_eq!((bar, h), (Axis::Vertical, BarHit::Thumb(2)));
     let mut held = ThumbDrag::default();
-    held.press(bar.axis(), h);
+    held.press(bar, h);
     let at = |y| drag_bar(&text, &m, &t, &l, view, &held, (vb.x + 8, y)).unwrap();
     assert_eq!(at(vp.track.bottom()).top, 40 - l.rows);
     assert_eq!(at(thumb.y + 2).top, 0);
     let mid = vp.track.y + (vp.track.height - thumb.height) / 2 + 2;
     assert_eq!(at(mid).top, (40 - l.rows) / 2);
-    let hp = bar_parts(&text, &m, &t, &l, view, ScrollBar::Horizontal).unwrap();
+    let hp = bar_parts(&text, &m, &t, &l, view, Axis::Horizontal).unwrap();
     let total = widest_px(&text, &m, &t) + 2;
     held.press(Axis::Horizontal, BarHit::Thumb(0));
     let end = drag_bar(&text, &m, &t, &l, view, &held, (hp.track.right(), 0)).unwrap();
@@ -1029,7 +1026,7 @@ fn a_blue_text_boxs_lit_bar_part_draws_hot() {
     let sb = lay.vscroll.expect("60 lines overflow the box");
     let mut view = View::default();
     let up = bar_hit(&text, &m, &t, &lay, view, sb.x + 8, sb.y + 2)
-        .and_then(|(b, h)| Some((b.axis(), h.part()?)));
+        .and_then(|(b, h)| Some((b, h.part()?)));
     assert_eq!(up, Some((Axis::Vertical, ScrollHit::Back)));
     view.bars.motion(up);
     let mut c = Canvas::new(200, 120);
